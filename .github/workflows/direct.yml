@@ -30,3 +30,9 @@ jobs:
         run: |
           export PATH="$PWD/build/tools/goose-to-wasm-v2026.6-5-linux-x64/bin:$PWD/build/tools:$PATH"
           python3 -B tests/test.py --profile "${{ matrix.profile }}"
+      - name: Independent DD libcurl reference
+        if: matrix.profile == 'release'
+        run: |
+          apt-get install -y --no-install-recommends gcc libc6-dev libcurl4-openssl-dev
+          export PATH="$PWD/build/tools/goose-to-wasm-v2026.6-5-linux-x64/bin:$PWD/build/tools:$PATH"
+          python3 -B tests/dd/reference.py

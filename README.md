@@ -135,3 +135,22 @@ random bytes and an accurate wall clock through the Goose OS interfaces.
   and comparison against the Rust host. Neither full consumer,
   public PKI interoperability, concurrent loads nor a security audit are
   covered by the local fixture.
+
+## Independent DD reference
+
+Run `python3 -B tests/dd/reference.py` with the above PATH plus GCC, libc
+headers and the libcurl 8.14.1 OpenSSL development package (Debian 13).
+The release CI job requires this separate reference step. It fails on
+version mismatch. The network bootstrap downloads five SHA-256 checked
+files from DD commit `ca6dff2f2a5a09cafd2ce8e27f53ab5fccdcbeae` into
+`build/dd/`. All exchanges then stay local.
+
+The test-only executable includes DD's unmodified `host/native/curl.c` and
+calls its `http_authority`, `http_perform`, `http_take` and cancellation flag.
+It sets an ephemeral CA and a curl connection mapping to a loopback listener,
+disables ambient proxies and leaves certificate and hostname checks enabled.
+It uses the worker's zero redirect budget. It tests binary and chunked
+responses, a redirect, gzip, three certificate failures, cancellation while
+waiting for a partial body, a stalled-body timeout and truncated TLS.
+This records the original adapter behavior independently. The executable
+is never linked to Goose. No GCC or libcurl is needed for either AOT build.
