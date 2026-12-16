@@ -45,7 +45,7 @@ def linker(stage, opt, *, probe=False):
     return driver
 
 
-def build(profile, name="worker"):
+def build(profile, name="worker", *, costs=False):
     subprocess.run([sys.executable, ROOT / "tests/check-tools.py"], check=True)
     subprocess.run([sys.executable, ROOT / "scripts/prepare.py"], check=True)
     stage_worker()
@@ -68,6 +68,12 @@ def build(profile, name="worker"):
     source = BUILD / (name + ".goose")
     shutil.copyfile(ROOT / "tests/dd" / source.name, source)
     binary = BUILD / f"{name}-tcp-{profile}"
+    if costs:
+        if not probe:
+            raise ValueError("cost instrumentation requires bench_worker")
+        import instrument
+        instrument.stage(BUILD)
+        binary = binary.with_name(binary.name + "-costs")
     module = binary.with_suffix(".wasm")
     opt = "-O0" if profile == "fast" else "-O2"
     native = ["--baseline"] if profile == "fast" else []

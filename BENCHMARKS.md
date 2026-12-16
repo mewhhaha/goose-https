@@ -60,6 +60,35 @@ arms. The Goose median gap persisted with NODELAY enabled. Its pre-accept
 interval includes local preparation of the first TLS flight. These elapsed
 intervals alone do not identify which algorithm consumed time.
 
+### Client-side attribution
+
+Use `python3 -B tests/dd/bench.py --profile release --count 30 --nodelay on --costs`.
+This builds a separate, instrumented AOT binary. [The profiler](tests/dd/instrument.py)
+wraps calls in disposable staged sources with monotonic clocks and sends
+seven aggregate durations after each validated reply. No request data or
+key material enters the timing record. The ordinary benchmark has no added
+clocks inside the client. CI smoke-tests the instrumented build separately.
+
+Median client wall times in ms from this separate 30-sample release run,
+both clients using NODELAY. Compare within this sample. Scheduling varies
+between builds. The nested hello column is part of start.
+
+| Warm reply | Whole Goose | Start | Of which hello | Connect call | Poll | Socket reads + writes | Handshake feed | Body feed | Whole libcurl |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 3 B | 46.67 | 19.628 | 19.556 | .110 | 1.026 | .074 | 23.556 | .365 | 2.29 |
+| 64 KiB | 52.09 | 19.658 | 19.586 | .099 | .977 | .097 | 23.193 | 6.022 | 2.60 |
+
+Start covers request preparation through ClientHello generation. Hello
+times tls::client_start, including the configured key shares. Connect
+times nonblocking start_connect. Poll sums readiness waits, including
+connect completion. Handshake feed includes peer verification and queuing
+the protected request. Body feed covers TLS processing and HTTP framing.
+These are totals for selected calls, excluding controller IPC, configuration
+I/O, copying results and cleanup outside them. The measurements prioritize
+profiling the two TLS paths with validation and group policy intact.
+No individual primitive was timed and no algorithm change follows from
+these samples.
+
 ## Earlier B1 loopback transfers at 708f4a3
 
 Use the [DD prerequisites](README.md#independent-dd-reference) and run
