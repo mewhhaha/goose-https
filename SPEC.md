@@ -410,3 +410,41 @@ authoritative enabled and distrusted anchors, expiry semantics, permissions,
 clock, refresh and revocation. Compare it against the configured system
 libcurl on independently controlled valid and rejected chains. Keep
 system trust on libcurl until those checks and independent TLS review pass.
+
+### D6. Installed Linux CA bundle policy
+
+The short-term gate is parity with the pinned DD/libcurl 8.14.1 adapter
+on an externally provisioned, read-only CA file. The supervisor must
+select the dedicated directory and the installed policy before dispatch.
+This is an opt-in test path. Keep D5 explicit snapshots strict, DER roots
+explicit, and the system mode on libcurl. Automatic discovery and policy
+merging would duplicate the long-term supervisor's responsibility for
+authenticated updates, local overrides, distrust and revocation.
+
+* Preserve the complete sequence of supplied certificates including
+  expired roots. Do not delete, refresh or substitute anchors. Preserve
+  the D5 parser, file and aggregate bounds. Reject unparseable or
+  unsupported entries atomically, including expired entries with invalid
+  CA constraints, signing usage, server EKU or critical extensions.
+  Reject not-yet-valid roots. An unrelated future CA is outside the
+  supported profile. No request input may choose a file or policy.
+* Enforce root time on the selected path using the existing TLS verifier
+  and the real clock. The root may be expired at import, but an expired
+  root must never validate a connection. Keep all leaf, intermediate,
+  signature, path length, hostname, usage and handshake checks in force.
+  For a provisioned root the trust decision comes from the supervisor.
+  A historical RSA/SHA-1 root self-signature supplies no proof. Never use
+  it to verify a child or a TLS signature.
+* [anchors.py](tests/dd/anchors.py) generates two keys with the same CA
+  subject, a current child of an expired signer, and a renewal using the
+  original key. OpenSSL must identify expiration at depth 1 and validate
+  the same child against the renewal. [reference.py](tests/dd/reference.py)
+  checks both orderings, missing and expired signers, renewal, legacy
+  anchor with modern child signature, expired leaves and incorrect EKU.
+  A rejecting peer must receive no HTTP request.
+* Run the staged worker against the same bytes and compare complete DD
+  results or rejection to the reference. Require ordered DER equality
+  on all 148 pinned Debian anchors, reject the private fixture against
+  the original package, then exercise the same matrix with the packaged
+  roots and the generated fixtures together. Keep them in disposable
+  files only. A missing pin cannot establish compatibility.

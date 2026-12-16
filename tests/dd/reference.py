@@ -10,6 +10,7 @@ import tempfile
 
 from stage import DD, ROOT, fetch
 import stock
+import anchors
 
 sys.path.insert(0, str(ROOT / "tests"))
 from test import certificates
@@ -143,6 +144,19 @@ def oracle(directory, response, *, cert="leaf", roots="ca", host="fixture.test",
                     proc.kill()
 
 
+def installed_reference(directory, distro=b""):
+    anchors.generate(directory)
+    for case, data, cert, accept in anchors.cases(directory, distro):
+        (directory / "installed.pem").write_bytes(data)
+        result = oracle(directory, FIXED, cert=cert, roots="installed", reject=not accept)
+        if accept:
+            assert result.status == 200 and result.body == b"x\x00y", (case, result)
+        else:
+            assert result.status == -1 and b"certificate" in result.url_or_error.lower(), (case, result)
+        print("ok DD/libcurl CA set", case, result.status)
+        yield data, cert, accept, result
+
+
 def check_reference(directory):
     data = b"response from DD\0" * 2000
     for coding, encoded in [(b"br", stock.brotli(data)), (b"zstd", stock.zstd(data)),
@@ -181,3 +195,4 @@ if __name__ == "__main__":
         directory = Path(tmp)
         certificates(directory)
         check_reference(directory)
+        list(installed_reference(directory))
