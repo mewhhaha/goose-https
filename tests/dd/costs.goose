@@ -4,6 +4,7 @@ import std;
 import os;
 import binary;
 
+var phase: i64 = 0;
 // DECLARE
 
 fn report() {

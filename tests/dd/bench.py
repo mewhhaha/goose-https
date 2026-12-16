@@ -13,7 +13,7 @@ import subprocess
 import tempfile
 from time import perf_counter_ns
 
-from instrument import COUNTS, FRAME, TIMES
+from instrument import COUNTS, FRAME, SIGNATURE, TIMES
 from native import build
 from peer import context, listener, serve
 from reference import FIXED, URL, build_reference
@@ -73,6 +73,10 @@ def transfer(channel, sock, ctx, reply, costs=None):
         assert data["start"] >= data["hello"] + data["roots"]
         assert data["hello"] >= data["kem"] + data["ecdh"] + data["fallback"]
         assert data["handshake_feed"] >= data["shared"] + data["chain"] + data["cert_verify"]
+        assert data["key_copies"] == 4 and data["expiry_parses"] == 1
+        for phase, total in (("ca", "chain_sig"), ("cv", "cert_verify")):
+            assert data[phase + "_checks"] == 1
+            assert data[total] >= sum(data[f"{phase}_{stage}"] for stage in SIGNATURE)
         assert data["record_bytes"] >= b and data["body_bytes"] == b
         costs.append(samples)
     return stamps

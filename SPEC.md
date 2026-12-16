@@ -231,3 +231,20 @@ No cross-request trust, keys, session or live connection cache.
 Pooling needs a separate contract for egress reauthorization, ownership,
 trust rotation, cancellation, expiry and fallback. Independent security and
 side-channel review remain prerequisites for production.
+
+### B4. Separate chain and CertificateVerify work
+
+Run the B3 direct builds with `--costs`. On the single-leaf P-256 fixture
+require exactly one issuer signature verification and one TLS 1.3
+CertificateVerify per transaction. Count key extractions and duplicate
+expiry parses. Time leaf and issuer parsing, whole-path checks, both
+signatures, curve setup, signature decoding, point and scalar validation,
+scalar preparation, generator and peer multiplication and final conversion.
+Check each inner span against its enclosing verification and keep the
+libcurl comparator and B3 controls. Use no timers inside arithmetic loops.
+
+Preserve all existing trust checks. Limit reuse to immutable data within
+the same exchange. No retained verifier results, shared mutable curve
+cache, alternative primitives or weaker acceptance on errors. Keep the
+protocol independent of any future accelerated backend and require
+independent cryptographic review before deployment.

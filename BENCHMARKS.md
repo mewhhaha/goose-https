@@ -1,5 +1,45 @@
 # Local HTTPS measurements
 
+## Certificate verification profile (B4)
+
+Run `python3 -B tests/dd/bench.py --profile release --nodelay on --costs --count 12`
+and repeat with `--profile fast`. Use the B3 instructions below to include
+the share controls. The instrumentation labels one P-256 issuer signature
+and one TLS CertificateVerify per exchange. It aborts if either count
+changes or inner stages exceed the enclosing span. The original path
+copies each public key twice and parses the leaf once just for expiry.
+For the pinned TLS return-value changes and the timing limits see B3.
+
+Warm 64 KiB medians in ms before removing redundant work, 12 transactions
+per arm on the B3 machine. A column's nested medians need not sum.
+
+| Stage | Release chain | Release CV | Fast chain | Fast CV |
+| --- | ---: | ---: | ---: | ---: |
+| Signature call | 10.088 | 10.698 | 12.351 | 11.981 |
+| Curve construction | .072 | .069 | .117 | .101 |
+| Signature DER conversion | .002 | .001 | .002 | .002 |
+| Point and scalar decoding | .009 | .009 | .009 | .008 |
+| Scalar preparation and generator | .200 | .242 | .266 | .245 |
+| Generator multiplication | 4.775 | 4.935 | 5.567 | 5.828 |
+| Peer multiplication | 4.775 | 4.926 | 5.815 | 5.522 |
+| Add and affine conversion | .246 | .225 | .255 | .262 |
+
+Release chain validation totaled 10.298 ms, including leaf parsing .031,
+root parsing .013 and path checks .045. Recovering the expiry separately
+took .018 ms. Parsing the leaf for CertificateVerify took .016 ms.
+Four multiplications account for about 19.4 ms across both signatures.
+The generator is the same, but the scalars, peer points and signed inputs
+are different. Caching acceptance across signatures would be incorrect.
+
+The smallest useful upstream boundary for a larger gain is bigmongoose's
+`ecdsa_verify_digest` after point and scalar validation. Evaluate an
+independently reviewed joint multiplication for `u1 G + u2 Q` there,
+retaining the existing decoding, validation and infinity rejection.
+Compare against both independent P-256 vectors and the original verifier
+for invalid inputs and edge cases on each direct target. Do not fork field
+arithmetic in the transport. Native DD threads would allow concurrency
+but would leave these serial per-handshake operations in place.
+
 ## TLS and buffer probes (B3)
 
 Run `python3 -B tests/dd/bench.py --profile release --nodelay on --costs --count 12`.
