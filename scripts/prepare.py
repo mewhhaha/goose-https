@@ -48,8 +48,11 @@ def prepare():
         (BUILD / filename).write_text(source)
     # The direct host requires goose.reserve for growable byte arguments.
     # Avoid nested owned arrays, including unreachable system PEM lookup.
-    subprocess.run(["patch", "--batch", "--fuzz=0", "-p1", "-i",
-                    ROOT / "scripts/explicit-roots.patch"], cwd=BUILD, check=True)
+    # Reuse public bytes within one hybrid ClientHello. Keep the verification
+    # patch separate so the benchmark can compare the upstream share builder.
+    for patch in ("explicit-roots.patch", "share-public.patch"):
+        subprocess.run(["patch", "--batch", "--forward", "--fuzz=0", "-p1", "-i",
+                        ROOT / "scripts" / patch], cwd=BUILD, check=True)
 
 
 if __name__ == "__main__":

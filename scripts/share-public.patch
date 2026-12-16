@@ -1,0 +1,13 @@
+--- a/handshake.goose
++++ b/handshake.goose
+@@ -1029,7 +1029,9 @@
+         var wanted = false;
+         for g in cfg.groups { if g == fallback { wanted = true; } }
+         if wanted {
+-            let e = ecdh_public(c, fallback);
++            // make_share already serialized this connection's ECDH public
++            // value. Select its public bytes in the group's wire order.
++            let _kem, e = hybrid_split(share_group, pubkey[..], mlkem_ek_len(mlkem_k(share_group)));
+             put_u16(b, fallback);
+             put_u16(b, e.len as! u16);
+             b.append(e);

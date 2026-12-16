@@ -22,6 +22,76 @@ ClientHello cost 22.73 ms, including 1.06 ms ML-KEM, 10.99 ms ECDH and
 validation and CertificateVerify took 11.37 and 11.49 ms. This identified
 a candidate to remove redundant work within one flight. See B3 in SPEC.md.
 
+### Matched single-flight optimization
+
+Run both commands for each of `fast` and `release` from a clean checkout
+with the [DD prerequisites](README.md#independent-dd-reference).
+
+```sh
+python3 -B tests/dd/bench.py --profile release --nodelay on --compare-shares --count 36
+python3 -B tests/dd/bench.py --profile release --nodelay on --compare-shares --costs --count 12
+```
+
+The extra arm reverses only [share-public.patch](scripts/share-public.patch)
+in the disposable benchmark build. Both AOT clients retain explicit roots.
+The three clients use all six orders cyclically. Each round has a separate
+TCP connection and new verified handshake per client under B2. The server
+requests X25519. Goose also offers a hybrid key share. The unmodified DD
+libcurl adapter uses its TLS library's offer list, so this measures service
+cost, without forcing identical client algorithms. New processes include
+startup and exit. Warm workers each get one excluded warmup exchange.
+No TLS sessions, connection pools or acceptance decisions are reused.
+
+The following uninstrumented run used the machine and tool versions below.
+Entries show median / nearest-rank p95 in ms. The last column gives the
+median of the 36 within-round differences (original minus optimized) and
+the number of faster optimized transfers. It is computed before sorting.
+
+| Profile | Reply | Worker | Original shares | Optimized shares | DD libcurl | Paired saving ms / faster |
+| --- | --- | --- | ---: | ---: | ---: | ---: |
+| release | 3 B | cold | 54.06 / 79.29 | 41.43 / 74.92 | 14.69 / 23.13 | 12.88 / 30 |
+| release | 3 B | warm | 59.60 / 93.47 | 42.41 / 68.21 | 3.01 / 7.38 | 14.20 / 34 |
+| release | 64 KiB | cold | 59.99 / 82.78 | 47.86 / 78.25 | 14.42 / 19.75 | 11.37 / 34 |
+| release | 64 KiB | warm | 61.53 / 82.70 | 45.70 / 86.30 | 3.13 / 8.00 | 15.23 / 30 |
+| fast | 3 B | cold | 54.83 / 74.48 | 47.05 / 75.81 | 14.67 / 27.83 | 8.29 / 31 |
+| fast | 3 B | warm | 51.56 / 84.66 | 51.13 / 83.91 | 2.66 / 7.57 | 1.95 / 21 |
+| fast | 64 KiB | cold | 66.10 / 135.56 | 62.62 / 135.13 | 17.02 / 28.51 | 5.62 / 27 |
+| fast | 64 KiB | warm | 70.31 / 126.32 | 63.70 / 112.99 | 3.26 / 6.76 | 8.53 / 27 |
+
+There is substantial scheduling noise. Release warm 64 KiB p95 increased,
+and the fast warm 3 B median moved little. The remaining gap is large.
+For the 36 warm 64 KiB release transfers, optimized Goose stayed at 5
+descriptors and 6128 KiB peak RSS, with 36 minor faults. Libcurl used
+5–6 descriptors, 8632 to 8704 KiB peak RSS and 626 minor faults. Both
+reported zero major faults. No extrapolation to production traffic.
+
+Median client spans in ms for the separate 12-round instrumented release
+run with warm workers and 64 KiB replies follow. These times do not
+estimate the full effects of changing an allocator or CPU cache.
+
+| Span | Original | Optimized |
+| --- | ---: | ---: |
+| Read trust file | .070 | .074 |
+| Construct client | .703 | .720 |
+| Parse trust roots | .040 | .039 |
+| ClientHello | 20.547 | 11.584 |
+| ML-KEM generation | .916 | 1.011 |
+| ECDH generation | 9.540 | 10.236 |
+| Construct fallback | 9.421 | .00051 |
+| Shared secret | .710 | .837 |
+| Validate chain and identity | 9.954 | 11.283 |
+| Verify handshake signature | 10.120 | 10.975 |
+| AEAD seal | .031 | .032 |
+| AEAD open | 5.617 | 6.242 |
+| Allocate and copy records | .0047 | .0052 |
+| Append response, including growth | .0104 | .0119 |
+
+The optimized median included 66,178 bytes across protected record copies
+and four appends for 65,536 response bytes. Removing one duplicate public
+value calculation involves no new secret-dependent branch or lookup.
+The benchmarks and vectors provide no independent side-channel assurance.
+Trust and live connection caching remain outside the tested policy.
+
 ## Controlled TCP_NODELAY comparison (earlier B2 baseline)
 
 Run `python3 -B tests/dd/bench.py --count 30 --profile release` with the

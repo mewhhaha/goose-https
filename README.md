@@ -47,6 +47,15 @@ The system root branch fails with unknown issuer. The chain verifier, DNS
 matching function and cryptographic algorithms are unchanged. Only pass
 explicit DER trust roots. Revisit this patch on compiler and upstream updates.
 
+[share-public.patch](scripts/share-public.patch) copies the existing public
+ECDH part of the hybrid share into the same ClientHello's fallback entry.
+The upstream code derives that same value twice. The group list, randomness,
+retry handling and peer verification remain in the pinned TLS library.
+[tests/crypto.goose](tests/crypto.goose) checks key shares against the
+original public value calculation plus X25519 and AES-GCM vectors.
+See [the comparison](BENCHMARKS.md#matched-single-flight-optimization).
+Remove this staging change when the dependency incorporates equivalent work.
+
 [tests/protocol.goose](tests/protocol.goose) exercises validation, byte-at-a-time
 parsing and limits. [tests/client.goose](tests/client.goose) drives the public
 API over a socket pair. The AOT process uses stdin/stdout for ciphertext
