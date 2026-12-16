@@ -33,9 +33,8 @@ fixtures together.
   protocol engine. Preserve B2, bounded DD content decoding, 16-slot
   cancellation and rollback under both direct profiles. Adopt shared
   goose-linux option and thread capabilities as they become available.
-  Preserve P3. Coordinate P4 with goose-linux on bounded startup copies
-  distinct from ordinary queue packets. Retire the diagnostic linker
-  once the shared host can start DD. Keep the queue result limit until
+  Preserve P3 and P4 on the shared goose-linux scheduler. Require
+  the independent startup and queue limits, and the full DD pool. Keep the queue result limit until
   bounded ownership transfer can cover full-size results. Maintain the
   separate single-transfer 8 MiB tests. Keep system trust and other codings on the
   established path. Use unchanged shared source pins for codecs and

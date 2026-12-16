@@ -337,15 +337,13 @@ or establish Rust host parity.
 
 The same `tests/dd/compare.py` command stages DD's original four-worker
 pool, bounded queues, slots, cancellation, completion and joined shutdown.
-The full worker has a 156,171-byte startup packet. The private Linux
-scheduler refuses it before starting a worker. CI checks this blocker
-separately. A [test-only startup experiment](SPEC.md#p4-full-dd-worker-startup-and-queue-experiment)
-links the same Wasm with a 256 KiB startup cap. Ordinary packets stay
-limited to 64 KiB. The staged pool returns an error for worker JSON
-over 60 KiB to avoid a failed qput after dispatch. Single-transfer tests
-still exercise the independent 8 MiB limit.
+[The shared goose-linux L21 scheduler](SPEC.md#p4-full-dd-worker-startup-and-queues)
+gives worker startup its own 256 KiB cap. Queue packets stay limited to
+64 KiB. The staged pool returns an error for worker JSON over 60 KiB
+to avoid a failed qput after dispatch. Single-transfer tests still
+exercise the independent 8 MiB limit.
 
-The experiment exercises 16 slots, eventfd cancellation and completion,
+The shared runner exercises 16 slots, eventfd cancellation and completion,
 realm and sequence ownership, expired certificates, timeouts, chunked
 Brotli, excessive Zstandard results, descriptor counts and four joined
 clone workers. The supervisor stands in for DD's JavaScript event loop.

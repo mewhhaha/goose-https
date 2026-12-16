@@ -179,7 +179,7 @@ def compare(binary, directory, profile):
         results = list(pool.map(lambda _: worker(binary, directory, FIXED), range(8)))
     assert results == [expected] * 8
     print("ok eight isolated workers, four concurrent processes")
-    slots(build(profile, "dd_pool"), directory, payload(), expected, profile)
+    slots(build(profile, "dd_pool"), directory, payload(), expected)
     print("NOT RUN DD event loop, live DNS, shared-memory threads, WASI hosts")
 
 

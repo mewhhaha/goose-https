@@ -13,7 +13,6 @@ from peer import context, listener, serve
 from reference import FIXED, PARTIAL
 from coding import chunks
 import stock
-import spawn_probe
 
 
 def read(channel, size):
@@ -29,7 +28,7 @@ def words(channel, count):
     return struct.unpack(f"<{count}I", read(channel, 4 * count))
 
 
-def slots(binary, directory, payload, expected, profile):
+def slots(binary, directory, payload, expected):
     with ExitStack() as stack:
         events = []
         for _ in range(17):
@@ -44,14 +43,6 @@ def slots(binary, directory, payload, expected, profile):
         command = [binary, "--allow-files", directory, "--", directory / "ca.der",
                    "fixture.test:8443\n", payload, str(sock.getsockname()[1]),
                    "3000", "-", "goose-coded", str(notify), *map(str, events)]
-        # Start the unmodified scheduler with a submission that would be
-        # refused by qput even if the pool started. No network is involved.
-        stock_run = subprocess.run(command, pass_fds=[notify, *events], input=b"x\x07\0",
-                                   capture_output=True, timeout=7)
-        assert (stock_run.returncode, stock_run.stdout, stock_run.stderr) == (
-            1, b"", b"Host: host failure\n"), stock_run
-        assert not select.select([notify, sock], [], [], 0)[0]
-        command[0] = stack.enter_context(spawn_probe.pair(binary, profile))
         proc = stack.enter_context(subprocess.Popen(
             command, pass_fds=[notify, *events], stdin=child, stdout=child, stderr=subprocess.PIPE))
         stack.callback(lambda: proc.kill() if proc.poll() is None else None)
@@ -176,10 +167,7 @@ def slots(binary, directory, payload, expected, profile):
         exchange()
         channel.shutdown(socket.SHUT_WR)
         assert channel.recv(1) == b"" and proc.wait(timeout=5) == 0
-        sizes = struct.unpack("<4I", proc.stderr.read())
-        assert len(set(sizes)) == 1 and 65536 < sizes[0] <= 262144, sizes
-        print(f"::warning::BLOCKED {profile} shared scheduler DD startup needs {sizes[0]} bytes "
-              "per worker. Only the test linker admits up to 262144.")
+        assert proc.stderr.read() == b""
         assert os.eventfd_read(notify) == 1
         assert all(not Path("/proc", pid).exists() for pid in pids)
-    print("ok DD startup experiment, native queue, four joined workers, 16 slots, realms, cancellation and bounds")
+    print("ok DD shared Linux scheduler, native queue, four joined workers, 16 slots, realms, cancellation and bounds")

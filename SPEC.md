@@ -50,7 +50,7 @@ a consumer, platform or cryptographic implementation.
 | S2 | Stop cancelled operations, prevent late data from restarting them and enforce one host deadline across lookup, connection, TLS and body. | client.goose covers cancellation before first write. tests/dd/compare.py exercises partial-body cancellation and timeout over real TCP with independent poll wakeup. Production slot integration open |
 | W1 | Enforce explicit wtime grants and preserve HTTP fields, byte limits and certificate errors at the Goose host boundary. | tests/wtime/check.py runs with both field-accounting modes. Guest dispatch, network integration and Rust comparison remain open |
 | P1 | Build direct Wasm with goosew and a standalone native executable with wtime-aot x64. Test fast and optimized builds. Measure cold compilation, output size and representative workloads. | CI runs tests/test.py in both native profiles with compile timings. Node Wasm32/64 are secondary. See [measurements](BENCHMARKS.md) for cold builds and workloads |
-| P2 | Bound concurrent transfers and verify cancellation, cleanup, fairness and slot reuse under load. | P4 exercises all 16 DD slots on four clone workers under a separate startup experiment. Stock startup is blocked. Fairness and WASI gates open |
+| P2 | Bound concurrent transfers and verify cancellation, cleanup, fairness and slot reuse under load. | P4 exercises all 16 DD slots on four clone workers on the shared L21 scheduler. Fairness and WASI gates open |
 
 ### P3. DD worker lifecycle
 
@@ -59,10 +59,10 @@ Only the controller may reset a cancellation descriptor when assigning a
 vacant slot. Hold the slot until completion is collected. Reject overflow
 and prevent a stale ID or another realm from cancelling a new transfer.
 Run `tests/dd/compare.py` in both profiles. See P4 for the staged pool,
-the observed limit and the separate experiment.
+separate startup and queue limits, and shutdown.
 
 The [reproducer](tests/dd/thread_probe.py) runs a typed queue on the
-private [goose-linux L13 scheduler](https://github.com/mewhhaha/goose-linux/blob/aac25bc97f0c5a28e0e7d6079fe1bf63bd7010e1/SPEC.md).
+private [goose-linux L21 scheduler](https://github.com/mewhhaha/goose-linux/blob/552e06143a08fbea444308939494802e718857a2/SPEC.md).
 Its Linux clone workers have separate Wasm memories. This does not
 establish shared-memory threading or DD notification-loop correctness.
 
@@ -94,7 +94,7 @@ goosew tests/dd/thread_marker.goose --target wasm-direct --wasm-memory64 --wasm-
 wtime-aot build/marker.wasm --backend x64 -o build/marker
 ```
 
-The third linker loads [goose-linux L13](https://github.com/mewhhaha/goose-linux/tree/aac25bc97f0c5a28e0e7d6079fe1bf63bd7010e1)
+The third linker loads [goose-linux L21](https://github.com/mewhhaha/goose-linux/tree/552e06143a08fbea444308939494802e718857a2)
 in a fresh build tree. [affinity.py](tests/dd/affinity.py) uses an independent
 memory64 import fixture to prevent folding of the single-program expression.
 Require rejection of the wrong i32 result signature and successful i64
@@ -119,36 +119,24 @@ no individual link or runtime result yet. Even when the probe succeeds,
 exercise DD's complete queue, realm isolation, cancellation, slot lifecycle
 and clean shutdown with its notification mechanism before claiming parity.
 
-### P4. Full DD worker startup and queue experiment
+### P4. Full DD worker startup and queues
 
-**Blocked on unmodified L13.** The small P3 queue runs, but the HTTPS
-worker's packed startup state is 156,171 bytes in both direct profiles.
-It exceeds the 65,536-byte limit in gl_spawn before the first clone.
-[slots.py](tests/dd/slots.py) requires the original linker's binary
-to fail startup with status 1 and the host failure diagnostic, without a
-connection or notification. The first command uses an oversized task
-that should fail ordinary qput if startup becomes possible. A changed
-result requires review. No production workaround is enabled.
+The shared [goose-linux L21 runner](https://github.com/mewhhaha/goose-linux/tree/552e06143a08fbea444308939494802e718857a2)
+accepts a 262,144-byte packed startup snapshot. Ordinary queue packets
+remain capped at 65,536 bytes. The compiled DD worker captured 156,171
+bytes in both profiles at [2ff41ea](https://github.com/mewhhaha/goose-https/tree/2ff41ea73d826207d7927d67f47991ac834d5073).
+That revision reproduces the previous L13 limit. The current fixture
+uses unchanged L21 bindings on the pinned wtime source with no local
+startup edits. Require queue and worker execution on this private path
+even when the standalone linker lacks worker imports.
 
 **Minimal reproducer.** The P3 command also runs
-[thread_size.goose](tests/dd/thread_size.goose). No DD, crypto, sockets
-or queues are needed. Capture a global byte vector at spawn, clear the
-owner and require a byte-identical echo from the worker before join. The
-pinned direct compiler adds eight bytes to this one vector. On unmodified
-L13, 65,528 data bytes succeed and 65,529 fail. Test 156,163 bytes to
-match the full DD packet. Also require the experiment to accept 262,136
-and refuse 262,137. Both boundaries are checked against the same Wasm
-with explicit exit, stdout and stderr comparisons in each profile.
-
-**Separate experiment.** [spawn_probe.py](tests/dd/spawn_probe.py)
-links the very same Wasm a second time. In a disposable test linker only,
-allow up to 262,144 bytes for the startup copy from the parent's snapshot.
-Report each startup length and require four matching values above the stock
-boundary. Retain the original ordinary queue, permission and memory checks.
-Leave the verified shared sources untouched. Retire this diagnostic when
-goose-linux supports bounded larger startup packets or goosew avoids
-serializing immutable constants. Verify boundary and over-limit behavior
-in the shared host before relying on the new capability.
+[thread_size.goose](tests/dd/thread_size.goose). Capture a global byte
+vector at spawn, overwrite it in the owner and require a byte-identical
+echo before join. The pinned direct compiler adds eight bytes. Require
+startup at packed sizes 65,536, 65,537, 156,171 and 262,144. Check ordinary
+queue delivery at 65,536 and refusal of larger messages. Require startup
+failure at 262,145 with the expected exit code and diagnostic.
 
 **Worker contract.** Stage DD's real transfer_worker, submit_transfer,
 cancel_transfer, finish_transfer and stop_transfers including its qlimit,
@@ -175,7 +163,7 @@ rejection, deadline expiry, bounded Zstandard result rejection, successful
 chunked Brotli and reuse after errors. Check all worker descriptor counts
 when idle, correlate each completion to its realm, count wakeups and drain
 the last pending result on shutdown. Require all four workers gone on
-successful exit. This proves the experiment only. Live DNS, JS dispatch,
+successful exit. Live DNS, JS dispatch,
 shared-memory concurrency, crash recovery and sustained load remain open.
 
 ## Exclusions and review
