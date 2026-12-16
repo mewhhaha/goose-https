@@ -23,11 +23,11 @@ REQUEST = (b"POST /check?q=1 HTTP/1.1\r\nHost: fixture.test:8443\r\n"
            b"X-Test: goose\r\nContent-Length: 3\r\n\r\na\x00b")
 
 
-def compile_test(name, target, profile):
+def compile_test(name, target, profile, source_dir=ROOT / "tests"):
     fixture = "fixture_aot.goose" if target == "aot" else "fixture_node.goose"
     shutil.copyfile(ROOT / "tests" / fixture, BUILD / "fixture.goose")
     src = name + ".goose"
-    shutil.copyfile(ROOT / "tests" / src, BUILD / src)
+    shutil.copyfile(source_dir / src, BUILD / src)
     binary = BUILD / f"{name}-{target}-{profile}"
     module = binary.with_suffix(".wasm")
     flags = ["--target", "wasm-direct", "--no-daemon", "--wasm-max-pages", "65535"]

@@ -154,3 +154,31 @@ responses, a redirect, gzip, three certificate failures, cancellation while
 waiting for a partial body, a stalled-body timeout and truncated TLS.
 This records the original adapter behavior independently. The executable
 is never linked to Goose. No GCC or libcurl is needed for either AOT build.
+
+## Opt-in DD boundary test
+
+Run `python3 -B tests/dd/compare.py` with the reference dependencies above.
+This is a build-time opt-in inside `build/`. [stage.py](tests/dd/stage.py)
+extracts DD's original `allowed_destination` and `transfer_one`, its request
+and response types, header builder and final-header helpers. It substitutes
+[the adapter](integrations/dd/adapter.goose) for native authority parsing and
+sending. The worker executes as direct Wasm64 compiled by wtime-aot x64.
+The test host supplies a preconnected socket pair and a trusted CA. This
+is a narrow replacement at the worker boundary. No DD checkout, release
+binary, deployment or default transport changes.
+
+- The staged worker accepts canonical HTTPS DNS authorities with a path,
+  GET, HEAD and fixed-length POST. It requires redirect following to be off.
+  Authority checking and sending share one parser. Compare canonical inputs
+  only. URL normalization, address selection, DNS and proxies remain open.
+- The harness compares worker JSON against DD/libcurl on binary POST, GET
+  with interim and chunked responses, HEAD, redirect and 404. It verifies
+  denial before ClientHello, certificate failures and early EOF. It exercises
+  cancellation and expiry after a partial body. The fixture wakes a blocked
+  stdin read by closing its write half. This does not exercise DD's scheduler
+  or its slot-to-socket wakeup. Four concurrent processes check isolation,
+  leaving same-process concurrency and slot reuse open.
+- A gzip fixture demonstrates a **known gap**. DD/libcurl decodes it. The
+  adapter rejects it to avoid handing compressed bytes to a caller expecting
+  decoded data. Select the existing transport before dispatch when decoding
+  is required. There is no automatic replay and no production switch.

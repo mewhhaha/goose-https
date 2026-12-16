@@ -32,3 +32,24 @@ def fetch():
 
 if __name__ == "__main__":
     fetch()
+
+
+def stage_worker():
+    """Stage pinned DD policy, JSON boundary and request/response helpers."""
+    fetch()
+    build = DD.parent
+    (build / "ascii.goose").write_bytes((DD / "ascii.goose").read_bytes())
+    original = (DD / "http.goose").read_text()
+    api = original[original.index("root struct Request"):original.index("fn send(")]
+    helpers = original[original.index("// A transfer can include"):]
+    adapter = (ROOT / "integrations/dd/adapter.goose").read_text()
+    (build / "worker_http.goose").write_text(
+        "namespace client;\nimport std;\nimport ascii;\nimport http1;\n"
+        "import https;\nimport worker_host;\n" + api + helpers + adapter)
+    outbound = (DD / "dd_outbound.goose").read_text()
+    entry = outbound[outbound.index("fn allowed_destination("):outbound.index("thread_fn transfer_worker")]
+    (build / "worker_entry.goose").write_text(
+        "import std;\nimport json;\nimport base64;\nimport ascii;\nimport worker_http;\n"
+        "fn http_authority(url: const u8[:], dst: u8[:]) -> i64 { client::authority(url, dst) }\n"
+        + entry)
+    (build / "worker_host.goose").write_bytes((ROOT / "tests/dd/host.goose").read_bytes())
