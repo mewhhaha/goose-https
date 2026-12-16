@@ -23,11 +23,9 @@ def probe(stage, profile, compilers, case, output):
                                  *flags, "-o", elf], capture_output=True, text=True)
         message = result.stderr + result.stdout
         if result.returncode:
-            function, params = (("thread_spawn", "I32, I64, I32, I32")
-                                if name == "affinity" else ("hardware_threads", ""))
-            if (case != "control" and result.returncode == 4 and
-                    f'standalone executable import "goose"::"{function}"' in message
-                    and f"params: [{params}], results: [I64]" in message and "is not supported" in message):
+            if (name != "scheduler" and case != "control" and result.returncode == 4 and
+                    'standalone executable import "goose"::"hardware_threads"' in message
+                    and "params: [], results: [I64]" in message and "is not supported" in message):
                 print(f"BLOCKED {profile} {name} {case}: {message.strip()}")
                 blocked = True
                 continue
@@ -52,7 +50,7 @@ def main():
         affinity.check(driver, extended, profile)
         compilers = [("standalone", "wtime-aot", []),
                      ("linux", linker(stage, opt), ["--guard-pages"]),
-                     ("affinity", driver, ["--guard-pages"])]
+                     ("scheduler", driver, ["--guard-pages"])]
         # Always attempt every program. A successful marker alone cannot
         # establish that spawn, join or queue ownership work.
         blocked = [probe(stage, profile, compilers, case, output)

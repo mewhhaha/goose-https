@@ -59,9 +59,9 @@ jobs:
           status=0
           python3 -B tests/dd/thread_probe.py --profile "${{ matrix.profile }}" || status=$?
           case "$status" in
-            0) echo 'Thread probe executed. Full DD thread integration still required.' >> "$GITHUB_STEP_SUMMARY" ;;
+            0) echo 'Queue probe executed on all linkers.' >> "$GITHUB_STEP_SUMMARY" ;;
             77)
-              echo '::warning::BLOCKED DD thread queue. original linkers lack hardware_threads, affinity linker lacks thread_spawn'
-              echo '**BLOCKED** DD thread queue. No native thread parity result.' >> "$GITHUB_STEP_SUMMARY" ;;
+              echo '::warning::Original linkers lack hardware_threads. Private scheduler passed.'
+              echo '**BLOCKED** original linkers. Verified private scheduler queue and join.' >> "$GITHUB_STEP_SUMMARY" ;;
             *) exit "$status" ;;
           esac

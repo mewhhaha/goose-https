@@ -50,7 +50,7 @@ a consumer, platform or cryptographic implementation.
 | S2 | Stop cancelled operations, prevent late data from restarting them and enforce one host deadline across lookup, connection, TLS and body. | client.goose covers cancellation before first write. tests/dd/compare.py exercises partial-body cancellation and timeout over real TCP with independent poll wakeup. Production slot integration open |
 | W1 | Enforce explicit wtime grants and preserve HTTP fields, byte limits and certificate errors at the Goose host boundary. | tests/wtime/check.py runs with both field-accounting modes. Guest dispatch, network integration and Rust comparison remain open |
 | P1 | Build direct Wasm with goosew and a standalone native executable with wtime-aot x64. Test fast and optimized builds. Measure cold compilation, output size and representative workloads. | CI runs tests/test.py in both native profiles with compile timings. Node Wasm32/64 are secondary. See [measurements](BENCHMARKS.md) for cold builds and workloads |
-| P2 | Bound concurrent transfers and verify cancellation, cleanup, fairness and slot reuse under load. | tests/dd/slots.py fills all 16 DD slots and runs four persistent processes. See P3 for the thread blocker. Fairness and WASI gates open |
+| P2 | Bound concurrent transfers and verify cancellation, cleanup, fairness and slot reuse under load. | tests/dd/slots.py fills all 16 DD slots and runs four persistent processes. See P3 for private queue support. Fairness and WASI gates open |
 
 ### P3. DD worker lifecycle
 
@@ -62,26 +62,25 @@ Run `tests/dd/compare.py` in both profiles. It uses the process handoff in
 `tests/dd/slots.goose` with the original DD task bytes. The pinned controller
 and worker execute in separate address spaces.
 
-**Blocked** in-process DD thread queues. The [reproducer](tests/dd/thread_probe.py)
-stops at hardware_threads on the original linkers and at thread_spawn with
-the shared affinity binding, in fast and release. Follow the same worker
-ownership, dispatch and join requirements as the [goose-linux queue probe](https://github.com/mewhhaha/goose-linux/blob/989763c/SPEC.md).
-The process-based results cannot establish
-thread safety, native queue semantics or DD notification-loop correctness.
+The [reproducer](tests/dd/thread_probe.py) runs a typed queue on the
+private [goose-linux L13 scheduler](https://github.com/mewhhaha/goose-linux/blob/aac25bc97f0c5a28e0e7d6079fe1bf63bd7010e1/SPEC.md).
+Its Linux clone workers have separate Wasm memories. This does not
+establish shared-memory threading or DD notification-loop correctness.
 
 #### Direct thread host compatibility contract
 
 Test `python3 -B tests/dd/thread_probe.py --profile fast` and repeat with
 `--profile release`. All three programs use goosew direct memory64 Wasm and
-the standalone, trusted Linux and affinity-extended wtime-aot x64 linkers. The probe
+the standalone, trusted Linux and scheduler-extended wtime-aot x64 linkers. The probe
 requires the pinned compilers. Linker status 4 with the specific unsupported
-import and signature below yields probe status 77. Other failures are fatal.
+import and signature below on the original linkers yields status 77.
+Scheduler link and execution are mandatory even when the originals fail. Other failures are fatal.
 
 | Program | Required outcome | Observed in both profiles |
 | --- | --- | --- |
 | [control](tests/dd/thread_control.goose) | Single-program hardware_threads() reports positive capacity and prints capacity | Runs on all three linkers |
-| [marker](tests/dd/thread_marker.goose) | Declare an unused thread_fn and execute an empty main | Blocked on all three linkers |
-| [queue](tests/dd/thread_probe.goose) | Start a real worker, deliver slot and owned bytes through a bounded queue, join, observe received | Blocked on all three linkers |
+| [marker](tests/dd/thread_marker.goose) | Declare an unused thread_fn and execute an empty main | Runs on the scheduler linker only |
+| [queue](tests/dd/thread_probe.goose) | Start a real worker, deliver slot and owned bytes through a bounded queue, join, observe received | Runs on the scheduler linker only |
 
 The two-line marker needs no HTTP, TLS, network, DD, spawn or queue calls.
 Declaring the thread function causes the pinned direct backend to emit the
@@ -96,17 +95,19 @@ goosew tests/dd/thread_marker.goose --target wasm-direct --wasm-memory64 --wasm-
 wtime-aot build/marker.wasm --backend x64 -o build/marker
 ```
 
-The third linker loads [goose-linux L13](https://github.com/mewhhaha/goose-linux/tree/989763c5912f06f557a22551efa16c4feb790877)
+The third linker loads [goose-linux L13](https://github.com/mewhhaha/goose-linux/tree/aac25bc97f0c5a28e0e7d6079fe1bf63bd7010e1)
 in a fresh build tree. [affinity.py](tests/dd/affinity.py) uses an independent
 memory64 import fixture to prevent folding of the single-program expression.
 Require rejection of the wrong i32 result signature and successful i64
 results for the allowed logical CPU masks. Local runs returned 1, 2 and 5
 in both profiles. This measures process affinity, excluding CPU time quotas.
-The L13 binding resolves the first import. Both marker and queue now stop
-on `"goose"::"thread_spawn" (i32, i64, i32, i32) -> i64`. This extended
-linker is only a compatibility check. Real worker startup must provide a
-worker instance, allocator and worker-export dispatch with defined failure
-and join behavior.
+The historical affinity-only linker stopped on
+`"goose"::"thread_spawn" (i32, i64, i32, i32) -> i64`. Reproduce it
+by running this same command from a clean checkout of [9170a84](https://github.com/mewhhaha/goose-https/tree/9170a8417d3c09fe2e5ea575591e332bc954f185).
+The updated private runner must start, deliver the probe packet and join.
+Its queues permit at most 65,536 serialized bytes per packet. Treat a
+larger application payload as unsupported before queue insertion. Keep
+this runner restricted to trusted host code.
 
 A compatible toolchain must resolve every emitted import, or legitimately
 eliminate unused imports. Inspect the actual threaded module for

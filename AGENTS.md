@@ -33,8 +33,10 @@ fixtures together.
   protocol engine. Preserve B2, bounded DD content decoding, 16-slot
   cancellation and rollback under both direct profiles. Adopt shared
   goose-linux option and thread capabilities as they become available.
-  Preserve the P3 probe and require real DD queue tests before retiring
-  the process handoff. Keep system trust and other codings on the
+  Preserve P3 on the shared private scheduler. Replace the test process
+  handoff with DD's pool, queue, eventfd and shutdown once its tests
+  pass. Bound serialized results before qput and keep full-body
+  8 MiB tests at the single-transfer entry point. Keep system trust and other codings on the
   established path. Use unchanged shared source pins for codecs and
   Linux host support, with any temporary probes confined to tests.
 - **Long term** keep framing, TLS and host I/O separate. Share the engine
