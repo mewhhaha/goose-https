@@ -2,7 +2,8 @@
 
 ## Certificate verification profile (B4)
 
-Run `python3 -B tests/dd/bench.py --profile release --nodelay on --costs --count 12`
+For the initial breakdown at `38df1a7`, run
+`python3 -B tests/dd/bench.py --profile release --nodelay on --costs --count 12`
 and repeat with `--profile fast`. Use the B3 instructions below to include
 the share controls. The instrumentation labels one P-256 issuer signature
 and one TLS CertificateVerify per exchange. It aborts if either count
@@ -40,9 +41,59 @@ for invalid inputs and edge cases on each direct target. Do not fork field
 arithmetic in the transport. Native DD threads would allow concurrency
 but would leave these serial per-handshake operations in place.
 
+### Original and current certificate processing
+
+Run the following for each profile. Both use the same B2 loopback fixture
+and B3 ClientHello changes. The `reparse` arm reverses only
+[verification-inputs.patch](scripts/verification-inputs.patch). All three
+arms use fresh connections, peer validation and matched TCP_NODELAY. The
+24 rounds cycle the six possible client orders four times.
+
+```sh
+python3 -B tests/dd/bench.py --profile release --nodelay on --compare-verification --count 24
+python3 -B tests/dd/bench.py --profile release --nodelay on --compare-verification --count 24 --costs
+```
+
+The instrumented jobs counted eight X.509 parses per transaction in the
+original arm and six in the current arm, including root loading. Passing
+back the expiry from a successful path check eliminates one. A stable
+single scan of possible issuers eliminates the other on this fixture.
+Nonpreferred matching candidates need a temporary list of indices when
+there is an authority key identifier. The tests also cover multiple keys
+with the same issuer name and absence of an identifier. The per-signature
+key extraction count dropped from two to one. Exactly one issuer signature
+and one CertificateVerify were checked in every measured handshake.
+
+In warm release 64 KiB samples the median issuer scan dropped from 29.51 to
+17.67 µs. The original expiry-only parse took 19.10 µs. The new path has
+no such call. The four multiplication medians were 5.314, 5.140, 5.047
+and 5.018 ms. Chain validation and CertificateVerify totals were 11.260
+and 10.976 ms. There is little scope to recover that time through parsing.
+
+Uninstrumented median / nearest-rank p95 in ms on the B3 machine. The
+last column shows paired median original minus current in ms and the
+number of faster current transfers out of 24.
+
+| Profile | Reply | Worker | Original | Current | DD libcurl | Difference ms / faster |
+| --- | --- | --- | ---: | ---: | ---: | ---: |
+| release | 3 B | cold | 33.16 / 40.72 | 33.24 / 44.36 | 14.81 / 17.76 | 0.083 / 12 |
+| release | 3 B | warm | 31.42 / 36.13 | 30.82 / 36.22 | 2.43 / 3.90 | 0.983 / 13 |
+| release | 64 KiB | cold | 39.44 / 50.36 | 38.87 / 50.60 | 14.84 / 28.31 | 0.626 / 13 |
+| release | 64 KiB | warm | 39.73 / 53.37 | 39.69 / 45.91 | 3.26 / 6.66 | 0.259 / 12 |
+| fast | 3 B | cold | 39.24 / 53.97 | 38.58 / 53.63 | 15.13 / 41.28 | 1.693 / 14 |
+| fast | 3 B | warm | 35.54 / 40.93 | 37.15 / 53.22 | 2.63 / 6.01 | -1.783 / 7 |
+| fast | 64 KiB | cold | 46.33 / 69.76 | 45.77 / 49.57 | 15.49 / 27.16 | 0.556 / 15 |
+| fast | 64 KiB | warm | 40.95 / 47.08 | 41.51 / 47.20 | 2.90 / 4.01 | -0.276 / 11 |
+
+The reduction in repeated work is measurable. End-to-end results are
+mixed. Warm fast 3 B slowed in this run and warm release 64 KiB was
+faster in only half of the pairs. These runs establish no reliable
+latency improvement. Recheck both profiles when updating the dependencies.
+
 ## TLS and buffer probes (B3)
 
-Run `python3 -B tests/dd/bench.py --profile release --nodelay on --costs --count 12`.
+For the initial breakdown at `38df1a7`, run
+`python3 -B tests/dd/bench.py --profile release --nodelay on --costs --count 12`.
 The B2 protocol and validation checks below apply to this run. Both clients
 report warm-worker /proc minor and major page fault deltas, descriptor range
 and peak RSS. File pages may already be cached. These counters cannot measure

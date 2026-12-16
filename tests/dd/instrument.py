@@ -8,7 +8,7 @@ TIMES = ("start", "hello", "connect", "poll", "io", "handshake_feed", "body_feed
 # TLS on this fixture authenticates one leaf with one ECDSA root, then
 # verifies CertificateVerify with the leaf. Track the call sites separately.
 SIGNATURE = ("curve", "der", "decode", "scalars", "generator_mul", "peer_mul", "affine")
-TIMES += ("leaf", "issuer", "path", "chain_sig", "expiry", "cv_leaf")
+TIMES += ("leaf", "issuer_scan", "issuer", "path", "chain_sig", "expiry", "cv_leaf")
 TIMES += tuple(f"{phase}_{stage}" for phase in ("ca", "cv") for stage in SIGNATURE)
 COUNTS = ("record_bytes", "body_appends", "body_bytes", "key_copies", "cert_parses",
           "ca_checks", "cv_checks")
@@ -87,6 +87,7 @@ def stage(build, *, reparse):
                        ("let n = linux::write(", "io"),
                        ("let n = linux::read(", "io"),
                        ("https::feed(", "feed")],
+        "pool": [("fn pool_issuers(", "issuer_scan")],
         "verify": [("let leaf, e = parse(leaf_der);", "leaf"),
                    ("let root = pool_cert(roots, ri);", "issuer"),
                    ("let se = check_signature(top, root);", "chain_sig"),
@@ -123,7 +124,10 @@ def stage(build, *, reparse):
             if counter == "body_copy":
                 after += (" costs::body_appends++;"
                           " costs::body_bytes = d.body.len;")
-            if counter == "expiry":
+            if counter == "issuer_scan":
+                begin = text.index("\n", text.index(marker)) + 1
+                marker = text[begin:text.index("    return out;", begin)].rstrip()
+            elif counter == "expiry":
                 if not reparse:
                     if text.count("c.peer_not_after = expiry;") != 1:
                         raise ValueError("missing verified expiry assignment")

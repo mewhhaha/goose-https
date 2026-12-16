@@ -63,6 +63,9 @@ it stops providing a measured benefit.
 [verification-inputs.patch](scripts/verification-inputs.patch) carries the
 leaf expiry from a successful path check into the current handshake and
 borrows already checked public-key bytes through digest verification.
+Candidates are scanned once and grouped in their original order by key
+identifier match. The hash and exact byte comparisons remain mandatory.
+The extra list holds indices only for nonpreferred matching subjects.
 All ordinary callers still enter through certificate and algorithm checks.
 No certificate, decision or key is saved for another exchange. Re-evaluate
 this patch against upstream on each dependency update. See [B4](BENCHMARKS.md#certificate-verification-profile-b4).

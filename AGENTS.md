@@ -17,9 +17,10 @@ fixtures together.
   features. A stock C-backed executable may serve as a separate oracle.
   Never substitute a C backend for a failing direct build.
 - **Performance** keep both B3 controls and the stock comparator when
-  measuring further changes. Profile the two signature checks separately.
-  Preserve all offered groups, fresh entropy, full
-  certificate validation, cancellation and the independent stock control.
+  measuring further changes. Use B4 to distinguish path building from
+  signature math. Evaluate any joint P-256 multiplication in the upstream
+  crypto library with independent review and differential tests. Preserve
+  offered groups, fresh entropy, full verification and cancellation.
   Avoid cross-connection state until the consumer can enforce its ownership,
   policy, trust rotation and lifetime. Keep instrumentation in test builds.
 - **Next** keep B2, bounded DD content decoding (D3), 16-slot

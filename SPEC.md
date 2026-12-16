@@ -250,11 +250,21 @@ cache, alternative primitives or weaker acceptance on errors. Keep the
 protocol independent of any future accelerated backend and require
 independent cryptographic review before deployment.
 
-Run both direct profiles with `tests/dd/bench.py --nodelay on --costs
---compare-verification --count 6`. Each of the six client orders appears
+Run both direct profiles with
+`python3 -B tests/dd/bench.py --nodelay on --costs --compare-verification --count 6`. Each of the six client orders appears
 once. Reverse only the verifier optimization in a third disposable build.
 Keep the same trust patch, ClientHello, worker, server and socket settings.
 Require one chain signature, one CertificateVerify and two public-key
 extractions in the optimized client. Check that the old extra expiry parse
 disappears and count every call to X.509 parse, including trust setup.
 Compare end-to-end latency with the same command without `--costs`.
+
+The fresh-root benchmark counts 8 parses in the control and 6 after
+removing the expiry and duplicate candidate parses. Count issuer lookup
+separately from materializing the selected issuer. For T4, preserve the
+complete candidate list and prefer matching key identifiers without
+reordering either group. Compare exact subject and key identifier bytes
+after their hashes. [certificates.goose](tests/certificates.goose) expects
+indices 1, 3, 0, 4 with a matching identifier and 0, 1, 3, 4 without
+one. Index 2 has an unrelated subject. Test the raw digest entry point
+too, including a short digest and a signature over different content.

@@ -60,7 +60,7 @@ def certificates(directory):
     for name in ("ca", "unrelated"):
         openssl("req", "-new", "-x509", "-nodes", "-newkey", "ec",
                 "-pkeyopt", "ec_paramgen_curve:prime256v1", "-days", "2",
-                "-subj", "/CN=" + name, "-addext", "basicConstraints=critical,CA:TRUE",
+                "-subj", "/CN=" + name, "-addext", "basicConstraints=critical,CA:TRUE", "-addext", "subjectKeyIdentifier=hash",
                 "-addext", "keyUsage=critical,keyCertSign,cRLSign",
                 "-out", name + ".pem", "-keyout", name + ".key")
         openssl("x509", "-in", name + ".pem", "-outform", "DER", "-out", name + ".der")
@@ -75,9 +75,10 @@ def certificates(directory):
         "new_certs_dir=.\ncertificate=ca.pem\nprivate_key=ca.key\ndefault_md=sha256\n"
         "unique_subject=no\npolicy=policy\nx509_extensions=leaf\n[policy]\ncommonName=supplied\n"
         "[leaf]\nsubjectAltName=DNS:fixture.test\nbasicConstraints=critical,CA:FALSE\n"
+        "authorityKeyIdentifier=keyid:always\n"
         "keyUsage=critical,digitalSignature\nextendedKeyUsage=serverAuth\n")
     with (directory / "ca.cnf").open("a") as config:
-        config.write("[issuing_ca]\nbasicConstraints=critical,CA:TRUE,pathlen:0\n"
+        config.write("[issuing_ca]\nsubjectKeyIdentifier=hash\nbasicConstraints=critical,CA:TRUE,pathlen:0\n"
                      "keyUsage=critical,keyCertSign,cRLSign\n")
         for name, usage, extended in (("wrong_eku", "digitalSignature", "clientAuth"),
                                       ("no_sign", "keyAgreement", "serverAuth")):
@@ -122,7 +123,27 @@ def signed_transcript(directory, profile):
     for name in ("leaf", "bad_sig", "wrong_eku", "no_sign"):
         subprocess.run(["openssl", "x509", "-in", name + ".pem", "-outform", "DER",
                         "-out", name + ".der"], cwd=directory, check=True)
-    inputs = ["ca.der", "leaf.der", "cv.bin", "bad_sig.der", "wrong_eku.der", "no_sign.der"]
+    # Two candidate keys and two different certificates per key. Preserve
+    # insertion order within each priority tier. Exercise absent AKI too.
+    for name, key, serial in (("other1", "unrelated", "21"), ("other2", "unrelated", "22"),
+                              ("twin", "ca", "23")):
+        subprocess.run(["openssl", "req", "-new", "-x509", "-key", key + ".key", "-days", "2",
+                        "-subj", "/CN=ca", "-set_serial", serial, "-outform", "DER",
+                        "-addext", "basicConstraints=critical,CA:TRUE", "-addext", "subjectKeyIdentifier=hash",
+                        "-addext", "keyUsage=critical,keyCertSign,cRLSign",
+                        "-out", name + ".der"], cwd=directory, check=True)
+    ordered = ("other1", "ca", "unrelated", "twin", "other2")
+    (directory / "ordered.der").write_bytes(b"".join((directory / (n + ".der")).read_bytes()
+                                                     for n in ordered))
+    (directory / "no_aki.cnf").write_text(
+        "authorityKeyIdentifier=none\nsubjectAltName=DNS:fixture.test\n"
+        "keyUsage=critical,digitalSignature\nextendedKeyUsage=serverAuth\n")
+    subprocess.run(["openssl", "x509", "-req", "-in", "leaf.csr", "-CA", "ca.pem",
+                    "-CAkey", "ca.key", "-set_serial", "42", "-days", "1",
+                    "-extfile", "no_aki.cnf", "-outform", "DER", "-out", "no_aki.der"],
+                   cwd=directory, check=True)
+    inputs = ["ca.der", "leaf.der", "cv.bin", "bad_sig.der", "wrong_eku.der", "no_sign.der",
+              "ordered.der", "no_aki.der", "other1.der"]
     command = compile_test("certificates", "aot", profile)
     subprocess.run([*command, "--allow-files", directory, "--", *(directory / n for n in inputs)],
                    check=True, timeout=10)

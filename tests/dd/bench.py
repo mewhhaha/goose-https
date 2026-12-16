@@ -76,7 +76,7 @@ def transfer(channel, sock, ctx, reply, costs, reparse):
         assert data["hello"] >= data["kem"] + data["ecdh"] + data["fallback"]
         assert data["handshake_feed"] >= data["shared"] + data["chain"] + data["cert_verify"]
         assert data["key_copies"] == (4 if reparse else 2)
-        assert data["cert_parses"] == (8 if reparse else 7), data
+        assert data["cert_parses"] == (8 if reparse else 6), data
         for phase, total in (("ca", "chain_sig"), ("cv", "cert_verify")):
             assert data[phase + "_checks"] == 1
             assert data[total] >= sum(data[f"{phase}_{stage}"] for stage in SIGNATURE)

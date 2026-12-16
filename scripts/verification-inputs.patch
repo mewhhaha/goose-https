@@ -79,3 +79,36 @@
 +                         digest: const u8[:], sig: const u8[:]) -> i64 {
 +    let d = key_cert.der[..];
      if digest.len != bignum::hash_len(h) { return ERR_BAD_SIGNATURE; }
+--- a/pool.goose
++++ b/pool.goose
+@@ -207,16 +207,18 @@
+     let aki = d[c.aki.off..c.aki.end];
+     let hk = if has_aki { pool_hash(aki) } else { 0 };
+-    for pass in 2 {
+-        var off = 0;
+-        for i in p.n {
+-            let at = off;
+-            off = pool_next(p, off);
+-            if pool_u32(p, at + PH_SUBJECT) != h { continue; }
+-            let cand, e = parse(pool_der_at(p, at));
+-            if e != OK || cand.der[cand.subject.start..cand.subject.end] != name { continue; }
+-            let key_match = has_aki && pool_u32(p, at + PH_KEY_ID) == hk && cand.der[cand.ski.off..cand.ski.end] == aki;
+-            if (pass == 0) == key_match { out.push(i); }
+-        }
+-    }
++    // Stable partition in one scan. Parse a subject candidate once and
++    // still check the full name and identifier after each hash match.
++    var rest: i64[>..] = [];
++    var off = 0;
++    for i in p.n {
++        let at = off;
++        off = pool_next(p, off);
++        if pool_u32(p, at + PH_SUBJECT) != h { continue; }
++        let cand, e = parse(pool_der_at(p, at));
++        if e != OK || cand.der[cand.subject.start..cand.subject.end] != name { continue; }
++        let key_match = has_aki && pool_u32(p, at + PH_KEY_ID) == hk && cand.der[cand.ski.off..cand.ski.end] == aki;
++        if !has_aki || key_match { out.push(i); } else { rest.push(i); }
++    }
++    if rest.len != 0 { out.append(rest[..]); }
+     return out;
+ }
