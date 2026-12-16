@@ -203,3 +203,22 @@ defaults or maintain an independent TCP implementation. Replace the probe
 with the reviewed goose-linux socket API when available. Require negative
 errno on failure, explicit bool set and verified readback on new client
 and accepted sockets, and keep the protocol layer independent of descriptors.
+
+### B3. Repeatable TLS and buffer attribution
+
+Extend B2 with separate instrumented AOT clients. Measure trust file access,
+root parsing, connection construction, ClientHello (including KEM keygen,
+ECDH key generation and fallback), shared secret, certificate path and
+CertificateVerify, AEAD seal/open and record/body allocation plus copy.
+Count copied record bytes, body append operations and resulting bytes.
+Observe worker page faults and resident high water after warmup. Report
+overlap and measurement limits. Never log key data. Compare end-to-end
+timings with instrumentation disabled against DD/libcurl on B2's fixture.
+
+An optimization must preserve the offered groups, wire values, fresh
+per-connection entropy and verification. Check known answers and negative
+certificates, then compare with the unchanged algorithm under the same AOT
+profile. No cross-request trust, keys, session or live connection cache.
+Pooling needs a separate contract for egress reauthorization, ownership,
+trust rotation, cancellation, expiry and fallback. Independent security and
+side-channel review remain prerequisites for production.

@@ -1,6 +1,28 @@
 # Local HTTPS measurements
 
-## Controlled TCP_NODELAY comparison
+## TLS and buffer probes (B3)
+
+Run `python3 -B tests/dd/bench.py --profile release --nodelay on --costs --count 12`.
+The B2 protocol and validation checks below apply to this run. Both clients
+report warm-worker /proc minor and major page fault deltas, descriptor range
+and peak RSS. File pages may already be cached. These counters cannot measure
+CPU cache misses. The client reloads and parses its trust file per exchange.
+Trust read includes host path lookup. Client construction includes entropy.
+KEM includes DRBG seed generation. The fallback span includes serialization.
+Handshake feed contains shared secret, chain validation and CertificateVerify.
+AEAD totals span all TLS 1.3 protected records, including the handshake.
+Do not add nested times. The two append probes include growable buffer
+allocation and copy. goosew exposes capacity only for limited arrays.
+Report bytes and append counts, without inferring heap allocation sizes.
+Probe overhead matters for small spans. Timings have no CI thresholds.
+
+Initial unoptimized release run, 12 warm 64 KiB transactions. Median
+ClientHello cost 22.73 ms, including 1.06 ms ML-KEM, 10.99 ms ECDH and
+10.07 ms regenerating the same ECDH public value for the fallback. Chain
+validation and CertificateVerify took 11.37 and 11.49 ms. This identified
+a candidate to remove redundant work within one flight. See B3 in SPEC.md.
+
+## Controlled TCP_NODELAY comparison (earlier B2 baseline)
 
 Run `python3 -B tests/dd/bench.py --count 30 --profile release` with the
 [DD prerequisites](README.md#independent-dd-reference). Repeat with
@@ -65,7 +87,7 @@ intervals alone do not identify which algorithm consumed time.
 Use `python3 -B tests/dd/bench.py --profile release --count 30 --nodelay on --costs`.
 This builds a separate, instrumented AOT binary. [The profiler](tests/dd/instrument.py)
 wraps calls in disposable staged sources with monotonic clocks and sends
-seven aggregate durations after each validated reply. No request data or
+aggregate durations and byte counts after each validated reply. No request data or
 key material enters the timing record. The ordinary benchmark has no added
 clocks inside the client. CI smoke-tests the instrumented build separately.
 

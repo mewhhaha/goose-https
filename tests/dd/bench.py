@@ -12,6 +12,7 @@ import subprocess
 import tempfile
 from time import perf_counter_ns
 
+from instrument import COUNTS, FRAME, TIMES
 from native import build
 from peer import context, listener, serve
 from reference import FIXED, URL, build_reference
@@ -65,9 +66,14 @@ def transfer(channel, sock, ctx, reply, costs=None):
     assert headers in (raw + b"\r\n\r\n", raw.split(b"\r\n", 1)[1] + b"\r\n")
     assert read_exact(channel, b) == body
     if costs is not None:
-        samples = struct.unpack("<7Q", read_exact(channel, 56))
-        assert samples[0] >= samples[1] > 0 and all(samples[2:])
-        costs.append([sample / 1e6 for sample in samples])
+        samples = FRAME.unpack(read_exact(channel, FRAME.size))
+        data = dict(zip(TIMES + COUNTS, samples, strict=True))
+        assert all(samples), data
+        assert data["start"] >= data["hello"] + data["roots"]
+        assert data["hello"] >= data["kem"] + data["ecdh"] + data["fallback"]
+        assert data["handshake_feed"] >= data["shared"] + data["chain"] + data["cert_verify"]
+        assert data["record_bytes"] >= b and data["body_bytes"] == b
+        costs.append(samples)
     return stamps
 
 
@@ -75,7 +81,9 @@ def resources(pid):
     path = Path("/proc") / str(pid)
     high = next(line for line in (path / "status").read_text().splitlines()
                 if line.startswith("VmHWM:"))
-    return len(list((path / "fd").iterdir())), int(high.split()[1])
+    # Field 3 follows the parenthesized process name. minflt and majflt are 10 and 12.
+    fields = (path / "stat").read_text().rsplit(") ", 1)[1].split()
+    return len(list((path / "fd").iterdir())), int(high.split()[1]), int(fields[7]), int(fields[9])
 
 
 def paired(binary, directory, count, label, reply, setting, costs=False):
@@ -122,7 +130,7 @@ def paired(binary, directory, count, label, reply, setting, costs=False):
                         if warm:
                             # The single-exchange Goose driver must return to
                             # baseline. libcurl may retain a closing socket.
-                            n, _ = resources(pid)
+                            n, *_ = resources(pid)
                             descriptors[name].append(n)
                             if name == "goose":
                                 assert n == initial[name][0], (name, initial[name], n)
@@ -130,17 +138,18 @@ def paired(binary, directory, count, label, reply, setting, costs=False):
                     elapsed.sort()
                     info = ""
                     if warm:
-                        _, peak = resources(workers[name][1])
+                        _, peak, minor, major = resources(workers[name][1])
                         counts = descriptors[name]
                         info = (f" fds={min(counts)}..{max(counts)}"
-                                f" peak_kib={initial[name][1]}->{peak}")
+                                f" peak_kib={initial[name][1]}->{peak}"
+                                f" minflt={minor-initial[name][2]} majflt={major-initial[name][3]}")
                     stages = ("accept", "tls", "request", "response", "finish")
                     for stage, samples in zip(stages, zip(*spans[name])):
                         info += f" {stage}={statistics.median(samples):.3f}ms"
                     if details[name] is not None:
-                        keys = ("start", "hello", "connect", "poll", "io", "handshake_feed", "body_feed")
-                        for key, values in zip(keys, zip(*details[name]), strict=True):
-                            info += f" {key}={statistics.median(values):.3f}ms"
+                        for key, values in zip(TIMES + COUNTS, zip(*details[name]), strict=True):
+                            value = statistics.median(values)
+                            info += f" {key}={value/1e6:.6f}ms" if key in TIMES else f" {key}={value:g}"
                     print(f"{name} nodelay={setting} {label} {'warm' if warm else 'cold'} n={count} "
                           f"median={statistics.median(elapsed):.2f}ms "
                           f"p95={elapsed[math.ceil(.95 * count)-1]:.2f}ms{info}", flush=True)
