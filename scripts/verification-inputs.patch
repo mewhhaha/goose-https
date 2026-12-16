@@ -1,0 +1,81 @@
+--- a/verify.goose
++++ b/verify.goose
+@@ -143,2 +143,8 @@
+                      host: const u8[:]) -> i64 {
++    var ignored = 0;
++    return verify_with_roots(leaf_der, intermediates, roots, now, host, ignored);
++}
++
++fn verify_with_roots(leaf_der: const u8[:], intermediates: const u8[:], roots: const CertPool&, now: i64,
++                     host: const u8[:], expiry: i64&) -> i64 {
+     let inters, oki = pool_of(intermediates);
+@@ -146,3 +152,3 @@
+     let opts = options();
+-    return verify_pools(leaf_der, inters, roots, "", now, host, opts);
++    return verify_pools(leaf_der, inters, roots, "", now, host, opts, expiry);
+ }
+@@ -196,2 +202,8 @@
+                 crls: const u8[:], now: i64, host: const u8[:], opts: const Options&) -> i64 {
++    var ignored = 0;
++    return verify_pools(leaf_der, intermediates, roots, crls, now, host, opts, ignored);
++}
++
++fn verify_pools(leaf_der: const u8[:], intermediates: const CertPool&, roots: const CertPool&,
++                crls: const u8[:], now: i64, host: const u8[:], opts: const Options&, expiry: i64&) -> i64 {
+     let leaf, e = parse(leaf_der);
+@@ -207,3 +219,3 @@
+     // The leaf itself trusted, as a pinned certificate.
+-    if pool_contains(roots, leaf_der) { return OK; }
++    if pool_contains(roots, leaf_der) { expiry = leaf.not_after; return OK; }
+     // Depth-first search. path[i] is the index in `intermediates` of the
+@@ -254,3 +266,3 @@
+                 let pe = check_path(root, chain, depth + 1, crls, now, opts);
+-                if pe == OK { return OK; }
++                if pe == OK { expiry = leaf.not_after; return OK; }
+                 best, best_rank = closer(best, best_rank, pe, 3 * depth + 2);
+--- a/handshake.goose
++++ b/handshake.goose
+@@ -1595,2 +1595,7 @@
+ fn server_chain_error(cfg: const ClientConfig&, chain: const u8[:], name: const u8[:]) -> i64 {
++    var ignored = 0;
++    return server_chain_error(cfg, chain, name, ignored);
++}
++
++fn server_chain_error(cfg: const ClientConfig&, chain: const u8[:], name: const u8[:], expiry: i64&) -> i64 {
+     let ct, okt = asn1::read(chain, 0, chain.len);
+@@ -1601,3 +1606,3 @@
+     }
+-    return x509::verify_with_roots(chain[..ct.end], chain[ct.end..], cfg.roots, now, name);
++    return x509::verify_with_roots(chain[..ct.end], chain[ct.end..], cfg.roots, now, name, expiry);
+ }
+@@ -1645,3 +1650,4 @@
+         if name.len == 0 { return fail(c, ALERT_INTERNAL_ERROR, out); }
+-        let e = server_chain_error(cfg, c.chain, name);
++        var expiry = 0;
++        let e = server_chain_error(cfg, c.chain, name, expiry);
+         if e != x509::OK {
+@@ -1650,4 +1656,4 @@
+         }
+-        let leaf, el = x509::parse(c.chain[..ct.end]);
+-        c.peer_not_after = leaf.not_after;
++        // Use the exact leaf from the successful path check.
++        c.peer_not_after = expiry;
+         c.peer_verified = true;
+--- a/x509.goose
++++ b/x509.goose
+@@ -974,3 +974,3 @@
+     if alg != SIG_RSA_PKCS1 && alg != SIG_RSA_PSS && alg != SIG_ECDSA && alg != SIG_DSA { return ERR_UNSUPPORTED_ALGORITHM; }
+-    return verify_digest(key_cert, alg, h, salt, bignum::hash_bits(h, msg), sig);
++    return verify_digest_for_key(key_cert, kb, alg, h, salt, bignum::hash_bits(h, msg), sig);
+ }
+@@ -985,2 +985,10 @@
+     if !okk { return ERR_MALFORMED; }
++    return verify_digest_for_key(key_cert, kb, alg, h, salt, digest, sig);
++}
++
++// Both callers have checked the algorithm and extracted this certificate's
++// BIT STRING with key_bytes. Borrow the checked bytes for this call only.
++fn verify_digest_for_key(key_cert: const Cert&, kb: const u8[:], alg: i64, h: i64, salt: i64,
++                         digest: const u8[:], sig: const u8[:]) -> i64 {
++    let d = key_cert.der[..];
+     if digest.len != bignum::hash_len(h) { return ERR_BAD_SIGNATURE; }

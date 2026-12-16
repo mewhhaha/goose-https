@@ -39,6 +39,7 @@ jobs:
           python3 -B tests/dd/compare.py --profile "${{ matrix.profile }}"
           python3 -B tests/dd/bench.py --profile "${{ matrix.profile }}" --count 3
           python3 -B tests/dd/bench.py --profile "${{ matrix.profile }}" --nodelay on --costs --compare-shares --count 3
+          python3 -B tests/dd/bench.py --profile "${{ matrix.profile }}" --nodelay on --costs --compare-verification --count 3
       - name: Record DD thread queue capability separately
         run: |
           export PATH="$PWD/build/tools/goose-to-wasm-v2026.6-5-linux-x64/bin:$PWD/build/tools:$PATH"

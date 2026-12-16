@@ -54,7 +54,7 @@ def read_exact(channel, size):
     return result
 
 
-def transfer(channel, sock, ctx, reply, costs=None):
+def transfer(channel, sock, ctx, reply, costs, reparse):
     channel.sendall(PACKET)
     stamps = serve(sock, ctx, reply, matched=True)
     status, u, h, b = struct.unpack("<4I", read_exact(channel, 16))
@@ -69,11 +69,14 @@ def transfer(channel, sock, ctx, reply, costs=None):
     if costs is not None:
         samples = FRAME.unpack(read_exact(channel, FRAME.size))
         data = dict(zip(TIMES + COUNTS, samples, strict=True))
-        assert all(samples), data
+        # The optimized build has no expiry-only parse to time.
+        assert (data["expiry"] > 0) == reparse
+        assert all(value for key, value in data.items() if key != "expiry"), data
         assert data["start"] >= data["hello"] + data["roots"]
         assert data["hello"] >= data["kem"] + data["ecdh"] + data["fallback"]
         assert data["handshake_feed"] >= data["shared"] + data["chain"] + data["cert_verify"]
-        assert data["key_copies"] == 4 and data["expiry_parses"] == 1
+        assert data["key_copies"] == (4 if reparse else 2)
+        assert data["cert_parses"] == (8 if reparse else 7), data
         for phase, total in (("ca", "chain_sig"), ("cv", "cert_verify")):
             assert data[phase + "_checks"] == 1
             assert data[total] >= sum(data[f"{phase}_{stage}"] for stage in SIGNATURE)
@@ -117,7 +120,7 @@ def paired(binary, directory, count, label, reply, setting, costs, controls):
                     for name, command in commands.items():
                         channel, pid = stack.enter_context(endpoint(name, command, cancel, count+1))
                         workers[name] = channel, pid
-                        transfer(channel, sock, ctx, reply, details[name])
+                        transfer(channel, sock, ctx, reply, details[name], name == "reparse")
                         if details[name] is not None:
                             details[name].clear()
                         initial[name] = resources(pid)
@@ -127,10 +130,10 @@ def paired(binary, directory, count, label, reply, setting, costs, controls):
                         start = perf_counter_ns()
                         if warm:
                             channel, pid = workers[name]
-                            stamps = transfer(channel, sock, ctx, reply, details[name])
+                            stamps = transfer(channel, sock, ctx, reply, details[name], name == "reparse")
                         else:
                             with endpoint(name, commands[name], cancel, 1) as (channel, pid):
-                                stamps = transfer(channel, sock, ctx, reply, details[name])
+                                stamps = transfer(channel, sock, ctx, reply, details[name], name == "reparse")
                         end = perf_counter_ns()
                         times[name].append((end - start) / 1e6)
                         spans[name].append([(b - a) / 1e6 for a, b in
@@ -191,8 +194,11 @@ def main():
     parser.add_argument("--profile", choices=["fast", "release"], default="release")
     parser.add_argument("--nodelay", choices=["off", "on", "default", "all"], default="all")
     parser.add_argument("--costs", action="store_true", help="instrument a separate client build")
-    parser.add_argument("--compare-shares", action="store_true",
-                        help="include original and single-computation ClientHello controls")
+    comparison = parser.add_mutually_exclusive_group()
+    comparison.add_argument("--compare-shares", action="store_true",
+                            help="include original and single-computation ClientHello controls")
+    comparison.add_argument("--compare-verification", action="store_true",
+                            help="include the original verified leaf and key extraction path")
     opts = parser.parse_args()
     if not __debug__ or opts.count < 1:
         raise SystemExit("Benchmarks require assertions and positive --count")
@@ -200,7 +206,9 @@ def main():
     controls = {}
     if opts.compare_shares:
         for name in ("upstream", "single"):
-            controls[name] = build(opts.profile, "bench_worker", costs=opts.costs, share_control=name)
+            controls[name] = build(opts.profile, "bench_worker", costs=opts.costs, control=name)
+    if opts.compare_verification:
+        controls["reparse"] = build(opts.profile, "bench_worker", costs=opts.costs, control="reparse")
     binary = build(opts.profile, "bench_worker", costs=opts.costs)
     build_reference()
     with tempfile.TemporaryDirectory() as tmp:

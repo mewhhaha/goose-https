@@ -249,3 +249,12 @@ the same exchange. No retained verifier results, shared mutable curve
 cache, alternative primitives or weaker acceptance on errors. Keep the
 protocol independent of any future accelerated backend and require
 independent cryptographic review before deployment.
+
+Run both direct profiles with `tests/dd/bench.py --nodelay on --costs
+--compare-verification --count 6`. Each of the six client orders appears
+once. Reverse only the verifier optimization in a third disposable build.
+Keep the same trust patch, ClientHello, worker, server and socket settings.
+Require one chain signature, one CertificateVerify and two public-key
+extractions in the optimized client. Check that the old extra expiry parse
+disappears and count every call to X.509 parse, including trust setup.
+Compare end-to-end latency with the same command without `--costs`.

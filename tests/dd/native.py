@@ -47,7 +47,7 @@ def linker(stage, opt, *, probe=False, bindings=None):
     return driver
 
 
-def build(profile, name="worker", *, costs=False, share_control=None):
+def build(profile, name="worker", *, costs=False, control=None):
     subprocess.run([sys.executable, ROOT / "tests/check-tools.py"], check=True)
     subprocess.run([sys.executable, ROOT / "scripts/prepare.py"], check=True)
     stage_worker()
@@ -71,22 +71,24 @@ def build(profile, name="worker", *, costs=False, share_control=None):
     source = BUILD / (name + ".goose")
     shutil.copyfile(ROOT / "tests/dd" / source.name, source)
     binary = BUILD / f"{name}-tcp-{profile}"
-    if share_control is not None:
-        if not probe or share_control not in ("single", "upstream"):
-            raise ValueError("invalid public share benchmark control")
+    if control is not None:
         # Compare each change independently. All arms retain explicit trust.
-        changes = ["x25519-return.patch"]
-        if share_control == "upstream":
-            changes.append("share-public.patch")
-        for patch in changes:
+        changes = {
+            "single": ["x25519-return.patch"],
+            "upstream": ["x25519-return.patch", "share-public.patch"],
+            "reparse": ["verification-inputs.patch"],
+        }
+        if not probe or control not in changes:
+            raise ValueError("invalid benchmark control")
+        for patch in changes[control]:
             subprocess.run(["patch", "--batch", "--reverse", "--fuzz=0", "-p1", "-i",
                             ROOT / "scripts" / patch], cwd=BUILD, check=True)
-        binary = binary.with_name(binary.name + "-" + share_control)
+        binary = binary.with_name(binary.name + "-" + control)
     if costs:
         if not probe:
             raise ValueError("cost instrumentation requires bench_worker")
         import instrument
-        instrument.stage(BUILD)
+        instrument.stage(BUILD, reparse=control == "reparse")
         binary = binary.with_name(binary.name + "-costs")
     module = binary.with_suffix(".wasm")
     opt = "-O0" if profile == "fast" else "-O2"

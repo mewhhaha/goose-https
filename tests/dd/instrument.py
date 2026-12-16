@@ -10,7 +10,7 @@ TIMES = ("start", "hello", "connect", "poll", "io", "handshake_feed", "body_feed
 SIGNATURE = ("curve", "der", "decode", "scalars", "generator_mul", "peer_mul", "affine")
 TIMES += ("leaf", "issuer", "path", "chain_sig", "expiry", "cv_leaf")
 TIMES += tuple(f"{phase}_{stage}" for phase in ("ca", "cv") for stage in SIGNATURE)
-COUNTS = ("record_bytes", "body_appends", "body_bytes", "key_copies", "expiry_parses",
+COUNTS = ("record_bytes", "body_appends", "body_bytes", "key_copies", "cert_parses",
           "ca_checks", "cv_checks")
 FRAME = struct.Struct(f"<{len(TIMES)+len(COUNTS)}Q")
 
@@ -52,6 +52,8 @@ def signatures(build):
                             "if costs::phase == 1 { costs::ca_checks++; } "
                             "if costs::phase == 2 { costs::cv_checks++; }", "")
         else:
+            marker = "fn parse(der: const u8[:]) -> Cert, i64 {"
+            text = surround(text, marker, "", "costs::cert_parses++;")
             marker = "let kb, okk = key_bytes(d, key_cert.key);"
             if text.count(marker) != 2:
                 raise ValueError("check X.509 key extraction")
@@ -64,7 +66,7 @@ def signatures(build):
         path.write_text(text)
 
 
-def stage(build):
+def stage(build, *, reparse):
     # Generate both sides of the fixed-width frame from the same ordered schema.
     counters = TIMES + COUNTS
     template = Path(__file__).with_name("costs.goose").read_text()
@@ -122,8 +124,11 @@ def stage(build):
                 after += (" costs::body_appends++;"
                           " costs::body_bytes = d.body.len;")
             if counter == "expiry":
+                if not reparse:
+                    if text.count("c.peer_not_after = expiry;") != 1:
+                        raise ValueError("missing verified expiry assignment")
+                    continue
                 marker = "        " + marker + "\n        c.peer_not_after = leaf.not_after;"
-                after += " costs::expiry_parses++;"
             elif counter == "kem":
                 marker = ("    drbg_fill(c, c.mlkem_seed);\n"
                           "    let ek, dk = bignum::mlkem_keys_from_seed(k, c.mlkem_seed);")

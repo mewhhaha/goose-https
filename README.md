@@ -60,6 +60,13 @@ See [the comparison](BENCHMARKS.md#matched-single-flight-optimization).
 Recheck both changes on compiler and dependency updates. Remove each when
 it stops providing a measured benefit.
 
+[verification-inputs.patch](scripts/verification-inputs.patch) carries the
+leaf expiry from a successful path check into the current handshake and
+borrows already checked public-key bytes through digest verification.
+All ordinary callers still enter through certificate and algorithm checks.
+No certificate, decision or key is saved for another exchange. Re-evaluate
+this patch against upstream on each dependency update. See [B4](BENCHMARKS.md#certificate-verification-profile-b4).
+
 [tests/protocol.goose](tests/protocol.goose) exercises validation, byte-at-a-time
 parsing and limits. [tests/client.goose](tests/client.goose) drives the public
 API over a socket pair. The AOT process uses stdin/stdout for ciphertext
