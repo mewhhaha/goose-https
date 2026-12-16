@@ -16,8 +16,11 @@ fixtures together.
   Track excluded coverage explicitly. Fix the primary path before expanding
   features. A stock C-backed executable may serve as a separate oracle.
   Never substitute a C backend for a failing direct build.
-- **Next** keep the DD loopback, 16-slot cancellation, rollback and paired
-  benchmark checks running. Track P3 with the direct queue probe. When a
+- **Next** control and measure TCP_NODELAY on both paths (B2) before
+  investigating residual costs. Keep host option probes disposable until
+  goose-linux provides them. Integrate the shared goose-codecs C14 decoder
+  through the existing DD body drain with per-batch cancellation and limits.
+  Keep the DD loopback, 16-slot cancellation and rollback gates running. Track P3 with the direct queue probe. When a
   reviewed toolchain can execute it, run the actual DD native queue with
   the same cases before removing the test process handoff. Coordinate
   bounded gzip decoding with goose-codecs. Keep system trust and decoded

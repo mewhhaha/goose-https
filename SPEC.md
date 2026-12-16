@@ -114,3 +114,21 @@ when decoding is required. Do not implement a second inflater in HTTPS.
 The tested rollback gate is separate from deploying a rollback mechanism.
 Keep system trust on the existing transport. Production still requires an
 independent security review and the outstanding consumer gates above.
+
+### B2. TCP_NODELAY controls and timing boundaries
+
+Use the same B1 transaction with the client setting left untouched, forced
+off, and forced on. Read back TCP_NODELAY on each connected endpoint before
+the HTTP request, including the fixture server. Keep server NODELAY enabled
+throughout. Reject missing or mismatched observations. Report paired cold
+and persistent process timings, including the intervals before TCP accept,
+through TLS handshake, through request receipt, through response and peer
+close, and up to controller completion. These are elapsed intervals shared
+by the two peers. They cannot isolate the cost of a cryptographic primitive.
+
+The pinned goose-linux and wtime sources currently lack a NODELAY operation.
+Scope the probe to temporary trusted benchmark builds. Do not change worker
+defaults or maintain an independent TCP implementation. Replace the probe
+with the reviewed goose-linux socket API when available. Require negative
+errno on failure, explicit bool set and verified readback on new client
+and accepted sockets, and keep the protocol layer independent of descriptors.

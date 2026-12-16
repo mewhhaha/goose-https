@@ -54,7 +54,7 @@ def read_exact(channel, size):
 
 def transfer(channel, sock, ctx, reply):
     channel.sendall(PACKET)
-    serve(sock, ctx, reply, matched=True)
+    stamps = serve(sock, ctx, reply, matched=True)
     status, u, h, b = struct.unpack("<4I", read_exact(channel, 16))
     assert status == 200 and u == len(URL) and h <= 65536 and b <= 65536
     assert read_exact(channel, u) == URL.encode()
@@ -64,6 +64,7 @@ def transfer(channel, sock, ctx, reply):
     # exact ordered final fields at the two APIs' shared boundary.
     assert headers in (raw + b"\r\n\r\n", raw.split(b"\r\n", 1)[1] + b"\r\n")
     assert read_exact(channel, b) == body
+    return stamps
 
 
 def resources(pid):
@@ -73,7 +74,7 @@ def resources(pid):
     return len(list((path / "fd").iterdir())), int(high.split()[1])
 
 
-def paired(binary, directory, count, label, reply):
+def paired(binary, directory, count, label, reply, setting):
     ctx = context(directory)
     ctx.set_ecdh_curve("X25519")
     cancel, signal = socket.socketpair()
@@ -81,11 +82,12 @@ def paired(binary, directory, count, label, reply):
         port = str(sock.getsockname()[1])
         commands = {
             "goose": [binary, "--allow-files", directory, "--", directory / "ca.der",
-                      "-", "-", port, "5000", str(cancel.fileno()), "goose"],
-            "curl": [DD / "transport", port, directory / "ca.pem", "matched"],
+                      "-", "-", port, "5000", str(cancel.fileno()), "goose", setting],
+            "curl": [DD / "transport", port, directory / "ca.pem", "matched", setting],
         }
         for warm in [False, True]:
             times = {name: [] for name in commands}
+            spans = {name: [] for name in commands}
             with ExitStack() as stack:
                 workers = {}
                 initial = {}
@@ -102,11 +104,14 @@ def paired(binary, directory, count, label, reply):
                         start = perf_counter_ns()
                         if warm:
                             channel, pid = workers[name]
-                            transfer(channel, sock, ctx, reply)
+                            stamps = transfer(channel, sock, ctx, reply)
                         else:
                             with endpoint(name, commands[name], cancel, 1) as (channel, pid):
-                                transfer(channel, sock, ctx, reply)
-                        times[name].append((perf_counter_ns() - start) / 1e6)
+                                stamps = transfer(channel, sock, ctx, reply)
+                        end = perf_counter_ns()
+                        times[name].append((end - start) / 1e6)
+                        spans[name].append([(b - a) / 1e6 for a, b in
+                                            zip((start, *stamps), (*stamps, end))])
                         if warm:
                             # The single-exchange Goose driver must return to
                             # baseline. libcurl may retain a closing socket.
@@ -122,7 +127,10 @@ def paired(binary, directory, count, label, reply):
                         counts = descriptors[name]
                         info = (f" fds={min(counts)}..{max(counts)}"
                                 f" peak_kib={initial[name][1]}->{peak}")
-                    print(f"{name} {label} {'warm' if warm else 'cold'} n={count} "
+                    stages = ("accept", "tls", "request", "response", "finish")
+                    for stage, samples in zip(stages, zip(*spans[name])):
+                        info += f" {stage}={statistics.median(samples):.3f}ms"
+                    print(f"{name} nodelay={setting} {label} {'warm' if warm else 'cold'} n={count} "
                           f"median={statistics.median(elapsed):.2f}ms "
                           f"p95={elapsed[math.ceil(.95 * count)-1]:.2f}ms{info}", flush=True)
 
@@ -131,6 +139,7 @@ def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--count", type=int, default=20)
     parser.add_argument("--profile", choices=["fast", "release"], default="release")
+    parser.add_argument("--nodelay", choices=["off", "on", "default", "all"], default="all")
     opts = parser.parse_args()
     if not __debug__ or opts.count < 1:
         raise SystemExit("Benchmarks require assertions and positive --count")
@@ -140,8 +149,9 @@ def main():
     with tempfile.TemporaryDirectory() as tmp:
         directory = Path(tmp)
         certificates(directory)
-        paired(binary, directory, opts.count, "3B", FIXED)
-        paired(binary, directory, opts.count, "64KiB", LARGE)
+        for setting in (["default", "off", "on"] if opts.nodelay == "all" else [opts.nodelay]):
+            paired(binary, directory, opts.count, "3B", FIXED, setting)
+            paired(binary, directory, opts.count, "64KiB", LARGE, setting)
 
 
 if __name__ == "__main__":

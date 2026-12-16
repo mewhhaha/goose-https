@@ -2,6 +2,7 @@
 from contextlib import contextmanager
 import socket
 import ssl
+from time import perf_counter_ns
 
 from reference import PARTIAL
 from test import REQUEST
@@ -46,10 +47,12 @@ def serve(sock, ctx, response, method="POST", reject=False, stall=None,
     names = []
     ctx.set_servername_callback(lambda conn, name, ctx: names.append(name))
     raw, _ = sock.accept()
+    accepted = perf_counter_ns()
     with raw:
         raw.settimeout(6)
         if matched:
             raw.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)
+            assert raw.getsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY) == 1
         if stall == "handshake":
             assert raw.recv(1) == b"\x16"
             while raw.recv(4096):
@@ -58,6 +61,7 @@ def serve(sock, ctx, response, method="POST", reject=False, stall=None,
         with ctx.wrap_socket(raw, server_side=True, do_handshake_on_connect=False) as peer:
             try:
                 peer.do_handshake()
+                secured = perf_counter_ns()
             except ssl.SSLError as exc:
                 if not reject or "ALERT" not in str(exc):
                     raise
@@ -90,8 +94,10 @@ def serve(sock, ctx, response, method="POST", reject=False, stall=None,
                     assert sorted(head.split(b"\r\n")) == sorted(expected.split(b"\r\n")), head
                 elif exact:
                     assert head + b"\r\n\r\n" + body == REQUEST
+            received = perf_counter_ns()
             peer.sendall(response)
             if stall == "cancel":
                 wake()
             if stall or response != PARTIAL:
                 closed(peer)
+            return accepted, secured, received, perf_counter_ns()

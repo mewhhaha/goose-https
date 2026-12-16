@@ -5,6 +5,32 @@
 #include <poll.h>
 #include <unistd.h>
 #include <errno.h>
+#include <sys/socket.h>
+#include <netinet/in.h>
+#include <netinet/tcp.h>
+
+// Verify the active TCP socket after connect, before the HTTP request.
+typedef struct {
+    curl_socket_t fd;
+    int expected, verified;
+} Check;
+
+static int remember_socket(void *opaque, curl_socket_t fd, curlsocktype purpose) {
+    if (purpose != CURLSOCKTYPE_IPCXN) return CURL_SOCKOPT_ERROR;
+    ((Check *)opaque)->fd = fd;
+    return CURL_SOCKOPT_OK;
+}
+
+static int verify_socket(void *opaque, char *remote, char *local, int port, int local_port) {
+    (void)remote; (void)local; (void)port; (void)local_port;
+    Check *check = opaque;
+    int value = -1;
+    socklen_t len = sizeof value;
+    if (getsockopt(check->fd, IPPROTO_TCP, TCP_NODELAY, &value, &len) ||
+        len != sizeof value || value != check->expected) return CURL_PREREQFUNC_ABORT;
+    check->verified++;
+    return CURL_PREREQFUNC_OK;
+}
 
 // In DD the controller calls http_cancel_set. Our one-shot fallback
 // process receives the same independent wakeup as the Goose driver.
@@ -25,7 +51,7 @@ static int field(Bytes *dst, uint32_t length, uint32_t limit) {
     return 1;
 }
 
-static int transaction(struct curl_slist *route, const char *ca, int matched, int cancel_fd) {
+static int transaction(struct curl_slist *route, const char *ca, int setting, int cancel_fd) {
     uint32_t in[5];
     size_t got = fread(in, 1, sizeof in, stdin);
     if (!got && feof(stdin)) return 0;
@@ -44,6 +70,8 @@ static int transaction(struct curl_slist *route, const char *ca, int matched, in
     if (!easy || curl_easy_setopt(easy, CURLOPT_PROXY, "") ||
         curl_easy_setopt(easy, CURLOPT_CONNECT_TO, route) ||
         (strcmp(ca, "system") && curl_easy_setopt(easy, CURLOPT_CAINFO, ca))) return -1;
+    int matched = cancel_fd < 0;
+    Check check = {CURL_SOCKET_BAD, setting < 0 ? 1 : setting, 0};
     if (matched) {
         const char extra[] = "Accept:\nContent-Type:\nConnection: close\nAccept-Encoding: identity\n";
         uint8_t *p = realloc(headers.ptr, headers.len + sizeof extra);
@@ -51,7 +79,12 @@ static int transaction(struct curl_slist *route, const char *ca, int matched, in
         headers.ptr = p;
         memcpy(p + headers.len, extra, sizeof extra);
         headers.len += sizeof extra - 1;
-        if (curl_easy_setopt(easy, CURLOPT_HTTP_VERSION, CURL_HTTP_VERSION_1_1) ||
+        if ((setting >= 0 && curl_easy_setopt(easy, CURLOPT_TCP_NODELAY, (long)setting)) ||
+            curl_easy_setopt(easy, CURLOPT_SOCKOPTFUNCTION, remember_socket) ||
+            curl_easy_setopt(easy, CURLOPT_SOCKOPTDATA, &check) ||
+            curl_easy_setopt(easy, CURLOPT_PREREQFUNCTION, verify_socket) ||
+            curl_easy_setopt(easy, CURLOPT_PREREQDATA, &check) ||
+            curl_easy_setopt(easy, CURLOPT_HTTP_VERSION, CURL_HTTP_VERSION_1_1) ||
             curl_easy_setopt(easy, CURLOPT_CA_CACHE_TIMEOUT, 0L) ||
             curl_easy_setopt(easy, CURLOPT_SSL_SESSIONID_CACHE, 0L) ||
             curl_easy_setopt(easy, CURLOPT_FORBID_REUSE, 1L)) return -1;
@@ -71,6 +104,7 @@ static int transaction(struct curl_slist *route, const char *ca, int matched, in
         if (pthread_join(watcher, NULL)) return -1;
         close(done[0]);
     }
+    if (matched && check.verified != 1) return -1;
     free(method.ptr);
     free(url.ptr);
     free(headers.ptr);
@@ -94,7 +128,7 @@ static int transaction(struct curl_slist *route, const char *ca, int matched, in
 
 int main(int argc, char **argv) {
     const curl_version_info_data *v = curl_version_info(CURLVERSION_NOW);
-    if (argc != 4 || strcmp(v->version, "8.14.1") || !v->ssl_version ||
+    if ((argc != 4 && argc != 5) || strcmp(v->version, "8.14.1") || !v->ssl_version ||
         strncmp(v->ssl_version, "OpenSSL/", 8)) return 2;
     char address[64];
     int port = atoi(argv[1]);
@@ -103,10 +137,17 @@ int main(int argc, char **argv) {
     struct curl_slist *route = curl_slist_append(NULL, address);
     if (!route) return 2;
     int rc, matched = !strcmp(argv[3], "matched");
+    if (argc != (matched ? 5 : 4)) return 2;
+    int setting = -1;
+    if (matched) {
+        if (!strcmp(argv[4], "on")) setting = 1;
+        else if (!strcmp(argv[4], "off")) setting = 0;
+        else if (strcmp(argv[4], "default")) return 2;
+    }
     int cancel_fd = matched ? -1 : atoi(argv[3]);
     if (!matched && cancel_fd < 3) return 2;
     unsigned count = 0;
-    while ((rc = transaction(route, argv[2], matched, cancel_fd)) > 0) count++;
+    while ((rc = transaction(route, argv[2], setting, cancel_fd)) > 0) count++;
     http_close();
     curl_slist_free_all(route);
     fprintf(stderr, "%u\n", count);

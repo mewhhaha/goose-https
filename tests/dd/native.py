@@ -16,12 +16,20 @@ from test import BUILD, GOOSEW
 from wtime.check import REV, checkout
 
 
-def linker(stage, opt):
+def linker(stage, opt, *, probe=False):
     # Use the same support build as goose-linux. The release wtime-aot
     # bootstraps this private linker but cannot resolve wt_socket itself.
     data = subprocess.check_output(["git", "-C", checkout(), "archive", REV, "src", "scripts"])
     with tarfile.open(fileobj=io.BytesIO(data)) as archive:
         archive.extractall(stage, filter="data")
+    if probe:
+        runner = stage / "src/aot/support/runner.goose"
+        source = runner.read_text()
+        marker = 'export fn wt_socket(op: i64, fd: i64, arg: i64, ptr: i64, size: i64) -> i64 {\n'
+        if source.count(marker) != 1 or "op == 16" in source.split(marker)[1].split("export fn")[0]:
+            raise ValueError("wt_socket ABI changed, review the private probe")
+        bridge = (ROOT / "tests/dd/nodelay_runner.inc").read_text()
+        runner.write_text(source.replace(marker, marker + bridge))
     spec = importlib.util.spec_from_file_location("wtime_build", stage / "scripts/build.py")
     wtime = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(wtime)
@@ -47,6 +55,16 @@ def build(profile, name="worker"):
         source = vendor / path.split()[1]
         (BUILD / "linux").mkdir(exist_ok=True)
         shutil.copyfile(source, BUILD / "linux" / source.name)
+    probe = name == "bench_worker"
+    if probe:
+        shutil.copyfile(ROOT / "tests/dd/nodelay.goose", BUILD / "nodelay.goose")
+        tcp = BUILD / "worker_tcp.goose"
+        text = tcp.read_text()
+        marker = '    var buf: u8[18437]'
+        if text.count(marker) != 1:
+            raise ValueError("missing benchmark socket hook")
+        tcp.write_text(text.replace("import std;", "import std;\nimport nodelay;")
+                       .replace(marker, "    probe::check(fd);\n" + marker))
     source = BUILD / (name + ".goose")
     shutil.copyfile(ROOT / "tests/dd" / source.name, source)
     binary = BUILD / f"{name}-tcp-{profile}"
@@ -59,7 +77,7 @@ def build(profile, name="worker"):
                    cwd=BUILD, check=True)
     middle = perf_counter()
     with tempfile.TemporaryDirectory(dir=BUILD) as tmp:
-        driver = linker(Path(tmp), opt)
+        driver = linker(Path(tmp), opt, probe=probe)
         linked = perf_counter()
         subprocess.run([driver, module, "--backend", "x64", "--guard-pages",
                         *native, "-o", binary], check=True)

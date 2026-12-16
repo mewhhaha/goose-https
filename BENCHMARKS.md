@@ -1,6 +1,66 @@
 # Local HTTPS measurements
 
-## Matched loopback transfers
+## Controlled TCP_NODELAY comparison
+
+Run `python3 -B tests/dd/bench.py --count 30 --profile release` with the
+[DD prerequisites](README.md#independent-dd-reference). Repeat with
+`--profile fast`. CI runs three samples for all modes in both profiles.
+Use `--nodelay default`, `--nodelay off` or `--nodelay on` for one arm.
+The workload, ECDSA trust, peer, alternating client order and fresh TLS 1.3
+connections are as in B1 below. Only the matched test wrapper sets curl
+options. The old adapter, consumer defaults and library API are unchanged.
+
+Readback showed a default of **0 for Goose and 1 for libcurl**. A local
+strace of the original pair showed no client setsockopt for Goose and
+TCP_NODELAY=1 before curl's connect. For a syscall cross-check use
+`strace -f -e trace=execve,connect,setsockopt,getsockopt python3 -B tests/dd/bench.py --count 1`
+and separate worker, curl and server PIDs. Never use traced runs for timings.
+Every arm requires getsockopt success on all three sockets. The fixture's
+accepted socket stays at 1. libcurl uses CURLOPT_TCP_NODELAY and checks
+the remembered fd in its pre-request callback. Goose sets the option after
+SO_ERROR and reads it back before the first write. Until goose-linux
+supplies a reviewed option, [the test bridge](tests/dd/nodelay_runner.inc)
+adds two private operations (16 read, 17 write) to a temporary copy of the
+pinned trusted wt_socket runner only for bench_worker. No bridge code runs
+in ordinary workers or WASI guests.
+
+One untraced release run on the machine below. Times are median / p95 in
+ms, 30 observations per cell. Control repeats use the original defaults.
+
+| Client setting | Reply | Process | Goose | DD libcurl |
+| --- | --- | --- | ---: | ---: |
+| default | 3 B | cold | 51.50 / 57.45 | 14.13 / 16.81 |
+| default | 3 B | warm | 50.42 / 57.80 | 2.43 / 4.07 |
+| off | 3 B | cold | 52.21 / 57.06 | 56.98 / 72.08 |
+| off | 3 B | warm | 50.87 / 66.02 | 43.94 / 47.85 |
+| on | 3 B | cold | 52.80 / 69.91 | 13.91 / 17.32 |
+| on | 3 B | warm | 49.70 / 57.71 | 2.36 / 3.05 |
+| default | 64 KiB | cold | 57.62 / 73.35 | 13.75 / 19.09 |
+| default | 64 KiB | warm | 55.10 / 62.00 | 3.21 / 8.11 |
+| off | 64 KiB | cold | 57.84 / 78.53 | 57.91 / 106.51 |
+| off | 64 KiB | warm | 59.01 / 70.09 | 43.82 / 53.40 |
+| on | 64 KiB | cold | 58.67 / 74.19 | 14.74 / 26.36 |
+| on | 64 KiB | warm | 57.09 / 64.37 | 3.01 / 9.38 |
+
+Warm 64 KiB phase medians in ms from the controller's monotonic clock.
+The boundaries are command dispatch, TCP accept, server handshake return,
+complete POST receipt, response sent and peer closure observed, and checked
+result. Individual medians need not add to the total.
+
+| Client | Setting | To accept | TLS | Request | Response | Finish |
+| --- | --- | ---: | ---: | ---: | ---: | ---: |
+| Goose | off | 23.151 | 27.697 | .065 | 7.195 | .191 |
+| curl | off | .311 | 1.993 | 41.170 | .375 | .136 |
+| Goose | on | 23.439 | 25.980 | .066 | 6.642 | .173 |
+| curl | on | .331 | 2.083 | .063 | .266 | .186 |
+
+The roughly 41 ms delay appears between curl's handshake and POST receipt
+with NODELAY off. Goose's request interval stayed below 0.1 ms in both
+arms. The Goose median gap persisted with NODELAY enabled. Its pre-accept
+interval includes local preparation of the first TLS flight. These elapsed
+intervals alone do not identify which algorithm consumed time.
+
+## Earlier B1 loopback transfers at 708f4a3
 
 Use the [DD prerequisites](README.md#independent-dd-reference) and run
 
