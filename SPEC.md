@@ -61,27 +61,27 @@ Run `tests/dd/compare.py` in both profiles. It uses the process handoff in
 and worker execute in separate address spaces.
 
 **Blocked** in-process DD thread queues. The [reproducer](tests/dd/thread_probe.py)
-fails at the native link with unsupported goose.hardware_threads on both x64
-linkers for fast and release. The process-based results cannot establish
+stops at hardware_threads on the original linkers and at thread_spawn with
+the shared affinity binding, in fast and release. The process-based results cannot establish
 thread safety, native queue semantics or DD notification-loop correctness.
 
 #### Direct thread host compatibility contract
 
 Test `python3 -B tests/dd/thread_probe.py --profile fast` and repeat with
 `--profile release`. All three programs use goosew direct memory64 Wasm and
-both the standalone and trusted Linux wtime-aot x64 linkers. The probe
+the standalone, trusted Linux and affinity-extended wtime-aot x64 linkers. The probe
 requires the pinned compilers. Linker status 4 with the specific unsupported
 import and signature below yields probe status 77. Other failures are fatal.
 
 | Program | Required outcome | Observed in both profiles |
 | --- | --- | --- |
-| [control](tests/dd/thread_control.goose) | Single-program hardware_threads() reports positive capacity and prints capacity | Runs on both linkers |
-| [marker](tests/dd/thread_marker.goose) | Declare an unused thread_fn and execute an empty main | Blocked on both linkers |
-| [queue](tests/dd/thread_probe.goose) | Start a real worker, deliver slot and owned bytes through a bounded queue, join, observe received | Blocked on both linkers |
+| [control](tests/dd/thread_control.goose) | Single-program hardware_threads() reports positive capacity and prints capacity | Runs on all three linkers |
+| [marker](tests/dd/thread_marker.goose) | Declare an unused thread_fn and execute an empty main | Blocked on all three linkers |
+| [queue](tests/dd/thread_probe.goose) | Start a real worker, deliver slot and owned bytes through a bounded queue, join, observe received | Blocked on all three linkers |
 
 The two-line marker needs no HTTP, TLS, network, DD, spawn or queue calls.
 Declaring the thread function causes the pinned direct backend to emit the
-thread host imports. The first rejected import is
+thread host imports. The first rejected import on the original linkers is
 `"goose"::"hardware_threads" () -> i64`. This is a module-link failure
 before application code runs. Single-program capacity success cannot establish
 availability of this import. To reproduce the marker alone from the repo root
@@ -91,6 +91,18 @@ with the verified tools on PATH, run
 goosew tests/dd/thread_marker.goose --target wasm-direct --wasm-memory64 --wasm-max-pages 65535 --no-daemon -O2 -o build/marker.wasm
 wtime-aot build/marker.wasm --backend x64 -o build/marker
 ```
+
+The third linker loads [goose-linux L13](https://github.com/mewhhaha/goose-linux/tree/989763c5912f06f557a22551efa16c4feb790877)
+in a fresh build tree. [affinity.py](tests/dd/affinity.py) uses an independent
+memory64 import fixture to prevent folding of the single-program expression.
+Require rejection of the wrong i32 result signature and successful i64
+results for the allowed logical CPU masks. Local runs returned 1, 2 and 5
+in both profiles. This measures process affinity, excluding CPU time quotas.
+The L13 binding resolves the first import. Both marker and queue now stop
+on `"goose"::"thread_spawn" (i32, i64, i32, i32) -> i64`. This extended
+linker is only a compatibility check. Real worker startup must provide a
+worker instance, allocator and worker-export dispatch with defined failure
+and join behavior.
 
 A compatible toolchain must resolve every emitted import, or legitimately
 eliminate unused imports. Inspect the actual threaded module for

@@ -16,12 +16,14 @@ from test import BUILD, GOOSEW
 from wtime.check import REV, checkout
 
 
-def linker(stage, opt, *, probe=False):
+def linker(stage, opt, *, probe=False, bindings=None):
     # Use the same support build as goose-linux. The release wtime-aot
     # bootstraps this private linker but cannot resolve wt_socket itself.
     data = subprocess.check_output(["git", "-C", checkout(), "archive", REV, "src", "scripts"])
     with tarfile.open(fileobj=io.BytesIO(data)) as archive:
         archive.extractall(stage, filter="data")
+    if bindings is not None:
+        bindings(stage)
     if probe:
         runner = stage / "src/aot/support/runner.goose"
         source = runner.read_text()

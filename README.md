@@ -296,9 +296,11 @@ expiry and certificate errors.
 Run `python3 -B tests/dd/thread_probe.py` and repeat with `--profile fast`.
 The [single-program control passes](SPEC.md#direct-thread-host-compatibility-contract).
 Even an unused thread_fn with empty main reproduces the queue blocker. All
-three probes compile to direct Wasm64, but
-both standalone and socket-aware x64 linkers currently reject
-`"goose"::"hardware_threads"`. Exit 77 identifies that specific blocker.
+three probes compile to direct Wasm64. The original standalone and
+socket-aware linkers reject `goose.hardware_threads`. The separate
+goose-linux affinity binding passes an independent typed import test and
+then stops at `goose.thread_spawn`. Exit 77 requires the documented
+diagnostic and signature for the corresponding linker.
 CI reports a warning and records the missing capability in the job summary.
 Unexpected compiler errors and runtime mismatches fail CI. No DD native
 thread or notification loop result is claimed. When the probe executes
