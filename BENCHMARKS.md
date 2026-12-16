@@ -17,7 +17,8 @@ exclude worker JSON, policy, base64 and fallback routing. Those run separately
 in `tests/dd/compare.py`. CI runs three measured iterations per case as a
 correctness check without performance thresholds.
 
-The pair shares one listener and TLS context per payload. Order alternates
+The sample used the benchmark at `708f4a3`, before the queued-cancellation
+preflight poll was added. The pair shares one listener and TLS context per payload. Order alternates
 each iteration. Only one request is active. Both peers must negotiate
 TLS 1.3 with X25519, TLS_AES_256_GCM_SHA384 and ALPN http/1.1, verify the
 same ECDSA chain and name, and send the same fields in any order. Goose

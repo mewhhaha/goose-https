@@ -48,7 +48,22 @@ a consumer, platform or cryptographic implementation.
 | S2 | Stop cancelled operations, prevent late data from restarting them and enforce one host deadline across lookup, connection, TLS and body. | client.goose covers cancellation before first write. tests/dd/compare.py exercises partial-body cancellation and timeout over real TCP with independent poll wakeup. Production slot integration open |
 | W1 | Enforce explicit wtime grants and preserve HTTP fields, byte limits and certificate errors at the Goose host boundary. | tests/wtime/check.py runs with both field-accounting modes. Guest dispatch, network integration and Rust comparison remain open |
 | P1 | Build direct Wasm with goosew and a standalone native executable with wtime-aot x64. Test fast and optimized builds. Measure cold compilation, output size and representative workloads. | CI runs tests/test.py in both native profiles with compile timings. Node Wasm32/64 are secondary. See [measurements](BENCHMARKS.md) for cold builds and workloads |
-| P2 | Bound concurrent transfers and verify cancellation, cleanup, fairness and slot reuse under load. | tests/dd/compare.py checks four concurrent processes. In-process DD and WASI gates open |
+| P2 | Bound concurrent transfers and verify cancellation, cleanup, fairness and slot reuse under load. | tests/dd/slots.py fills all 16 DD slots and runs four persistent processes. See P3 for the thread blocker. Fairness and WASI gates open |
+
+### P3. DD worker lifecycle
+
+Use DD's slot search, sequence assignment, cancel_transfer and finish_transfer.
+Only the controller may reset a cancellation descriptor when assigning a
+vacant slot. Hold the slot until completion is collected. Reject overflow
+and prevent a stale ID or another realm from cancelling a new transfer.
+Run `tests/dd/compare.py` in both profiles. It uses the process handoff in
+`tests/dd/slots.goose` with the original DD task bytes. The pinned controller
+and worker execute in separate address spaces.
+
+**Blocked** in-process DD thread queues. The [reproducer](tests/dd/thread_probe.py)
+fails at the native link with unsupported goose.hardware_threads on both x64
+linkers for fast and release. The process-based results cannot establish
+thread safety, native queue semantics or DD notification-loop correctness.
 
 ## Exclusions and review
 

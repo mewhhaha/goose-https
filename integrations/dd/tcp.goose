@@ -55,6 +55,15 @@ fn pump(fd: i64, cancel: i64, deadline: i64, c: https::Client&, out: u8[>..]&, e
 fn exchange(c: https::Client&, out: u8[>..]&, ip: const u8[:], port: i64,
             cancel: i64, budget: i64, error: u8[>..]&) -> bool {
     let deadline = clock_ns() + budget * 1000000;
+    // A queued task may have been cancelled before a worker picked it up.
+    loop {
+        let state = linux::wait_one(cancel, linux::READ, 0);
+        if state == 0 { break; }
+        if state == linux::INTR && clock_ns() < deadline { continue; }
+        https::stop(c, true);
+        if state < 0 { error.append("poll failed"); } else { error.append("cancelled"); }
+        return false;
+    }
     let fd = linux::start_connect(ip, port);
     if fd < 0 { https::stop(c, false); error.append("connect failed"); return false; }
     let ok = pump(fd, cancel, deadline, c, out, error);

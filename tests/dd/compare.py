@@ -12,6 +12,7 @@ from reference import (CHUNKED, FIXED, GZIP, PARTIAL, REDIRECT, URL,
                        build_reference, oracle)
 from native import build
 from stage import DD
+from slots import slots
 from peer import context, listener, serve
 from test import certificates
 
@@ -149,7 +150,8 @@ def compare(binary, directory):
         results = list(pool.map(lambda _: worker(binary, directory, FIXED), range(8)))
     assert results == [expected] * 8
     print("ok eight isolated workers, four concurrent processes")
-    print("NOT RUN DD event loop, live DNS, slot reuse, in-process thread safety, WASI hosts")
+    slots(binary, directory, payload(), expected)
+    print("NOT RUN DD event loop, live DNS, native threads and queues, WASI hosts")
 
 
 def main():

@@ -263,3 +263,26 @@ modes, repeated normalized fields, host limits, and WASI certificate error
 13 for an untrusted CA. This uses a preconnected stream. It does not enable
 wtime guest HTTPS, change its default transport, run its DNS/reactor paths,
 or establish Rust host parity.
+
+## DD slot reuse and direct thread blocker
+
+The same `tests/dd/compare.py` command starts one AOT controller and four
+persistent AOT workers. It stages DD's slot allocation, cancellation by realm
+and transfer ID, and completion code. A local process queue replaces thread
+startup and qput/qget. The harness forwards DD's slot, split and request bytes
+and uses one nonblocking goose-linux eventfd per slot. Only the controller
+clears a wakeup when reassigning a free slot. Workers poll the signal before
+connect and during network waits. The tests fill 16 slots, reject overflow,
+cancel before connect and mid-response, ignore stale and wrong-realm IDs,
+check the worker fd count after each transfer and reuse slots after cancellation,
+expiry and certificate errors.
+
+Run `python3 -B tests/dd/thread_probe.py` and repeat with `--profile fast`.
+The reduced DD thread and queue program compiles to direct Wasm64, but
+both standalone and socket-aware x64 linkers currently reject
+`"goose"::"hardware_threads"`. Exit 77 identifies that specific blocker.
+CI reports a warning and records the missing capability in the job summary.
+Unexpected compiler errors and runtime mismatches fail CI. No DD native
+thread or notification loop result is claimed. When the probe executes
+on a reviewed toolchain, rerun the same slot tests through DD's actual
+thread queue and notification path before retiring the process harness.

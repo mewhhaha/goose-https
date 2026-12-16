@@ -64,3 +64,13 @@ def stage_worker():
     (build / "worker_host.goose").write_bytes((ROOT / "tests/dd/host.goose").read_bytes())
     (build / "worker_tcp.goose").write_bytes((ROOT / "integrations/dd/tcp.goose").read_bytes())
     (build / "fallback.goose").write_bytes((ROOT / "tests/dd/fallback.goose").read_bytes())
+    # Keep DD's slot search, sequence and lifecycle. Replace only thread
+    # startup and queue handoff with externally supervised test processes.
+    lifecycle = outbound[outbound.index("const OUTBOUND_LIMIT"):outbound.index("fn allowed_destination(")]
+    lifecycle += outbound[outbound.index("fn submit_transfer("):outbound.index("fn stop_transfers(")]
+    lifecycle = lifecycle[:lifecycle.index("    if transfer_threads.len")] + lifecycle[lifecycle.index("    var slot = 0;"):]
+    lifecycle = lifecycle.replace("!qput(task)", "!queue_task(task)")
+    (build / "slots.goose").write_text(
+        "import std;\nimport os;\nimport binary;\nimport linux.wakeup;\n"
+        "import worker_entry;\nimport worker_host;\nimport fallback;\n"
+        + lifecycle + (ROOT / "tests/dd/slots.goose").read_text())

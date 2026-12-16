@@ -20,12 +20,18 @@ fn option(index: i64, limit: i64) -> i64 {
     return http1::length(value[..], 10, limit);
 }
 
+fn cancel_fd(slot: i64) -> i64 {
+    if arg_count() == 25 && slot >= 0 && slot < 16 { return option(9 + slot, 2147483647); }
+    if slot == 0 { return option(6, 2147483647); }
+    return -1;
+}
+
 fn drive(c: https::Client&, out: u8[>..]&, timeout_ms: i64, slot: i64, error: u8[>..]&) -> bool {
     if !https::active(c) { return true; }
     let port = option(4, 65535);
     let budget = min(timeout_ms, option(5, 30000));
-    let cancel = option(6, 2147483647);
-    if slot != 0 || port <= 0 || budget <= 0 || cancel < 3 {
+    let cancel = cancel_fd(slot);
+    if port <= 0 || budget <= 0 || cancel < 3 {
         https::stop(c, true);
         error.append("invalid host configuration");
         return false;

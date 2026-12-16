@@ -38,3 +38,15 @@ jobs:
           python3 -B tests/dd/reference.py
           python3 -B tests/dd/compare.py --profile "${{ matrix.profile }}"
           python3 -B tests/dd/bench.py --profile "${{ matrix.profile }}" --count 3
+      - name: Record DD thread queue capability separately
+        run: |
+          export PATH="$PWD/build/tools/goose-to-wasm-v2026.6-5-linux-x64/bin:$PWD/build/tools:$PATH"
+          status=0
+          python3 -B tests/dd/thread_probe.py --profile "${{ matrix.profile }}" || status=$?
+          case "$status" in
+            0) echo 'Thread probe executed. Full DD thread integration still required.' >> "$GITHUB_STEP_SUMMARY" ;;
+            77)
+              echo '::warning::BLOCKED DD thread queue. wtime-aot lacks goose.hardware_threads'
+              echo '**BLOCKED** DD thread queue. No native thread parity result.' >> "$GITHUB_STEP_SUMMARY" ;;
+            *) exit "$status" ;;
+          esac
