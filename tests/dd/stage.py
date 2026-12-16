@@ -53,3 +53,4 @@ def stage_worker():
         "fn http_authority(url: const u8[:], dst: u8[:]) -> i64 { client::authority(url, dst) }\n"
         + entry)
     (build / "worker_host.goose").write_bytes((ROOT / "tests/dd/host.goose").read_bytes())
+    (build / "worker_tcp.goose").write_bytes((ROOT / "integrations/dd/tcp.goose").read_bytes())

@@ -5,16 +5,14 @@ from concurrent.futures import ThreadPoolExecutor
 import json
 from pathlib import Path
 import socket
-import ssl
 import subprocess
-import sys
 import tempfile
-import time
 
 from reference import (CHUNKED, FIXED, GZIP, PARTIAL, REDIRECT, URL,
                        build_reference, oracle)
-from stage import ROOT, stage_worker
-from test import REQUEST, certificates, compile_test
+from native import build
+from peer import context, listener, serve
+from test import certificates
 
 
 def payload(url=URL, method="POST"):
@@ -23,58 +21,32 @@ def payload(url=URL, method="POST"):
 
 
 def worker(binary, directory, response, *, cert="leaf", roots="ca", host="fixture.test",
-           method="POST", reject=False, stall=None, rules=None):
-    ctx = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
-    ctx.minimum_version = ssl.TLSVersion.TLSv1_3
-    ctx.set_alpn_protocols(["http/1.1"])
-    ctx.load_cert_chain(directory / (cert + ".pem"), directory / "leaf.key")
+           method="POST", reject=False, stall=None, rules=None, request=None, refuse=False):
+    ctx = context(directory, cert)
     url = URL.replace("fixture.test", host)
-    command = [binary, "--allow-files", directory, "--", directory / (roots + ".der"),
-               rules or (host + ":8443\n"), payload(url, method), stall or "normal"]
-    server, client = socket.socketpair()
-    server.settimeout(8)
-    with server, client, tempfile.TemporaryFile() as result, subprocess.Popen(
-            command, stdin=client, stdout=client, stderr=result) as process:
-        client.close()
-        try:
-            with ctx.wrap_socket(server, server_side=True, do_handshake_on_connect=False,
-                                 suppress_ragged_eofs=False) as peer:
-                try:
-                    peer.do_handshake()
-                except ssl.SSLError as exc:
-                    if not reject or "ALERT" not in str(exc):
-                        raise
-                else:
-                    assert not reject
-                    assert peer.selected_alpn_protocol() == "http/1.1"
-                    request = bytearray()
-                    while b"\r\n\r\n" not in request:
-                        block = peer.recv(4096)
-                        assert block
-                        request.extend(block)
-                    if method == "POST":
-                        while len(request) < len(REQUEST):
-                            block = peer.recv(4096)
-                            assert block
-                            request.extend(block)
-                        assert request == REQUEST
-                    else:
-                        assert request.startswith(method.encode() + b" /check?q=1 HTTP/1.1\r\n")
-                    peer.sendall(response)
-                    if stall == "timeout":
-                        time.sleep(0.55)
-                    if stall or response == PARTIAL:
-                        peer.shutdown(socket.SHUT_WR)
-                    else:
-                        assert peer.recv(1) == b""
-            process.wait(timeout=5)
-            result.seek(0)
-            data = result.read()
-            assert process.returncode == 0, data
-            return json.loads(data)
-        finally:
-            if process.poll() is None:
-                process.kill()
+    cancel, signal = socket.socketpair()
+    with listener() as sock, cancel, signal, socket.socket() as reserved:
+        port = sock.getsockname()[1]
+        if refuse:
+            # Reserve a port without listening. No other process can take it.
+            reserved.bind(("127.0.0.1", 0))
+            port = reserved.getsockname()[1]
+        command = [binary, "--allow-files", directory, "--", directory / (roots + ".der"),
+                   host + ":8443\n" if rules is None else rules, request or payload(url, method),
+                   str(port), "900" if stall in ("timeout", "handshake") else "5000",
+                   str(cancel.fileno())]
+        with subprocess.Popen(command, pass_fds=(cancel.fileno(),), stdout=subprocess.PIPE,
+                              stderr=subprocess.PIPE) as proc:
+            try:
+                if response is not None:
+                    serve(sock, ctx, response, method, reject, stall,
+                          lambda: signal.sendall(b"x"), host=host)
+                out, data = proc.communicate(timeout=7)
+                assert proc.returncode == 0 and not out, (out, data)
+                return json.loads(data)
+            finally:
+                if proc.poll() is None:
+                    proc.kill()
 
 
 def expected_worker(ref):
@@ -91,16 +63,20 @@ def expected_worker(ref):
 
 
 def compare(binary, directory):
-    # An empty stdout proves the worker did not even send a ClientHello.
+    # Even a TCP connect without a ClientHello would fail the listener check.
     for url, rules in [(URL, ""), (URL, "fixture.test:443\n"), (URL, "other.test\n"),
                        ("https://user@fixture.test/path", "*\n"),
                        ("https://fixture.test.evil/path", "fixture.test\n"),
                        ("https://fixture.test:8443@other.test/path", "*\n")]:
-        result = subprocess.run([binary, "--", "-", rules, payload(url), "normal"],
-                                capture_output=True, timeout=5, check=True)
-        assert not result.stdout
-        assert json.loads(result.stderr) == {"error": "destination not allowed by egress_allow_hosts"}
-    print("ok DD worker policy denials before TLS")
+        result = worker(binary, directory, None, rules=rules, request=payload(url))
+        assert result == {"error": "destination not allowed by egress_allow_hosts"}
+    for bad in [payload(method="PUT"), payload().replace("X-Test", "Host")]:
+        assert "error" in worker(binary, directory, None, request=bad)
+    (directory / "bad.der").write_bytes(b"invalid")
+    assert "error" in worker(binary, directory, None, roots="bad")
+    assert worker(binary, directory, None, refuse=True) == {"error": "connect failed"}
+    assert worker(binary, directory, PARTIAL, stall="handshake") == {"error": "timeout"}
+    print("ok DD policy, local validation before TCP, refused connect and stalled handshake")
     for name, response, method, rules in [
         ("POST", FIXED, "POST", "FIXTURE.TEST\n"), ("GET", CHUNKED, "GET", "*\n"),
         ("redirect", REDIRECT, "POST", "fixture.test:8443\n"),
@@ -112,6 +88,7 @@ def compare(binary, directory):
         assert actual == expected, (actual, expected)
         print("ok DD worker parity", name)
     for name, opts, error in [
+        ("not yet valid", dict(cert="future", reject=True), "TLS"),
         ("expired", dict(cert="expired", reject=True), "TLS"),
         ("wrong host", dict(host="other.test", reject=True), "TLS"),
         ("unrelated CA", dict(roots="unrelated", reject=True), "TLS"),
@@ -140,11 +117,8 @@ def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--profile", choices=["fast", "release"], default="release")
     options = parser.parse_args()
-    subprocess.run([sys.executable, ROOT / "tests/check-tools.py"], check=True)
-    subprocess.run([sys.executable, ROOT / "scripts/prepare.py"], check=True)
+    binary = build(options.profile)
     build_reference()
-    stage_worker()
-    binary, = compile_test("worker", "aot", options.profile, ROOT / "tests/dd")
     with tempfile.TemporaryDirectory() as tmp:
         directory = Path(tmp)
         certificates(directory)

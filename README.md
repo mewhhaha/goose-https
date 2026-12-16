@@ -156,8 +156,8 @@ The staged DD worker continues to use its original buffered interface.
   Version 0.9.1 keeps crypto in Goose. The newer bigmongoose 0.9.5 uses native
   CPU helpers. The OpenSSL command and Python TLS implementation are fixture
   dependencies only.
-- DD still needs a live host adapter, URL normalization, redirect policy
-  for non-worker callers, cancellation and deadline wakeups, decoding and
+- DD still needs scheduler integration, URL normalization, redirect policy
+  for non-worker callers, production slot wakeups, decoding and
   a tested fallback. wtime needs resolver and trust-store integration,
   WASI Preview 2 and 3 guest dispatch and comparison against the Rust host.
   Public PKI interoperability, sustained concurrent load and a security
@@ -167,7 +167,7 @@ The staged DD worker continues to use its original buffered interface.
 
 Run `python3 -B tests/dd/reference.py` with the above PATH plus GCC, libc
 headers and the libcurl 8.14.1 OpenSSL development package (Debian 13).
-The release CI job requires this separate reference step. It fails on
+Each native CI job requires this separate reference step. It fails on
 version mismatch. The network bootstrap downloads five SHA-256 checked
 files from DD commit `ca6dff2f2a5a09cafd2ce8e27f53ab5fccdcbeae` into
 `build/dd/`. All exchanges then stay local.
@@ -184,14 +184,22 @@ is never linked to Goose. No GCC or libcurl is needed for either AOT build.
 
 ## Opt-in DD boundary test
 
-Run `python3 -B tests/dd/compare.py` with the reference dependencies above.
+Run `python3 -B tests/dd/compare.py` with the reference dependencies above
+and Python 3.12+ or 3.11.4+ with tarfile extraction filters. Repeat with
+`--profile fast`. CI requires both.
 This is a build-time opt-in inside `build/`. [stage.py](tests/dd/stage.py)
 extracts DD's original `allowed_destination` and `transfer_one`, its request
 and response types, header builder and final-header helpers. It substitutes
 [the adapter](integrations/dd/adapter.goose) for native authority parsing and
 sending. The worker executes as direct Wasm64 compiled by wtime-aot x64.
-The test host supplies a preconnected socket pair and a trusted CA. This
-is a narrow replacement at the worker boundary. No DD checkout, release
+The [Linux driver](integrations/dd/tcp.goose) opens real nonblocking TCP
+after policy and request validation. Its trusted test host maps the logical
+authority to a loopback port, supplies the CA and owns the cancellation fd.
+[The build](tests/dd/native.py) verifies a private goose-linux snapshot and
+uses wtime source at the bridge revision below to bootstrap a private
+socket-aware linker with the pinned wtime-aot. The shipped compiler by
+itself cannot resolve these imports. These executables have process-level
+descriptor access. Use them only with trusted code. No DD checkout, release
 binary, deployment or default transport changes.
 
 - The staged worker accepts canonical HTTPS DNS authorities with a path,
@@ -200,10 +208,11 @@ binary, deployment or default transport changes.
   only. URL normalization, address selection, DNS and proxies remain open.
 - The harness compares worker JSON against DD/libcurl on binary POST, GET
   with interim and chunked responses, HEAD, redirect and 404. It verifies
-  denial before ClientHello, certificate failures and early EOF. It exercises
-  cancellation and expiry after a partial body. The fixture wakes a blocked
-  stdin read by closing its write half. This does not exercise DD's scheduler
-  or its slot-to-socket wakeup. Four concurrent processes check isolation,
+  denial before TCP connect, certificate failures and early EOF. The host
+  polls the network and a dedicated cancellation descriptor together,
+  checking one deadline across connect, TLS and body. The peer keeps the
+  connection open during handshake and partial-body stalls. A controller
+  signals cancellation independently. DD's scheduler is outside this test. Four concurrent processes check isolation,
   leaving same-process concurrency and slot reuse open.
 - A gzip fixture demonstrates a **known gap**. DD/libcurl decodes it. The
   adapter rejects it to avoid handing compressed bytes to a caller expecting

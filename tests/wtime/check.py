@@ -14,7 +14,7 @@ from test import BUILD, ROOT, REQUEST, certificates, compile_test, exchange_with
 REV = "5349e35a9270489c0b3c622598d2223ea6611d55"
 
 
-def stage():
+def checkout():
     repo = BUILD / "deps/wtime"
     repo.mkdir(parents=True, exist_ok=True)
     git = ["git", "-C", repo]
@@ -23,6 +23,11 @@ def stage():
     if subprocess.run([*git, "cat-file", "-e", REV], stderr=subprocess.DEVNULL).returncode:
         subprocess.run([*git, "fetch", "--depth=1", "--no-tags",
                         "https://github.com/mewhhaha/wtime.git", REV], check=True)
+    return repo
+
+
+def stage():
+    git = ["git", "-C", checkout()]
     data = subprocess.check_output([*git, "archive", REV, "src"])
     with tarfile.open(fileobj=BytesIO(data)) as archive:
         for entry in archive:

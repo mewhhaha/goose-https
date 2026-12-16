@@ -45,7 +45,7 @@ a consumer, platform or cryptographic implementation.
 | D1 | Return redirects unchanged in worker mode and never contact the redirect target. Apply DD egress policy before each allowed connection. | tests/dd/compare.py checks pinned transfer_one denials, host and port rules, wildcard and 302. Full host gate open |
 | D2 | Match final URL, headers, body, encoding and method behavior for an explicitly selected DD subset. Keep default transport unchanged. | tests/dd/compare.py checks the staged worker against libcurl for GET, HEAD, POST, redirect and 404. Gzip parity remains open |
 | S1 | Support bounded streaming with backpressure, independent of total body size. Count aggregate bytes across all deliveries. | tests/stream.py and stream.goose cover a 65539-byte upload, early 413, held-back responses, aggregate chunk limits, overrun, cancellation and an 8 MiB + 1 byte response. Unknown-length uploads and DD streaming remain open |
-| S2 | Stop cancelled operations, prevent late data from restarting them and enforce one host deadline across lookup, connection, TLS and body. | client.goose covers cancellation before first write. tests/dd/compare.py exercises partial-body cancellation and timeout with harness wakeup. Real host deadline and cancellation integration open |
+| S2 | Stop cancelled operations, prevent late data from restarting them and enforce one host deadline across lookup, connection, TLS and body. | client.goose covers cancellation before first write. tests/dd/compare.py exercises partial-body cancellation and timeout over real TCP with independent poll wakeup. Production slot integration open |
 | W1 | Enforce explicit wtime grants and preserve HTTP fields, byte limits and certificate errors at the Goose host boundary. | tests/wtime/check.py runs with both field-accounting modes. Guest dispatch, network integration and Rust comparison remain open |
 | P1 | Build direct Wasm with goosew and a standalone native executable with wtime-aot x64. Test fast and optimized builds. Measure cold compilation, output size and representative workloads. | CI runs tests/test.py in both native profiles with compile timings. Node Wasm32/64 are secondary. See [measurements](BENCHMARKS.md) for cold builds and workloads |
 | P2 | Bound concurrent transfers and verify cancellation, cleanup, fairness and slot reuse under load. | tests/dd/compare.py checks four concurrent processes. In-process DD and WASI gates open |
@@ -75,10 +75,10 @@ authority for policy, Host, SNI and certificate verification. Never send
 that authority to an external resolver in this test. Never grant the
 trusted runner's socket imports to untrusted Wasm.
 
-| ID | Required behavior | Initial status |
+| ID | Required behavior | Evidence or gap |
 | --- | --- | --- |
-| L1 | Connect only after policy, request and root validation. Check the real TCP listener for no connections on denials. Check TLS identity, redirects, response framing, binary output and error classes at the JSON boundary. | Pending real TCP worker |
-| L2 | Use one monotonic deadline over connection, handshake and body. Wake blocked I/O on cancellation. Close the owned socket exactly once, including failed connect and stalled reads. Exercise both direct profiles. | Pending poll driver |
+| L1 | Connect only after policy, request and root validation. Check the real TCP listener for no connections on denials. Check TLS identity, redirects, response framing, binary output and error classes at the JSON boundary. | tests/dd/compare.py with peer.py listening on 127.0.0.1 |
+| L2 | Use one monotonic deadline over connection, handshake and body. Wake blocked I/O on cancellation. Close the owned socket exactly once, including failed connect and stalled reads. Exercise both direct profiles. | integrations/dd/tcp.goose, compare.py stalled handshake, refused connection, partial-body timeout and independent cancel fd. Production slots open |
 | F1 | Select the established adapter before dispatch for rollback or when the caller requires decoding or system trust. Policy applies to both. Reject unknown modes. No replay on a handshake, HTTP, I/O or decoding failure. Verify the old path with the same local peer. | Pending two-path harness |
 | B1 | Match request, listener, CA, TLS version, HTTP version, body and connection lifetime. Measure fresh processes separately from repeated transfers in persistent processes. Validate every result. Disclose remaining differences and unsupported reuse. | Pending paired benchmark |
 
