@@ -105,6 +105,34 @@ cache, daemon off. Release took 0.276 s in goosew, 1.698 s for the trusted
 linker and 0.396 s for AOT with a 5,054,876-byte ELF. Fast took 0.306 s,
 1.340 s and 0.266 s respectively with a 2,764,028-byte ELF.
 
+### Isolated trust and storage costs
+
+The `--costs` command also builds [storage.goose](tests/dd/storage.goose)
+as a separate direct Wasm64 → wtime-aot executable after the network run.
+Two warmup pairs precede 100 samples in alternating order. The first pair
+compares reading and parsing the one-root DER file with copying a previously
+parsed pool. Both must yield identical pool bytes. This estimates the
+opportunity in avoiding root setup alone. No connection consults this copy
+and no verification decision is cached.
+
+The second pair times clear plus four 16 KiB appends into a fresh growable
+array or into a previously filled array. The benchmark verifies the entire
+output after each timer stops. This includes growth and copying, excludes
+teardown, and cannot identify allocator internals or hardware cache hits.
+Values include clock overhead. The OS file cache was warm.
+
+| Profile | Operation | First median µs | Second median µs | Median paired difference µs |
+| --- | --- | ---: | ---: | ---: |
+| release | Read and parse / copy | 72.553 | .349 | 72.115 |
+| release | Fresh / refill | 1.814 | 1.854 | −.052 |
+| fast | Read and parse / copy | 74.848 | .299 | 74.561 |
+| fast | Fresh / refill | 2.021 | 2.101 | −.024 |
+
+These small fixture costs and the absence of a clear refill benefit give
+little reason to retain trust or response state across requests. Larger
+trust stores, concurrent allocation and production cache invalidation
+remain unmeasured. Continue to require host ownership of trust and policy.
+
 ## Controlled TCP_NODELAY comparison (earlier B2 baseline)
 
 Run `python3 -B tests/dd/bench.py --count 30 --profile release` with the

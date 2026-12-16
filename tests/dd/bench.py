@@ -18,7 +18,7 @@ from native import build
 from peer import context, listener, serve
 from reference import FIXED, URL, build_reference
 from stage import DD
-from test import certificates
+from test import certificates, compile_test
 
 FIELDS = [b"POST", URL.encode(), b"X-Test: goose\n", b"a\x00b"]
 PACKET = struct.pack("<5I", 5000, *map(len, FIELDS)) + b"".join(FIELDS)
@@ -164,6 +164,23 @@ def paired(binary, directory, count, label, reply, setting, costs, controls):
                           f"p95={elapsed[math.ceil(.95 * count)-1]:.2f}ms{info}", flush=True)
 
 
+def storage(profile, directory):
+    """Isolate trust setup and four appends from transport and verification."""
+    command = compile_test("storage", "aot", profile, Path(__file__).resolve().parent)
+    result = subprocess.run([*command, "--allow-files", directory, "--", directory / "ca.der"],
+                            capture_output=True, timeout=15, check=True)
+    assert not result.stderr, result.stderr
+    samples = [tuple(map(int, line.split())) for line in result.stdout.splitlines()]
+    assert len(samples) == 100 and all(len(row) == 4 and min(row) > 0 for row in samples)
+    reloads, copies, fresh, refill = zip(*samples, strict=True)
+    for label, first, second in (("read_parse_vs_pool_copy", reloads, copies),
+                                 ("fresh_vs_cleared_64KiB", fresh, refill)):
+        delta = [a - b for a, b in zip(first, second, strict=True)]
+        print(f"storage {profile} {label} n={len(delta)} first={statistics.median(first):g}ns "
+              f"second={statistics.median(second):g}ns paired_median={statistics.median(delta):g}ns",
+              flush=True)
+
+
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--count", type=int, default=20)
@@ -188,6 +205,8 @@ def main():
         for setting in (["default", "off", "on"] if opts.nodelay == "all" else [opts.nodelay]):
             paired(binary, directory, opts.count, "3B", FIXED, setting, opts.costs, controls)
             paired(binary, directory, opts.count, "64KiB", LARGE, setting, opts.costs, controls)
+        if opts.costs:
+            storage(opts.profile, directory)
 
 
 if __name__ == "__main__":

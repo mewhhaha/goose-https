@@ -63,7 +63,9 @@ and worker execute in separate address spaces.
 
 **Blocked** in-process DD thread queues. The [reproducer](tests/dd/thread_probe.py)
 stops at hardware_threads on the original linkers and at thread_spawn with
-the shared affinity binding, in fast and release. The process-based results cannot establish
+the shared affinity binding, in fast and release. Follow the same worker
+ownership, dispatch and join requirements as the [goose-linux queue probe](https://github.com/mewhhaha/goose-linux/blob/989763c/SPEC.md).
+The process-based results cannot establish
 thread safety, native queue semantics or DD notification-loop correctness.
 
 #### Direct thread host compatibility contract
@@ -213,7 +215,10 @@ ECDH key generation and fallback), shared secret, certificate path and
 CertificateVerify, AEAD seal/open and record/body allocation plus copy.
 Count copied record bytes, body append operations and resulting bytes.
 Observe worker page faults and resident high water after warmup. Report
-overlap and measurement limits. Never log key data. Compare end-to-end
+overlap and measurement limits. In a separate executable compare read and
+parse against copying an identical pool and compare fresh body growth
+against a cleared scratch buffer. Check identical bytes, alternate order,
+and keep these objects out of live exchanges. Never log key data. Compare end-to-end
 timings with instrumentation disabled against DD/libcurl on B2's fixture.
 
 An optimization must preserve the offered groups, wire values, fresh
