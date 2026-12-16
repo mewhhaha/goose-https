@@ -11,15 +11,15 @@ fixtures together.
 
 ## Plan
 
-- **Now** make the specification and independent local reference harness
+- **Now** keep the specification and independent local reference harness
   reproducible on pinned goosew direct WebAssembly and wtime-aot Linux x64.
   Track excluded coverage explicitly. Fix the primary path before expanding
   features. A stock C-backed executable may serve as a separate oracle.
   Never substitute a C backend for a failing direct build.
-- **Next** stream request and response data under bounded memory and
-  backpressure. Demonstrate cancellation and deadline enforcement while
-  stalled. Compare an opt-in DD adapter against the pinned worker path
-  using local fixtures, preserving its egress and redirect policy.
+- **Next** connect the tested streaming API to host backpressure and
+  cancellation. Demonstrate real deadline wakeups, resource and slot reuse
+  under concurrent load. Keep the opt-in DD comparison current, close the
+  decoding gap and test transport selection before any request is sent.
 - **Long term** keep framing, TLS and host I/O separate. Share the engine
   across DD and wtime WASI hosts, with host-owned resolution, permissions,
   deadlines, trust configuration and cancellation. Require measured resource

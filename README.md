@@ -156,12 +156,12 @@ The staged DD worker continues to use its original buffered interface.
   Version 0.9.1 keeps crypto in Goose. The newer bigmongoose 0.9.5 uses native
   CPU helpers. The OpenSSL command and Python TLS implementation are fixture
   dependencies only.
-- DD still needs a host adapter, URL and redirect policy, cancellation and
-  deadline integration, decoding and comparison against libcurl. wtime
-  needs resolver and trust-store integration, WASI Preview 2 and 3 adapters,
-  and comparison against the Rust host. Neither full consumer,
-  public PKI interoperability, concurrent loads nor a security audit are
-  covered by the local fixture.
+- DD still needs a live host adapter, URL normalization, redirect policy
+  for non-worker callers, cancellation and deadline wakeups, decoding and
+  a tested fallback. wtime needs resolver and trust-store integration,
+  WASI Preview 2 and 3 guest dispatch and comparison against the Rust host.
+  Public PKI interoperability, sustained concurrent load and a security
+  audit remain open.
 
 ## Independent DD reference
 

@@ -81,7 +81,38 @@ fn bad_start(host: const u8[:], roots: const u8[:], expected: i64) {
     assert(out.len == 0);
 }
 
+fn bounds() {
+    var wire: u8[>..] = [];
+    var payload: u8[>..] = [];
+    payload.resize(http1::MAX_BODY + 1, 'a');
+    assert(!http1::encode("POST", "x", 443, "/", "", payload[..], wire));
+    assert(wire.len == 0);
+    assert(http1::encode("POST", "x", 443, "/", "", payload[..http1::MAX_BODY], wire));
+    var d = http1::Decoder {};
+    assert(http1::feed(d, "HTTP/1.1 200 OK\r\nContent-Length: 8388608\r\n\r\n") == http1::FIXED);
+    assert(http1::feed(d, payload[..http1::MAX_BODY]) == http1::DONE);
+    assert(d.body.len == http1::MAX_BODY);
+    var target: u8[>..] = [];
+    target.resize(http1::MAX_LINE, '/');
+    assert(http1::valid_target(target[..]));
+    target.push('/');
+    assert(!http1::valid_target(target[..]));
+    var fields: u8[>..] = [];
+    for i in 8 {
+        fields.append("X:");
+        fields.append(payload[..8188]);
+        fields.append("\r\n");
+    }
+    assert(fields.len == http1::MAX_META && http1::valid_fields(fields[..]));
+    fields.append("Y:\r\n");
+    assert(!http1::valid_fields(fields[..]));
+    assert(!http1::encode_head("POST", "x", 443, "/", "", -1, wire));
+    assert(!http1::encode_head("POST", "x", 443, "/", "", http1::MAX_STREAM + 1, wire));
+    assert(http1::encode_head("POST", "x", 443, "/", "", http1::MAX_STREAM, wire));
+}
+
 fn main() {
+    bounds();
     requests();
     responses();
     bad_start("", "bad", https::BAD_REQUEST);

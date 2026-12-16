@@ -108,7 +108,13 @@ def oracle(directory, response, *, cert="leaf", roots="ca", host="fixture.test",
                                 if stall == "cancel":
                                     proc.stdin.write(b"x")
                                     proc.stdin.flush()
-                                assert peer.recv(1) == b""
+                                # An interrupted transfer may close without a
+                                # TLS close notification. The adapter's own
+                                # error class is checked below in either case.
+                                try:
+                                    assert peer.recv(1) == b""
+                                except (ConnectionResetError, BrokenPipeError):
+                                    pass
                     if response == PARTIAL and not stall and not reject:
                         peer.shutdown(socket.SHUT_WR)
                 stdout, _ = proc.communicate(timeout=6)

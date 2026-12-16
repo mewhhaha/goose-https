@@ -76,17 +76,19 @@ def certificates(directory):
         "[leaf]\nsubjectAltName=DNS:fixture.test\nbasicConstraints=critical,CA:FALSE\n"
         "keyUsage=critical,digitalSignature\nextendedKeyUsage=serverAuth\n")
     expired = ["-startdate", "200101000000Z", "-enddate", "200102000000Z"]
-    for name, dates in [("leaf", ["-days", "1"]), ("expired", expired)]:
+    future = ["-startdate", "20990101000000Z", "-enddate", "20990102000000Z"]
+    for name, dates in [("leaf", ["-days", "1"]), ("expired", expired), ("future", future)]:
         openssl("ca", "-batch", "-config", "ca.cnf", "-in", "leaf.csr",
                 *dates, "-notext", "-out", name + ".pem")
 
 
 def exchange_with(command, directory, name, response, expected, *, host="fixture.test",
                   roots="ca", cert="leaf", reject=False, truncate=False,
-                  option=None, request_bytes=REQUEST):
+                  option=None, request_bytes=REQUEST, alpn=True):
     ctx = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
     ctx.minimum_version = ssl.TLSVersion.TLSv1_3
-    ctx.set_alpn_protocols(["h2", "http/1.1"])
+    if alpn:
+        ctx.set_alpn_protocols(["h2", "http/1.1"])
     names = []
     ctx.set_servername_callback(lambda sock, sni, context: names.append(sni))
     ctx.load_cert_chain(directory / (cert + ".pem"), directory / "leaf.key")
@@ -110,7 +112,7 @@ def exchange_with(command, directory, name, response, expected, *, host="fixture
                         raise
                 else:
                     assert not reject, "client accepted invalid server"
-                    assert peer.selected_alpn_protocol() == "http/1.1"
+                    assert peer.selected_alpn_protocol() == ("http/1.1" if alpn else None)
                     assert peer.version() == "TLSv1.3"
                     request = bytearray()
                     while len(request) < len(request_bytes):
@@ -163,6 +165,8 @@ def main():
         fields = b"Set-Cookie: a\r\nSet-Cookie: b\r\nContent-Length: 3\r\n"
         exchange(directory, "verified POST", [b"HTTP/1.1 200 OK\r", b"\n" + fields + b"\r\nx", b"\x00y"],
                  b"3\n0\n200\n" + fields + b"\r\nx\x00y")
+        exchange(directory, "no ALPN selection", [b"HTTP/1.1 204 No Content\r\n\r\n"],
+                 b"3\n0\n204\n\r\n", alpn=False)
         exchange(directory, "chunked with interim response",
                  [b"HTTP/1.1 100 Continue\r\n\r\nHTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n",
                   b"2\r\nok\r\n0\r\n\r\n"],
@@ -175,6 +179,7 @@ def main():
         exchange(directory, "hostname mismatch", [], b"-3\n11\n", host="other.test", reject=True)
         exchange(directory, "untrusted issuer", [], b"-3\n6\n", roots="unrelated", reject=True)
         exchange(directory, "expired leaf", [], b"-3\n4\n", cert="expired", reject=True)
+        exchange(directory, "not yet valid leaf", [], b"-3\n5\n", cert="future", reject=True)
         if target == "aot":
             stream_binary, = compile_test("stream", target, options.profile)
             check_stream(stream_binary, directory)
