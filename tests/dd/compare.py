@@ -46,9 +46,10 @@ def worker(binary, directory, response, *, cert="leaf", roots="ca", host="fixtur
         # Start the test-only old adapter even in Goose mode. Its count
         # must be zero unless preselected and policy actually permitted it.
         ca = "system" if mode == "system" else directory / (roots + ".pem")
-        route = [DD / "transport", str(port), ca]
+        route = [DD / "transport", str(port), ca, str(cancel.fileno())]
         legacy, app = socket.socketpair()
         with legacy, app, subprocess.Popen(route, stdin=legacy, stdout=legacy,
+                                          pass_fds=(cancel.fileno(),),
                                           stderr=subprocess.PIPE) as curl:
             legacy.close()
             try:
@@ -140,6 +141,10 @@ def compare(binary, directory):
                        ("decode", dict(host="other.test")), ("curl", dict(roots="unrelated"))]:
         error = worker(binary, directory, FIXED, mode=mode, reject=True, **opts)
         assert "certificate" in error["error"].lower(), error
+    for stall, reason in [("cancel", "aborted"), ("timeout", "timeout")]:
+        failed = worker(binary, directory, PARTIAL, mode="curl", stall=stall)
+        assert reason in failed["error"].lower(), failed
+    print("ok selected fallback cancellation and deadline during stalled POST")
     assert "error" in worker(binary, directory, PARTIAL, mode="curl")
     conflict = b"HTTP/1.1 200 OK\r\nContent-Length: 2\r\nContent-Length: 3\r\n\r\nxy"
     assert "error" in worker(binary, directory, conflict)

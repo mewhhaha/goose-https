@@ -4,6 +4,7 @@ namespace ddhost;
 import std;
 import os;
 import binary;
+import worker_host;
 
 fn mode(out: u8[>..]&) { arg(7, out); }
 
@@ -15,7 +16,9 @@ fn exact(dst: u8[>..]&, n: i64) -> bool {
 fn legacy(method: const u8[:], url: const u8[:], headers: const u8[:], body: const u8[:],
           timeout: i64, effective: u8[>..]&, head: u8[>..]&, data: u8[>..]&) -> i64 {
     var frame: u8[>..] = [];
-    binary::write_u32le(frame, timeout as u32);
+    let budget = min(timeout, option(5, 30000));
+    if budget <= 0 { return -1; }
+    binary::write_u32le(frame, budget as u32);
     binary::write_u32le(frame, method.len as u32);
     binary::write_u32le(frame, url.len as u32);
     binary::write_u32le(frame, headers.len as u32);

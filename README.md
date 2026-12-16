@@ -212,8 +212,8 @@ binary, deployment or default transport changes.
   polls the network and a dedicated cancellation descriptor together,
   checking one deadline across connect, TLS and body. The peer keeps the
   connection open during handshake and partial-body stalls. A controller
-  signals cancellation independently. DD's scheduler is outside this test. Four concurrent processes check isolation,
-  leaving same-process concurrency and slot reuse open.
+  signals cancellation independently. The [slot tests](#dd-slot-reuse-and-direct-thread-blocker)
+  cover process isolation and slot reuse. Same-process concurrency is open.
 - A gzip fixture demonstrates a **known gap**. DD/libcurl decodes it. The
   adapter rejects it to avoid handing compressed bytes to a caller expecting
   decoded data. Select the existing transport before dispatch when decoding
@@ -236,9 +236,12 @@ and compares complete DD JSON results on both transports. It also tests
 policy denials in all modes, rejection of the untrusted fixture by system
 trust, wrong host and expired certificates, decoded gzip with its original
 encoding and length removed, an unavailable legacy process and no replay
-after failure. System trust success, production IPC, the old adapter's
-resource limits, scheduler cancellation during fallback and deployment
-rollback remain outside this local check.
+after failure. During a stalled binary POST the one-shot adapter passes
+the timeout to DD and a test-only watcher translates a cancellation wakeup
+to DD's native flag. Tests require the expected timeout and abort errors
+at the worker JSON boundary. The matched benchmark omits the watcher.
+System trust success, production IPC, the old adapter's resource limits,
+in-process scheduler cancellation and deployment rollback remain open.
 
 Run `python3 -B tests/dd/bench.py --count 30` in each profile for paired
 startup and persistent-process timings. See [measurements](BENCHMARKS.md)

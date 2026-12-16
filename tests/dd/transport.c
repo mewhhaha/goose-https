@@ -2,6 +2,19 @@
 // inputs, Linux x64 little endian. No C is linked with a Goose executable.
 #include "curl.c"
 #include <stdio.h>
+#include <poll.h>
+#include <unistd.h>
+#include <errno.h>
+
+// In DD the controller calls http_cancel_set. Our one-shot fallback
+// process receives the same independent wakeup as the Goose driver.
+static void *wait_cancel(void *arg) {
+    struct pollfd *events = arg;
+    int n;
+    do { n = poll(events, 2, -1); } while (n < 0 && errno == EINTR);
+    if (n < 0 || events[0].revents) http_cancel_set(0, 1);
+    return NULL;
+}
 
 static int field(Bytes *dst, uint32_t length, uint32_t limit) {
     if (length > limit) return 0;
@@ -12,7 +25,7 @@ static int field(Bytes *dst, uint32_t length, uint32_t limit) {
     return 1;
 }
 
-static int transaction(struct curl_slist *route, const char *ca, int matched) {
+static int transaction(struct curl_slist *route, const char *ca, int matched, int cancel_fd) {
     uint32_t in[5];
     size_t got = fread(in, 1, sizeof in, stdin);
     if (!got && feof(stdin)) return 0;
@@ -43,7 +56,21 @@ static int transaction(struct curl_slist *route, const char *ca, int matched) {
             curl_easy_setopt(easy, CURLOPT_SSL_SESSIONID_CACHE, 0L) ||
             curl_easy_setopt(easy, CURLOPT_FORBID_REUSE, 1L)) return -1;
     }
+    int done[2];
+    pthread_t watcher;
+    struct pollfd events[2] = {{cancel_fd, POLLIN, 0}, {-1, POLLIN, 0}};
+    if (cancel_fd >= 0) {
+        if (pipe(done)) return -1;
+        events[1].fd = done[0];
+        http_cancel_set(0, 0);
+        if (pthread_create(&watcher, NULL, wait_cancel, events)) return -1;
+    }
     int64_t status = http_perform(method, url, headers, body, in[0], 0, 0);
+    if (cancel_fd >= 0) {
+        close(done[1]);
+        if (pthread_join(watcher, NULL)) return -1;
+        close(done[0]);
+    }
     free(method.ptr);
     free(url.ptr);
     free(headers.ptr);
@@ -67,7 +94,7 @@ static int transaction(struct curl_slist *route, const char *ca, int matched) {
 
 int main(int argc, char **argv) {
     const curl_version_info_data *v = curl_version_info(CURLVERSION_NOW);
-    if ((argc != 3 && argc != 4) || strcmp(v->version, "8.14.1") || !v->ssl_version ||
+    if (argc != 4 || strcmp(v->version, "8.14.1") || !v->ssl_version ||
         strncmp(v->ssl_version, "OpenSSL/", 8)) return 2;
     char address[64];
     int port = atoi(argv[1]);
@@ -75,9 +102,11 @@ int main(int argc, char **argv) {
     snprintf(address, sizeof address, "::127.0.0.1:%d", port);
     struct curl_slist *route = curl_slist_append(NULL, address);
     if (!route) return 2;
-    int rc, matched = argc == 4 && !strcmp(argv[3], "matched");
+    int rc, matched = !strcmp(argv[3], "matched");
+    int cancel_fd = matched ? -1 : atoi(argv[3]);
+    if (!matched && cancel_fd < 3) return 2;
     unsigned count = 0;
-    while ((rc = transaction(route, argv[2], matched)) > 0) count++;
+    while ((rc = transaction(route, argv[2], matched, cancel_fd)) > 0) count++;
     http_close();
     curl_slist_free_all(route);
     fprintf(stderr, "%u\n", count);
