@@ -1,0 +1,65 @@
+# Outbound HTTPS contract and acceptance gates
+
+The target is one socket-independent, pure Goose engine shared by DD and
+wtime. The initial supported profile is one outbound HTTP/1.1 exchange over
+verified TLS 1.3. Limits and explicit rejections below narrow that profile.
+A supported result needs an executed positive test and the corresponding
+failure behavior. A missing test is a gap. A passing subset does not certify
+a consumer, platform or cryptographic implementation.
+
+## References and observable behavior
+
+- [RFC 9110](https://www.rfc-editor.org/rfc/rfc9110.html) §§4.3.4, 5, 7,
+  8, 9 and 15 govern identity, fields, routing, content, methods and status.
+- [RFC 9112](https://www.rfc-editor.org/rfc/rfc9112.html) §§2–8 govern
+  message syntax, length precedence, transfer coding and truncation.
+- [RFC 8446](https://www.rfc-editor.org/rfc/rfc8446.html) §§4–6 and 7
+  govern the handshake, record layer, alerts and key schedule.
+- DD at [ca6dff2](https://github.com/mewhhaha/dd/tree/ca6dff2f2a5a09cafd2ce8e27f53ab5fccdcbeae)
+  defines the consumer comparison. In
+  [transfer_one](https://github.com/mewhhaha/dd/blob/ca6dff2f2a5a09cafd2ce8e27f53ab5fccdcbeae/src/dd_outbound.goose)
+  the worker checks host or host and port against newline-separated rules
+  before sending, rejects empty rules and userinfo, and disables redirect
+  following. [client::send](https://github.com/mewhhaha/dd/blob/ca6dff2f2a5a09cafd2ce8e27f53ab5fccdcbeae/src/platform/http.goose)
+  also serves other callers that default to following redirects. Preserve
+  that distinction. Compare status, effective URL, repeated final fields,
+  binary body, errors and decoding with
+  [curl.c](https://github.com/mewhhaha/dd/blob/ca6dff2f2a5a09cafd2ce8e27f53ab5fccdcbeae/host/native/curl.c).
+  Decoding removes encoding and length from the worker-facing header list.
+  A fallback must be selected before any request bytes are emitted. Never
+  replay a failed request automatically or retry without verification.
+- [wtime #15](https://github.com/mewhhaha/wtime/issues/15) covers DNS, grants,
+  cancellation, trust and HTTP on both WASI hosts. Executing a static binary
+  via wtime-aot covers the compiler/runtime interface only.
+
+## Requirement matrix
+
+| ID | Required behavior | Evidence or open gate |
+| --- | --- | --- |
+| H1 | GET, HEAD and fixed-length POST. Validate host, port, escaped origin-form, CRLF fields and framing ownership before sending. Use the same DNS identity for Host, SNI and verification. | tests/protocol.goose requests and tests/test.py verified POST |
+| H2 | Parse arbitrary read splits, 1xx followed by a final status, repeated fields, bodyless HEAD/204/304, fixed length and basic chunked bodies. Preserve binary octets. Treat 4xx as HTTP results. | protocol.goose fragmented and test.py exchanges |
+| H3 | Reject bare LF, folded fields, conflicting or duplicate lengths, arithmetic overflow, unsupported transfer coding, invalid chunks, upgrade and incomplete EOF. Never return partial success. | protocol.goose invalid, test.py ambiguous framing and premature EOF |
+| H4 | Limit target and individual field lines to 8192 bytes, caller fields and aggregate response metadata to 65536 each, and buffered bodies to 8388608 each. Bound host read batches. | protocol.goose responses covers oversize lengths, lines and metadata. Exact boundary and process memory comparisons remain open |
+| T1 | Require a valid chain to explicit DER roots, matching DNS name, current validity, valid handshake and protected data before use. Reject absent or malformed roots before I/O. No verification switch or plaintext retry. | protocol.goose bad_start and test.py ephemeral ECDSA chain, wrong name, unrelated CA, expired leaf |
+| T2 | Offer HTTP/1.1 only. Accept HTTP/1.1 or absent ALPN. Never expose application bytes before verification. | test.py checks SNI, HTTP/1.1, TLS 1.3 and fatal alerts. Absent ALPN and malformed handshake coverage open |
+| D1 | Return redirects unchanged in worker mode and never contact the redirect target. Apply DD egress policy before each allowed connection. | Open consumer gate. Raw engine takes a preauthorized endpoint |
+| D2 | Match final URL, headers, body, encoding and method behavior for an explicitly selected DD subset. Keep default transport unchanged. | Open differential gate. Current engine requests identity and preserves content coding |
+| S1 | Support bounded streaming with backpressure, independent of total body size. Count aggregate bytes across all deliveries. | Open. Current incremental parsing buffers whole bodies |
+| S2 | Stop cancelled operations, prevent late data from restarting them and enforce one host deadline across lookup, connection, TLS and body. | client.goose covers cancellation before first write. Live cancellation and deadlines open |
+| P1 | Build direct Wasm with goosew and a standalone native executable with wtime-aot x64. Test fast and optimized builds. Measure cold compilation, output size and representative workloads. | Primary native fixture under development. Wasm32 Node coverage is secondary |
+| P2 | Bound concurrent transfers and verify cancellation, cleanup, fairness and slot reuse under load. | Open DD and WASI gates |
+
+## Exclusions and review
+
+HTTP/2, HTTP/1.0, IP identities, IDNA conversion, proxies, connection pooling,
+close-delimited bodies, chunk extensions, nonempty trailers, arbitrary methods,
+automatic redirect following, content decoding, system root discovery and
+public Web PKI interoperability are outside the current profile. Callers must
+reject or preselect a compatible transport when these are required.
+
+Before any traffic switch require independent review of certificate and
+hostname validation, cryptographic primitives, entropy, side channels, error
+paths and dependency updates. Also require negative interoperability tests,
+fuzzing, resource and concurrency measurements, parity through actual consumer
+entry points, a tested fallback and an explicit deployment decision. Local
+success against one TLS stack is only interoperability evidence.
