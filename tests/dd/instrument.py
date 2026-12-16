@@ -77,7 +77,7 @@ def stage(build, *, reparse):
 
     signatures(build)
     for name, points in {
-        "worker_http": [("if !ddhost::trust(roots)", "trust_read"),
+        "worker_http": [("if !ddhost::trust(roots, bundle)", "trust_read"),
                         ("var c = https::Client", "init_client"),
                         ("https::start(", "start")],
         "https": [("tls::client_start(", "hello"),

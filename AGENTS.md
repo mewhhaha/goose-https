@@ -26,8 +26,10 @@ fixtures together.
 - **Next** preserve D3/D4 with the shared C14–C17 readers. Match
   DD's actual offer and keep provisional output private until framing and
   decoding finish. Preselect rollback for unsupported representations.
-  Evaluate an explicit Linux trust bundle with bounded read-only handles.
-  Keep default trust on libcurl. No decoder, trust or socket policy in the
+  Keep D5 restricted to explicit snapshots. Resolve the packaged CA
+  compatibility gap with a reviewed host policy for enabled roots,
+  distrust, expiry and rotation. Do not filter the bundle to pass the
+  probe. Keep default trust on libcurl. No decoder, trust or socket policy in the
   protocol engine. Preserve B2, bounded DD content decoding, 16-slot
   cancellation and rollback under both direct profiles. Adopt shared
   goose-linux option and thread capabilities as they become available.

@@ -151,7 +151,7 @@ trusted runner's socket imports to untrusted Wasm.
 | F1 | Select the established adapter before dispatch for rollback or when the caller requires other decoding or system trust. Policy applies to both. Reject unknown modes. No replay on a handshake, HTTP, I/O or decoding failure. Verify the old path with the same local peer. | tests/dd/compare.py observes per-process legacy dispatch counts and rejects extra connections, including after failures. It verifies timeout and cancel errors through the selected fallback. Production switch and default trust-store success remain open |
 | B1 | Match request, listener, CA, TLS version, HTTP version, body and connection lifetime. Measure fresh processes separately from repeated transfers in persistent processes. Validate every result. Disclose remaining differences and unsupported reuse. | tests/dd/bench.py in both profiles. See BENCHMARKS.md for the matched cold and warm results. TLS pooling excluded |
 
-Use [goose-linux L2–L4](https://github.com/mewhhaha/goose-linux/blob/c6dd87ee3321ef336394c822d8c1c9c73c650111/SPEC.md)
+Use [goose-linux L2–L4](https://github.com/mewhhaha/goose-linux/blob/36c54c40228c656614462492bf73775fed3893cf/SPEC.md)
 for nonblocking connect, SO_ERROR, bounded borrowed reads and writes, poll,
 negative errno and descriptor ownership. The trusted runner is built with
 the pinned wtime source. Avoid a second syscall layer here.
@@ -298,3 +298,56 @@ filtering to DD. Require one legacy dispatch for a host selecting `decode`
 before a stacked POST, zero for an unexpected stack on Goose, and no
 second connection. This is a host choice. The client cannot predict an
 arbitrary server response. Keep system trust on the established path.
+
+### D5. Explicit Linux CA snapshot
+
+**Scope.** Only the trusted test supervisor selects `goose-bundle` and
+grants a dedicated directory. Apply DD policy first. Open the fixed leaf
+`ca-certificates.crt` with the unchanged [goose-linux L8 file API](https://github.com/mewhhaha/goose-linux/blob/36c54c40228c656614462492bf73775fed3893cf/src/linux/file.goose).
+Require a regular file, no final symlink, a read-only handle, exact size
+through EOF and closed descriptors. Require a trusted local directory
+and atomic replacement of immutable files. Same-size in-place mutation,
+filesystem stalls and provenance of the directory are outside this probe.
+Blocking reads and parsing happen before the transport deadline. Do not
+perform this work on a production event loop.
+
+**Acceptance.** Reject empty input, more than 1 MiB, over 512 PEM blocks
+or any DER object larger than 64 KiB. Require plain CERTIFICATE boundaries,
+canonical Base64 lines up to 64 characters, LF or CRLF, and only empty
+lines between blocks. The final newline is optional. Never skip an entry.
+Require complete DER parsing and the existing issuer checks on every CA
+with the real clock and server usage. These include basic constraints,
+keyCertSign when key usage is present and critical extensions. Hand off
+only the complete validated set. Verify the selected path again during
+TLS, including path length, validity, signatures, EKU and DNS identity.
+Never retry via libcurl on error. Do not discover roots, consult environment
+variables, merge with system policy or change `system`.
+
+**Required evidence.** [bundle.py](tests/dd/bundle.py) runs inside both
+direct worker comparisons. Require invalid input to produce exactly a
+trust error, no TCP and no legacy dispatch. Exercise a missing leaf,
+internal and external symlinks, FIFO, directory, malformed and partial
+bundles, a leaf as anchor, wrong CA usage, expired CA, count and size
+bounds, multiple roots, atomic replacement between workers and system
+isolation. Compare direct leaf and intermediate success to stock DD.
+Reject wrong host, missing issuer, bad signature, expired, future and
+wrong EKU leaves. With the same CA key and subject, pathLenConstraint=0
+must accept the direct leaf and reject the intermediate on both paths.
+
+**Independent compatibility probe.** [distro.py](tests/dd/distro.py)
+checks the package version and SHA-256 of the 148 sorted Mozilla files
+from Debian `ca-certificates=20250419+deb13u1` (222,073 bytes). Use the
+real clock. Compare exact concatenated DER offline. On rejection, compare
+individual failures with OpenSSL expiry dates and never construct a
+filtered store. An unexpected result fails the run. Exit 77 marks a
+confirmed expiry blocker and 78 marks an unavailable pin. CI reports
+these separately. On 2026-12-16 both local profiles rejected the whole
+set. Baltimore CyberTrust Root expired 2025-05-12 and Entrust Root
+Certification Authority expired 2026-11-27. Neither the package directory
+nor these ephemeral fixtures represent the active system policy.
+
+**Remaining gate.** Require a reviewed supervisor contract for the
+authoritative enabled and distrusted anchors, expiry semantics, permissions,
+clock, refresh and revocation. Compare it against the configured system
+libcurl on independently controlled valid and rejected chains. Keep
+system trust on libcurl until those checks and independent TLS review pass.

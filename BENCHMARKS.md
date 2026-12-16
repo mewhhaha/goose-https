@@ -32,6 +32,15 @@ Four multiplications account for about 19.4 ms across both signatures.
 The generator is the same, but the scalars, peer points and signed inputs
 are different. Caching acceptance across signatures would be incorrect.
 
+The D5 check repeated the release command above with
+`--compare-verification --count 3` on the explicit DER path. Warm 64 KiB
+medians were 35.78 ms for instrumented Goose and 2.55 ms for stock DD.
+Chain and CertificateVerify took 10.14 and 10.62 ms. The four multiplication
+medians summed to 19.31 ms. This small run corroborates the roughly 20 ms
+cost. It cannot establish a speed change or constant-time behavior.
+The new PEM mode was outside this timing comparison. Independent review
+of the crypto and trust implementation remains a production gate.
+
 The smallest useful upstream boundary for a larger gain is bigmongoose's
 `ecdsa_verify_digest` after point and scalar validation. Evaluate an
 independently reviewed joint multiplication for `u1 G + u2 Q` there,

@@ -12,6 +12,7 @@ from reference import (CHUNKED, FIXED, GZIP, PARTIAL, REDIRECT, URL,
                        build_reference, oracle)
 from native import build
 import coding
+import bundle
 from stage import DD
 from slots import slots
 from peer import context, listener, serve
@@ -35,7 +36,9 @@ def worker(binary, directory, response, *, cert="leaf", roots="ca", host="fixtur
             # Reserve a port without listening. No other process can take it.
             reserved.bind(("127.0.0.1", 0))
             port = reserved.getsockname()[1]
-        command = [binary, "--allow-files", directory, "--", directory / (roots + ".der"),
+        grant = directory / "trust" if mode == "goose-bundle" else directory
+        source = grant if mode == "goose-bundle" else directory / (roots + ".der")
+        command = [binary, "--allow-files", grant, "--", source,
                    host + ":8443\n" if rules is None else rules, request or payload(url, method),
                    str(port), "900" if stall in ("timeout", "handshake") else "5000",
                    str(cancel.fileno()), mode]
@@ -94,17 +97,18 @@ def expected_worker(ref):
 
 
 def compare(binary, directory):
+    (directory / "trust").mkdir()
     # Even a TCP connect without a ClientHello would fail the listener check.
     for url, rules in [(URL, ""), (URL, "fixture.test:443\n"), (URL, "other.test\n"),
                        ("https://user@fixture.test/path", "*\n"),
                        ("https://fixture.test.evil/path", "fixture.test\n"),
                        ("https://fixture.test:8443@other.test/path", "*\n")]:
-        for mode in ("goose", "goose-coded", "curl", "system", "decode"):
+        for mode in ("goose", "goose-coded", "goose-bundle", "curl", "system", "decode"):
             result = worker(binary, directory, None, rules=rules, request=payload(url), mode=mode)
             assert result == {"error": "destination not allowed by egress_allow_hosts"}
     for bad in [payload(method="PUT"), payload().replace("X-Test", "Host"),
                 payload().replace("X-Test", "Accept-Encoding")]:
-        for mode in ("goose", "goose-coded", "curl"):
+        for mode in ("goose", "goose-coded", "goose-bundle", "curl"):
             assert "error" in worker(binary, directory, None, request=bad, mode=mode)
     (directory / "bad.der").write_bytes(b"invalid")
     assert "error" in worker(binary, directory, None, roots="bad")
@@ -168,6 +172,7 @@ def compare(binary, directory):
     assert "error" in worker(binary, directory, conflict)
     print("ok preselected rollback, gzip decode, system trust rejection, no replay")
     assert worker(binary, directory, GZIP) == decoded
+    bundle.check(binary, directory, worker, expected_worker)
     coding.check(binary, directory, worker, expected_worker)
     expected = expected_worker(oracle(directory, FIXED))
     with ThreadPoolExecutor(max_workers=4) as pool:

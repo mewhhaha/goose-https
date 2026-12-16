@@ -189,7 +189,7 @@ The staged DD worker continues to use its original buffered interface.
   CPU helpers. The OpenSSL command and Python TLS implementation are fixture
   dependencies only.
 - DD still needs scheduler integration, URL normalization, redirect policy
-  for non-worker callers, production slot wakeups, additional codings and
+  for non-worker callers, production slot wakeups, stacked codings and
   a production rollback mechanism. wtime needs resolver and trust-store integration,
   WASI Preview 2 and 3 guest dispatch and comparison against the Rust host.
   Public PKI interoperability, sustained concurrent load and a security
@@ -267,6 +267,23 @@ publish the body and filter the original length and coding fields. Invalid,
 stacked or unsupported codings fail without replay. [The tests](tests/dd/coding.py)
 run under `compare.py` in both profiles. Large worker JSON replies use a
 temporary file so the controller can continue servicing the TLS peer.
+
+### Explicit Linux CA fixture
+
+The staged `goose-bundle` mode selects a [bounded snapshot loader](integrations/dd/trust.goose).
+The supervisor grants one dedicated directory. The worker reads only its
+regular file `ca-certificates.crt`, validates every CA and supplies the
+complete DER set to the unchanged client. This mode requests identity.
+It requires a trusted local directory, immutable files and atomic replacement.
+A bad entry fails the whole load before connect. The request cannot choose
+a trust source. See [D5](SPEC.md#d5-explicit-linux-ca-snapshot) for limits.
+
+Both worker profiles exercise generated CA bundles. For a separate offline
+comparison run `python3 -B tests/dd/distro.py --profile release` and repeat
+with `--profile fast`. This uses only the pinned Debian package files.
+Expired anchors blocked the complete set here (exit 77). A different
+package reports NOT RUN (78). Neither outcome establishes system trust.
+Keep system trust on libcurl and require independent review before any switch.
 
 ### Rollback in the test build
 

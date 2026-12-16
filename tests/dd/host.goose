@@ -8,10 +8,12 @@ import http1;
 import worker_tcp;
 import content;
 import linux.tcp;
+import trust;
 
-fn trust(roots: u8[>..]&) -> bool {
+fn trust(roots: u8[>..]&, bundle: bool) -> bool {
     var path: u8[>..] = [];
     arg(1, path);
+    if bundle { return trustsource::load(path[..], roots); }
     return read_file(path[..], roots);
 }
 
