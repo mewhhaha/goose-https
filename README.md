@@ -182,3 +182,5 @@ binary, deployment or default transport changes.
   adapter rejects it to avoid handing compressed bytes to a caller expecting
   decoded data. Select the existing transport before dispatch when decoding
   is required. There is no automatic replay and no production switch.
+
+See [local build and workload measurements](BENCHMARKS.md) for the comparison and its limits.

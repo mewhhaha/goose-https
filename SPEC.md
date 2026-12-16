@@ -46,7 +46,7 @@ a consumer, platform or cryptographic implementation.
 | D2 | Match final URL, headers, body, encoding and method behavior for an explicitly selected DD subset. Keep default transport unchanged. | tests/dd/compare.py checks the staged worker against libcurl for GET, HEAD, POST, redirect and 404. Gzip parity remains open |
 | S1 | Support bounded streaming with backpressure, independent of total body size. Count aggregate bytes across all deliveries. | Open. Current incremental parsing buffers whole bodies |
 | S2 | Stop cancelled operations, prevent late data from restarting them and enforce one host deadline across lookup, connection, TLS and body. | client.goose covers cancellation before first write. tests/dd/compare.py exercises partial-body cancellation and timeout with harness wakeup. Real host deadline and cancellation integration open |
-| P1 | Build direct Wasm with goosew and a standalone native executable with wtime-aot x64. Test fast and optimized builds. Measure cold compilation, output size and representative workloads. | tests/test.py runs both native profiles and prints compile timings. Node Wasm32/64 are secondary. Workload measurements open |
+| P1 | Build direct Wasm with goosew and a standalone native executable with wtime-aot x64. Test fast and optimized builds. Measure cold compilation, output size and representative workloads. | tests/test.py runs both native profiles and prints compile timings. Node Wasm32/64 are secondary. See [measurements](BENCHMARKS.md) for cold builds and workloads |
 | P2 | Bound concurrent transfers and verify cancellation, cleanup, fairness and slot reuse under load. | tests/dd/compare.py checks four concurrent processes. In-process DD and WASI gates open |
 
 ## Exclusions and review
