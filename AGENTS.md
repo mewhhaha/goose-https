@@ -23,7 +23,12 @@ fixtures together.
   offered groups, fresh entropy, full verification and cancellation.
   Avoid cross-connection state until the consumer can enforce its ownership,
   policy, trust rotation and lifetime. Keep instrumentation in test builds.
-- **Next** keep B2, bounded DD content decoding (D3), 16-slot
+- **Next** extend the D3 adapter to the shared C16/C17 readers. Match
+  DD's actual offer and keep provisional output private until framing and
+  decoding finish. Preselect rollback for unsupported representations.
+  Evaluate an explicit Linux trust bundle with bounded read-only handles.
+  Keep default trust on libcurl. No decoder, trust or socket policy in the
+  protocol engine. Preserve B2, bounded DD content decoding, 16-slot
   cancellation and rollback under both direct profiles. Adopt shared
   goose-linux option and thread capabilities as they become available.
   Preserve the P3 probe and require real DD queue tests before retiring

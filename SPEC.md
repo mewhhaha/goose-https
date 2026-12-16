@@ -158,7 +158,7 @@ the pinned wtime source. Avoid a second syscall layer here.
 
 ### D3. Bounded content decoding at the worker boundary
 
-The private [goose-codecs C14/C15 snapshot](https://github.com/mewhhaha/goose-codecs/tree/f0b0c9e45027511687402357b010f24909a52c96)
+The private [goose-codecs C14/C15 snapshot](https://github.com/mewhhaha/goose-codecs/tree/056a41653e488c33ee757451979fecb775c7cc93)
 provides both decoder and DD body drain. Verify its unchanged source digests
 before building. The standalone TLS and framing APIs return representation
 bytes. Only the opt-in DD adapter decodes them. The host can explicitly
@@ -268,3 +268,17 @@ after their hashes. [certificates.goose](tests/certificates.goose) expects
 indices 1, 3, 0, 4 with a matching identifier and 0, 1, 3, 4 without
 one. Index 2 has an unrelated subject. Test the raw digest entry point
 too, including a short digest and a signature over different content.
+
+
+### D4. Four content codings and preselected rollback
+
+DD's pinned libcurl sets CURLOPT_ACCEPT_ENCODING to the empty string.
+[reference.py](tests/dd/reference.py) requires exactly one offer of
+`deflate, gzip, br, zstd` and independent decoding of Brotli, Zstandard
+and stacked `gzip, br`. [stock.py](tests/dd/stock.py) generates fixtures
+using version-checked Brotli 1.1.0 and Zstandard 1.5.7. These are test
+dependencies only. The candidate gate requires fixed and chunked parity,
+the D3 limits, nonpublication on corruption, cancellation and a verified
+pre-dispatch fallback for stacked codings. Reference success alone leaves
+candidate coverage open. Use the pinned C16/C17 readers unchanged. Require
+both direct AOT profiles before claiming candidate support.

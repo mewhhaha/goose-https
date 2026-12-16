@@ -199,6 +199,8 @@ The staged DD worker continues to use its original buffered interface.
 
 Run `python3 -B tests/dd/reference.py` with the above PATH plus GCC, libc
 headers and the libcurl 8.14.1 OpenSSL development package (Debian 13).
+The independent fixtures also require `libbrotli1` 1.1.0 and `libzstd1`
+1.5.7. Only the Python harness calls these encoders.
 Each native CI job requires this separate reference step. It fails on
 version mismatch. The network bootstrap downloads five SHA-256 checked
 files from DD commit `ca6dff2f2a5a09cafd2ce8e27f53ab5fccdcbeae` into

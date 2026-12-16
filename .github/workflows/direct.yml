@@ -33,7 +33,7 @@ jobs:
           python3 -B tests/wtime/check.py --profile "${{ matrix.profile }}"
       - name: DD loopback worker and independent libcurl reference
         run: |
-          apt-get install -y --no-install-recommends gcc libc6-dev libcurl4-openssl-dev
+          apt-get install -y --no-install-recommends gcc libc6-dev libcurl4-openssl-dev libbrotli1 libzstd1
           export PATH="$PWD/build/tools/goose-to-wasm-v2026.6-5-linux-x64/bin:$PWD/build/tools:$PATH"
           python3 -B tests/dd/reference.py
           python3 -B tests/dd/compare.py --profile "${{ matrix.profile }}"

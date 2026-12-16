@@ -9,11 +9,20 @@ import sys
 import tempfile
 
 from stage import DD, ROOT, fetch
+import stock
 
 sys.path.insert(0, str(ROOT / "tests"))
 from test import certificates
 
 URL = "https://fixture.test:8443/check?q=1"
+CODINGS = b"deflate, gzip, br, zstd"
+
+
+def negotiation(head):
+    values = [line.split(b":", 1)[1].strip() for line in head.split(b"\r\n")
+              if line.lower().startswith(b"accept-encoding:")]
+    assert values == [CODINGS], values
+
 REDIRECT = (b"HTTP/1.1 302 Found\r\nLocation: https://blocked.test/private\r\n"
             b"Content-Length: 0\r\n\r\n")
 FIXED = (b"HTTP/1.1 200 OK\r\nSet-Cookie: a\r\nSet-Cookie: b\r\n"
@@ -101,6 +110,7 @@ def oracle(directory, response, *, cert="leaf", roots="ca", host="fixture.test",
                             assert not req
                         else:
                             head, body = req.split(b"\r\n\r\n", 1)
+                            negotiation(head)
                             assert head.startswith(method.encode() + b" /check?q=1 HTTP/1.1\r\n")
                             assert b"Host: fixture.test:8443" in head and b"X-Test: goose" in head
                             if method == "POST":
@@ -134,6 +144,14 @@ def oracle(directory, response, *, cert="leaf", roots="ca", host="fixture.test",
 
 
 def check_reference(directory):
+    data = b"response from DD\0" * 2000
+    for coding, encoded in [(b"br", stock.brotli(data)), (b"zstd", stock.zstd(data)),
+                            (b"gzip, br", stock.brotli(gzip.compress(data, mtime=0)))]:
+        response = (b"HTTP/1.1 200 OK\r\nContent-Encoding: " + coding +
+                    b"\r\nContent-Length: %d\r\n\r\n" % len(encoded) + encoded)
+        result = oracle(directory, response)
+        assert result.status == 200 and result.body == data, result.url_or_error
+        print("ok DD/libcurl advertised", CODINGS.decode(), "decoded", coding.decode())
     for name, response, code, body in [
         ("binary", FIXED, 200, b"x\x00y"), ("chunked", CHUNKED, 200, b"ok"),
         ("redirect", REDIRECT, 302, b""), ("gzip", GZIP, 200, b"zipped"),

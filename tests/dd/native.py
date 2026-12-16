@@ -56,7 +56,7 @@ def build(profile, name="worker", *, costs=False, control=None):
         subprocess.run(["sha256sum", "-c", "SHA256SUMS"], cwd=vendor, check=True)
         for line in (vendor / "SHA256SUMS").read_text().splitlines():
             path = line.split()[1]
-            (BUILD / path).parent.mkdir(exist_ok=True)
+            (BUILD / path).parent.mkdir(parents=True, exist_ok=True)
             shutil.copyfile(vendor / path, BUILD / path)
     probe = name == "bench_worker"
     if probe:
