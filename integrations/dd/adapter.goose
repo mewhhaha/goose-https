@@ -87,8 +87,8 @@ fn send(req: const Request&, method: const u8[:], url: const u8[:], body: const 
     res.status = c.response.status;
     res.headers.append(c.response.headers[..]);
     res.url.append(url);
-    res.decoded = content.encoded;
-    if content.encoded { res.body.append(content.plain[..]); }
+    res.decoded = content.kind != 0;
+    if res.decoded { res.body.append(content.plain[..]); }
     else { res.body.append(c.response.body[..]); }
     return true;
 }

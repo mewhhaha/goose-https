@@ -43,9 +43,9 @@ fn finish(c: Client&, state: i64, out: u8[>..]&) -> i64 {
 
 fn start(c: Client&, host: const u8[:], port: i64, roots_der: const u8[:],
          method: const u8[:], target: const u8[:], fields: const u8[:], body: const u8[:],
-         out: u8[>..]&, advertise_gzip_deflate: bool = false) -> i64 {
+         out: u8[>..]&, advertise_codings: bool = false) -> i64 {
     if c.state != NEW { return c.state; }
-    if !http1::encode(method, host, port, target, fields, body, c.pending, advertise_gzip_deflate) {
+    if !http1::encode(method, host, port, target, fields, body, c.pending, advertise_codings) {
         return finish(c, BAD_REQUEST, out);
     }
     return begin(c, host, roots_der, method, out);

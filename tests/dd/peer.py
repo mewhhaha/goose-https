@@ -4,7 +4,7 @@ import socket
 import ssl
 from time import perf_counter_ns
 
-from reference import PARTIAL
+from reference import CODINGS, PARTIAL, negotiation
 from test import REQUEST
 
 
@@ -83,6 +83,8 @@ def serve(sock, ctx, response, method="POST", reject=False, stall=None,
             head, body = request.split(b"\r\n\r\n", 1)
             assert head.startswith(method.encode() + b" /check?q=1 HTTP/1.1\r\n")
             assert b"Host: fixture.test:8443" in head and b"X-Test: goose" in head
+            if not exact and not matched:
+                negotiation(head)
             if method == "POST":
                 while len(body) < 3:
                     block = peer.recv(4096)
@@ -93,7 +95,7 @@ def serve(sock, ctx, response, method="POST", reject=False, stall=None,
                     expected = REQUEST.split(b"\r\n\r\n")[0]
                     assert sorted(head.split(b"\r\n")) == sorted(expected.split(b"\r\n")), head
                 elif exact:
-                    expected = REQUEST.replace(b"identity", b"gzip, deflate") if coded else REQUEST
+                    expected = REQUEST.replace(b"identity", CODINGS) if coded else REQUEST
                     assert head + b"\r\n\r\n" + body == expected
             received = perf_counter_ns()
             peer.sendall(response)

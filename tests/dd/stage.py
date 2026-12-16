@@ -63,6 +63,7 @@ def stage_worker():
         + entry)
     (build / "worker_host.goose").write_bytes((ROOT / "tests/dd/host.goose").read_bytes())
     (build / "worker_tcp.goose").write_bytes((ROOT / "integrations/dd/tcp.goose").read_bytes())
+    (build / "content.goose").write_bytes((ROOT / "integrations/dd/content.goose").read_bytes())
     (build / "fallback.goose").write_bytes((ROOT / "tests/dd/fallback.goose").read_bytes())
     # Keep DD's slot search, sequence and lifecycle. Replace only thread
     # startup and queue handoff with externally supervised test processes.

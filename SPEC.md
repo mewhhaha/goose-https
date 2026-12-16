@@ -45,7 +45,7 @@ a consumer, platform or cryptographic implementation.
 | T3 | Preserve TLS key share order, bytes and fresh generation. Reject a low-order X25519 peer and invalid GCM tag. | [crypto.goose](tests/crypto.goose) checks [RFC 7748 §6.1](https://www.rfc-editor.org/rfc/rfc7748#section-6.1), the zero AES-256-GCM vector, all three hybrid layouts against independently regenerated ECDH public values, cookie-only retry, single-share retry, disabled fallback and two fresh starts. These are serialization and primitive checks. Full retry policy and independent cryptographic review remain open |
 | T4 | Preserve validated leaf expiry, certificate signatures, signing usage and server EKU, then independently verify the signed TLS transcript. | tests/test.py and tests/dd/compare.py check a valid intermediate chain, missing issuer, wrong EKU and corrupt issuer signature against OpenSSL and DD/libcurl. [certificates.goose](tests/certificates.goose) checks direct leaf trust and expiry, rejects a leaf without digitalSignature and fails altered transcript or signature under the same valid certificate. Synthetic CertificateVerify tests use AOT only |
 | D1 | Return redirects unchanged in worker mode and never contact the redirect target. Apply DD egress policy before each allowed connection. | tests/dd/compare.py checks pinned transfer_one denials, host and port rules, wildcard and 302. Full host gate open |
-| D2 | Match final URL, headers, body, encoding and method behavior for an explicitly selected DD subset. Keep default transport unchanged. | tests/dd/compare.py checks the staged worker against libcurl for GET, HEAD, POST, redirect and 404. See D3 for supported gzip and zlib parity |
+| D2 | Match final URL, headers, body, encoding and method behavior for an explicitly selected DD subset. Keep default transport unchanged. | tests/dd/compare.py checks the staged worker against libcurl for GET, HEAD, POST, redirect and 404. See D3 and D4 for coding parity |
 | S1 | Support bounded streaming with backpressure, independent of total body size. Count aggregate bytes across all deliveries. | tests/stream.py and stream.goose cover a 65539-byte upload, early 413, held-back responses, aggregate chunk limits, overrun, cancellation and an 8 MiB + 1 byte response. Unknown-length uploads and DD streaming remain open |
 | S2 | Stop cancelled operations, prevent late data from restarting them and enforce one host deadline across lookup, connection, TLS and body. | client.goose covers cancellation before first write. tests/dd/compare.py exercises partial-body cancellation and timeout over real TCP with independent poll wakeup. Production slot integration open |
 | W1 | Enforce explicit wtime grants and preserve HTTP fields, byte limits and certificate errors at the Goose host boundary. | tests/wtime/check.py runs with both field-accounting modes. Guest dispatch, network integration and Rust comparison remain open |
@@ -123,7 +123,7 @@ and clean shutdown with its notification mechanism before claiming parity.
 
 HTTP/2, HTTP/1.0, IP identities, IDNA conversion, proxies, connection pooling,
 close-delimited bodies, chunk extensions, nonempty trailers, arbitrary methods,
-automatic redirect following, content decoding outside D3, system root discovery and
+automatic redirect following, content decoding outside D3/D4, system root discovery and
 public Web PKI interoperability are outside the current profile. Callers must
 reject or preselect a compatible transport when these are required.
 
@@ -158,13 +158,13 @@ the pinned wtime source. Avoid a second syscall layer here.
 
 ### D3. Bounded content decoding at the worker boundary
 
-The private [goose-codecs C14/C15 snapshot](https://github.com/mewhhaha/goose-codecs/tree/056a41653e488c33ee757451979fecb775c7cc93)
-provides both decoder and DD body drain. Verify its unchanged source digests
+The private [goose-codecs C14–C17 snapshot](https://github.com/mewhhaha/goose-codecs/tree/056a41653e488c33ee757451979fecb775c7cc93)
+provides the readers. The DD host owns negotiation and draining. Verify its unchanged source digests
 before building. The standalone TLS and framing APIs return representation
 bytes. Only the opt-in DD adapter decodes them. The host can explicitly
-advertise gzip and deflate in `goose-coded` mode. Keep the identity request
+advertise the D4 offer in `goose-coded` mode. Keep the identity request
 for the ordinary `goose` worker and B2, handling a supported coding returned
-anyway. Require at most one coding, one [RFC 1952](https://www.rfc-editor.org/rfc/rfc1952)
+anyway. Require at most one coding. Support D4 and one [RFC 1952](https://www.rfc-editor.org/rfc/rfc1952)
 gzip member or [RFC 1950](https://www.rfc-editor.org/rfc/rfc1950) zlib framing
 for HTTP deflate. Reject raw DEFLATE, extra bytes and unsupported codings.
 HEAD, 204 and 304 skip body decoding.
@@ -172,7 +172,7 @@ HEAD, 204 and 304 skip body decoding.
 Limit compressed and decoded data independently to 8 MiB each. Drain pending
 input before another socket read, checking cancellation and the same deadline
 between 4 KiB output batches. No externally visible plaintext until the
-entire framed body, CRC32 and ISIZE or Adler-32, and decoder finish succeed.
+entire framed body, applicable integrity checks and decoder finish succeed.
 Only then mark the DD result decoded so next_header removes Content-Encoding
 and Content-Length. Discard provisional output on any failure and never
 retry. Keep system trust, other codings and unsupported requests on a
@@ -279,6 +279,22 @@ and stacked `gzip, br`. [stock.py](tests/dd/stock.py) generates fixtures
 using version-checked Brotli 1.1.0 and Zstandard 1.5.7. These are test
 dependencies only. The candidate gate requires fixed and chunked parity,
 the D3 limits, nonpublication on corruption, cancellation and a verified
-pre-dispatch fallback for stacked codings. Reference success alone leaves
-candidate coverage open. Use the pinned C16/C17 readers unchanged. Require
-both direct AOT profiles before claiming candidate support.
+pre-dispatch fallback for stacked codings.
+
+[coding.py](tests/dd/coding.py) runs the staged DD worker in both profiles.
+`goose-coded` sends exactly the stock offer. No caller-supplied override
+is permitted. Accept a single [RFC 7932](https://www.rfc-editor.org/rfc/rfc7932)
+Brotli stream or [RFC 8878](https://www.rfc-editor.org/rfc/rfc8878)
+Zstandard frame in addition to D3. Reject concatenation, dictionary IDs
+and Zstandard windows over 8 MiB. Verify the Zstandard checksum when present.
+Brotli has no content checksum. TLS record authentication remains mandatory.
+
+Exercise empty bodies, multi-record payloads, declared wire overflow,
+8 MiB and 8 MiB + 1 output (including unknown Zstandard size), trailing
+bytes, truncation and a damaged Zstandard checksum. Withhold the final
+HTTP chunk for cancellation and timeout. Assert that the only result is
+an error. Compare both fixed and chunked successes including header
+filtering to DD. Require one legacy dispatch for a host selecting `decode`
+before a stacked POST, zero for an unexpected stack on Goose, and no
+second connection. This is a host choice. The client cannot predict an
+arbitrary server response. Keep system trust on the established path.

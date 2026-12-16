@@ -5,6 +5,9 @@ import std;
 import os;
 import https;
 import content;
+import http1;
+import codecs.br.reader;
+import codecs.zr.blocks;
 import linux.fd;
 import linux.tcp;
 import linux.poll;
@@ -25,7 +28,8 @@ fn await_io(fd: i64, event: i64, cancel: i64, deadline: i64, error: u8[>..]&) ->
     }
 }
 
-fn pump(body: coding::Content&, fd: i64, cancel: i64, deadline: i64, c: https::Client&, out: u8[>..]&, error: u8[>..]&) -> bool {
+fn pump(body: coding::Content&, br: brread::Reader&, zs: zsread::Reader&,
+        fd: i64, cancel: i64, deadline: i64, c: https::Client&, out: u8[>..]&, error: u8[>..]&) -> bool {
     if !await_io(fd, linux::WRITE, cancel, deadline, error) { return false; }
     if linux::socket_error(fd) != 0 { error.append("connect failed"); return false; }
     var buf: u8[18437] = [0; 18437];
@@ -50,7 +54,7 @@ fn pump(body: coding::Content&, fd: i64, cancel: i64, deadline: i64, c: https::C
         if n == linux::AGAIN || n == linux::INTR { continue; }
         if n <= 0 { https::stop(c, false); return true; }
         https::feed(c, buf[..n], out);
-        if c.state >= 0 && !coding::drain_content(body, c, cancel, deadline, error) {
+        if c.state >= 0 && !coding::drain_content(body, br, zs, c, cancel, deadline, error) {
             if error.len == 0 { error.append("invalid or excessive content encoding"); }
             return false;
         }
@@ -71,8 +75,11 @@ fn exchange(body: coding::Content&, c: https::Client&, out: u8[>..]&, ip: const 
     }
     let fd = linux::start_connect(ip, port);
     if fd < 0 { https::stop(c, false); error.append("connect failed"); return false; }
-    let ok = pump(body, fd, cancel, deadline, c, out, error);
+    // Goose root readers live for exactly one exchange and cannot be nested.
+    var br = brread::Reader { wire_left: http1::MAX_BODY, room: http1::MAX_BODY, .. };
+    var zs = zsread::Reader { wire_left: http1::MAX_BODY, room: http1::MAX_BODY, .. };
+    let ok = pump(body, br, zs, fd, cancel, deadline, c, out, error);
     let _ = linux::close(fd);
-    if !ok { coding::abort_content(body); https::stop(c, true); }
+    if !ok { coding::abort_content(body, br, zs); https::stop(c, true); }
     return ok;
 }

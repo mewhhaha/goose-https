@@ -23,7 +23,7 @@ fixtures together.
   offered groups, fresh entropy, full verification and cancellation.
   Avoid cross-connection state until the consumer can enforce its ownership,
   policy, trust rotation and lifetime. Keep instrumentation in test builds.
-- **Next** extend the D3 adapter to the shared C16/C17 readers. Match
+- **Next** preserve D3/D4 with the shared C14–C17 readers. Match
   DD's actual offer and keep provisional output private until framing and
   decoding finish. Preselect rollback for unsupported representations.
   Evaluate an explicit Linux trust bundle with bounded read-only handles.

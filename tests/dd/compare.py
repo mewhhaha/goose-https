@@ -102,7 +102,8 @@ def compare(binary, directory):
         for mode in ("goose", "goose-coded", "curl", "system", "decode"):
             result = worker(binary, directory, None, rules=rules, request=payload(url), mode=mode)
             assert result == {"error": "destination not allowed by egress_allow_hosts"}
-    for bad in [payload(method="PUT"), payload().replace("X-Test", "Host")]:
+    for bad in [payload(method="PUT"), payload().replace("X-Test", "Host"),
+                payload().replace("X-Test", "Accept-Encoding")]:
         for mode in ("goose", "goose-coded", "curl"):
             assert "error" in worker(binary, directory, None, request=bad, mode=mode)
     (directory / "bad.der").write_bytes(b"invalid")

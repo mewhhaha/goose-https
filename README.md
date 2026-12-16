@@ -248,16 +248,18 @@ binary, deployment or default transport changes.
   connection open during handshake and partial-body stalls. A controller
   signals cancellation independently. The [slot tests](#dd-slot-reuse-and-direct-thread-blocker)
   cover process isolation and slot reuse. Same-process concurrency is open.
-### Optional gzip and HTTP deflate
+
+### Optional DD content decoding
 
 In the staged worker, host mode `goose-coded` sends
-`Accept-Encoding: gzip, deflate`. The `goose` mode requests identity as
-before. Both handle a single gzip member or zlib-wrapped deflate response.
+`Accept-Encoding: deflate, gzip, br, zstd`. The `goose` mode requests identity as
+before. Both handle one gzip member, zlib-wrapped deflate stream,
+Brotli stream or Zstandard frame.
 The core client remains independent of codecs. Its optional final argument
-`advertise_gzip_deflate` to `https::start` only selects the request field.
+`advertise_codings` to `https::start` only selects the request field.
 Only enable it when the calling host will perform the decoding.
 
-[The pinned shared decoder](vendor/goose-codecs/README.md) drains into
+[The pinned shared decoder library](vendor/goose-codecs/README.md) drains into
 4 KiB output batches. It checks cancellation and deadlines between batches
 and limits both encoded and decoded bodies to 8 MiB. DD still requires a
 complete result. Only after successful framing and integrity checks does DD
@@ -271,7 +273,7 @@ temporary file so the controller can continue servicing the TLS peer.
 The host chooses the dispatch mode outside the request JSON. The staged
 worker applies DD policy before either path. `goose` requires explicit
 DER roots. `curl` selects the existing adapter. `decode` preselects it for
-content decoding, and `system` leaves trust configuration to libcurl.
+stacked content decoding such as `gzip, br`, and `system` leaves trust configuration to libcurl.
 An unknown mode or unavailable fallback fails closed. The loopback harness
 admits only two fixture authorities at the test-only legacy endpoint.
 It reuses DD's request and response handling around a framed pipe in

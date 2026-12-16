@@ -7,21 +7,30 @@ import http1;
 import https;
 import codecs.stream;
 import codecs.decode;
+import codecs.br.reader;
+import codecs.br_decode;
+import codecs.zr.blocks;
+import codecs.zs_read;
+
+const BROTLI: i64 = 1;
+const ZSTD: i64 = 2;
 
 // DD publishes a complete JSON response, so keep provisional plaintext private until checksum and EOF.
 root struct Content {
     selected: bool = false,
-    encoded: bool = false,
+    kind: i64 = 0,
     decoder: codecs::Decoder = codecs::decoder(codecs::GZIP, http1::MAX_BODY, http1::MAX_BODY),
     plain: u8[>..] = [],
 }
 
-fn abort_content(state: Content&) {
-    codecs::cancel(state.decoder);
+fn abort_content(state: Content&, br: brread::Reader&, zs: zsread::Reader&) {
+    if state.kind == BROTLI { codecs::cancel(br); }
+    else if state.kind == ZSTD { codecs::cancel(zs); }
+    else if state.kind != 0 { codecs::cancel(state.decoder); }
     state.plain.clear();
 }
 
-fn drain_content(state: Content&, c: https::Client&, cancel: i64, deadline: i64, error: u8[>..]&) -> bool {
+fn drain_content(state: Content&, br: brread::Reader&, zs: zsread::Reader&, c: https::Client&, cancel: i64, deadline: i64, error: u8[>..]&) -> bool {
     if c.response.phase < http1::FIXED || c.response.head ||
        c.response.status == 204 || c.response.status == 304 { return true; }
     if !state.selected {
@@ -41,15 +50,22 @@ fn drain_content(state: Content&, c: https::Client&, cancel: i64, deadline: i64,
             seen = true;
             if http1::same(v, "identity") { continue; }
             if http1::same(v, "deflate") {
+                state.kind = codecs::ZLIB;
                 state.decoder = codecs::decoder(codecs::ZLIB, http1::MAX_BODY, http1::MAX_BODY);
-            } else if !http1::same(v, "gzip") { return false; }
-            state.encoded = true;
+            } else if http1::same(v, "gzip") { state.kind = codecs::GZIP; }
+            else if http1::same(v, "br") { state.kind = BROTLI; }
+            else if http1::same(v, "zstd") { state.kind = ZSTD; }
+            else { return false; }
         }
         state.selected = true;
     }
-    if !state.encoded { return true; }
-    var scratch: u8[4096] = [0; 4096];
-    var at: i64 = 0;
+    if state.kind == 0 { return true; }
+    if state.kind == BROTLI { return drain(br, state.plain, c, cancel, deadline, error); }
+    if state.kind == ZSTD { return drain(zs, state.plain, c, cancel, deadline, error); }
+    return drain(state.decoder, state.plain, c, cancel, deadline, error);
+}
+
+fn active(cancel: i64, deadline: i64, error: u8[>..]&) -> bool {
     loop {
         if clock_ns() >= deadline {
             error.append("timeout");
@@ -61,13 +77,22 @@ fn drain_content(state: Content&, c: https::Client&, cancel: i64, deadline: i64,
             if signal < 0 { error.append("poll failed"); } else { error.append("cancelled"); }
             return false;
         }
-        let used, made, rc = codecs::decode(state.decoder, c.response.body[at..], scratch);
-        if rc < 0 { return false; }
-        state.plain.append(scratch[..made]);
+        return true;
+    }
+}
+
+fn drain<T>(reader: T&, plain: u8[>..]&, c: https::Client&, cancel: i64, deadline: i64, error: u8[>..]&) -> bool {
+    var scratch: u8[4096] = [0; 4096];
+    var at: i64 = 0;
+    loop {
+        if !active(cancel, deadline, error) { return false; }
+        let used, made, rc = codecs::decode(reader, c.response.body[at..], scratch);
+        if rc < 0 || made > http1::MAX_BODY - plain.len || (rc == codecs::DRAIN && made == 0 && used == 0) { return false; }
+        plain.append(scratch[..made]);
         at += used;
         if rc != codecs::DRAIN { break; }
     }
     if at != c.response.body.len { return false; }
     c.response.body.clear();
-    return c.state != https::COMPLETE || codecs::finish(state.decoder) == 0;
+    return c.state != https::COMPLETE || (codecs::finish(reader) == 0 && active(cancel, deadline, error));
 }
