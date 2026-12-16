@@ -1,0 +1,32 @@
+name: Direct Goose HTTPS
+on:
+  push:
+    branches: [main]
+  pull_request:
+permissions:
+  contents: read
+
+jobs:
+  native:
+    name: Linux x64 / ${{ matrix.profile }}
+    runs-on: ubuntu-24.04
+    container: debian:trixie-slim
+    timeout-minutes: 12
+    strategy:
+      fail-fast: false
+      matrix:
+        profile: [fast, release]
+    steps:
+      - name: Install test dependencies
+        run: |
+          apt-get update
+          apt-get install -y --no-install-recommends ca-certificates git curl openssl patch python3
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+      - name: Verify pinned compilers
+        run: sh scripts/toolchain.sh
+      - name: Direct Wasm64 and wtime-aot x64
+        run: |
+          export PATH="$PWD/build/tools/goose-to-wasm-v2026.6-5-linux-x64/bin:$PWD/build/tools:$PATH"
+          python3 -B tests/test.py --profile "${{ matrix.profile }}"
