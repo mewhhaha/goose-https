@@ -211,3 +211,23 @@ binary, deployment or default transport changes.
   is required. There is no automatic replay and no production switch.
 
 See [local build and workload measurements](BENCHMARKS.md) for the comparison and its limits.
+
+## wtime WASI host boundary
+
+Run `python3 -B tests/wtime/check.py` or add `--profile fast`. CI requires
+both profiles. The script stages Goose modules from wtime at
+`5349e35a9270489c0b3c622598d2223ea6611d55` and compiles the reachable
+bridge and fixture with direct Wasm64 and wtime-aot x64. The
+`--reachable-program` flag limits lifetime checks to reachable code.
+Checking all imported wtime bodies with this goosew release also reports
+lifetime errors in unrelated component and filesystem paths.
+
+[The bridge](integrations/wtime/bridge.goose) takes a real `wwasi::HttpRequest`,
+requires an explicit host and port grant before TLS and converts the
+response to `wwasi::HttpResponse` using wtime's header parser and byte
+arena. The fixture checks denial before a grant, wrong-port denial,
+a verified binary POST under both Preview 2 and Preview 3 field-accounting
+modes, repeated normalized fields, host limits, and WASI certificate error
+13 for an untrusted CA. This uses a preconnected stream. It does not enable
+wtime guest HTTPS, change its default transport, run its DNS/reactor paths,
+or establish Rust host parity.

@@ -24,7 +24,7 @@ REQUEST = (b"POST /check?q=1 HTTP/1.1\r\nHost: fixture.test:8443\r\n"
            b"X-Test: goose\r\nContent-Length: 3\r\n\r\na\x00b")
 
 
-def compile_test(name, target, profile, source_dir=ROOT / "tests"):
+def compile_test(name, target, profile, source_dir=ROOT / "tests", *, reachable=False):
     fixture = "fixture_aot.goose" if target == "aot" else "fixture_node.goose"
     shutil.copyfile(ROOT / "tests" / fixture, BUILD / "fixture.goose")
     src = name + ".goose"
@@ -32,6 +32,8 @@ def compile_test(name, target, profile, source_dir=ROOT / "tests"):
     binary = BUILD / f"{name}-{target}-{profile}"
     module = binary.with_suffix(".wasm")
     flags = ["--target", "wasm-direct", "--no-daemon", "--wasm-max-pages", "65535"]
+    if reachable:
+        flags.append("--reachable-program")
     if target != "wasm32":
         flags.append("--wasm-memory64")
     flags.append("-O0" if profile == "fast" else "-O2")
@@ -80,7 +82,8 @@ def certificates(directory):
 
 
 def exchange_with(command, directory, name, response, expected, *, host="fixture.test",
-             roots="ca", cert="leaf", reject=False, truncate=False):
+                  roots="ca", cert="leaf", reject=False, truncate=False,
+                  option=None, request_bytes=REQUEST):
     ctx = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
     ctx.minimum_version = ssl.TLSVersion.TLSv1_3
     ctx.set_alpn_protocols(["h2", "http/1.1"])
@@ -89,12 +92,12 @@ def exchange_with(command, directory, name, response, expected, *, host="fixture
     ctx.load_cert_chain(directory / (cert + ".pem"), directory / "leaf.key")
     server, client = socket.socketpair()
     server.settimeout(10)
-    args = [directory / (roots + ".der"), host]
+    args = [directory / (roots + ".der"), option or host]
     if command[0] == "node":
         child = subprocess.Popen([*command, str(client.fileno()), *args],
                                  stdout=subprocess.PIPE, pass_fds=(client.fileno(),))
     else:
-        child = subprocess.Popen([*command, "--allow-files", directory, "--", args[0], host], stdin=client, stdout=client, stderr=subprocess.PIPE)
+        child = subprocess.Popen([*command, "--allow-files", directory, "--", *args], stdin=client, stdout=client, stderr=subprocess.PIPE)
     with server, client, child as proc:
         client.close()
         try:
@@ -110,11 +113,11 @@ def exchange_with(command, directory, name, response, expected, *, host="fixture
                     assert peer.selected_alpn_protocol() == "http/1.1"
                     assert peer.version() == "TLSv1.3"
                     request = bytearray()
-                    while len(request) < len(REQUEST):
+                    while len(request) < len(request_bytes):
                         block = peer.recv(4096)
                         assert block, "premature EOF"
                         request.extend(block)
-                    assert request == REQUEST, request
+                    assert request == request_bytes, request
                     for part in response:
                         peer.sendall(part)
                     if truncate:
