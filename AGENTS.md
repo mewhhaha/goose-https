@@ -16,10 +16,12 @@ fixtures together.
   Track excluded coverage explicitly. Fix the primary path before expanding
   features. A stock C-backed executable may serve as a separate oracle.
   Never substitute a C backend for a failing direct build.
-- **Next** connect the tested streaming API to host backpressure and
-  cancellation. Demonstrate real deadline wakeups, resource and slot reuse
-  under concurrent load. Keep the opt-in DD comparison current, close the
-  decoding gap and test transport selection before any request is sent.
+- **Next** exercise DD's policy and worker with goose-linux on loopback.
+  Test pre-dispatch rollback to DD/libcurl and compare cold and persistent
+  workers on one fixture. See SPEC L1–B1. Keep system trust and decoded
+  requests on the existing path until their own gates pass. Use goose-codecs
+  for bounded gzip when ready. Local syscall and codec copies with diverging
+  implementations would duplicate work and make future upgrades harder.
 - **Long term** keep framing, TLS and host I/O separate. Share the engine
   across DD and wtime WASI hosts, with host-owned resolution, permissions,
   deadlines, trust configuration and cancellation. Require measured resource

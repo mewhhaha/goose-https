@@ -64,3 +64,38 @@ paths and dependency updates. Also require negative interoperability tests,
 fuzzing, resource and concurrency measurements, parity through actual consumer
 entry points, a tested fallback and an explicit deployment decision. Local
 success against one TLS stack is only interoperability evidence.
+
+## Opt-in DD loopback acceptance
+
+The smaller target here is a trusted, single-threaded Linux x64 worker in
+a test build, with one active transfer per worker. Keep the pinned
+`transfer_one` and `allowed_destination`. Supply the peer's loopback port
+through trusted host configuration. The request supplies the logical HTTPS
+authority for policy, Host, SNI and certificate verification. Never send
+that authority to an external resolver in this test. Never grant the
+trusted runner's socket imports to untrusted Wasm.
+
+| ID | Required behavior | Initial status |
+| --- | --- | --- |
+| L1 | Connect only after policy, request and root validation. Check the real TCP listener for no connections on denials. Check TLS identity, redirects, response framing, binary output and error classes at the JSON boundary. | Pending real TCP worker |
+| L2 | Use one monotonic deadline over connection, handshake and body. Wake blocked I/O on cancellation. Close the owned socket exactly once, including failed connect and stalled reads. Exercise both direct profiles. | Pending poll driver |
+| F1 | Select the established adapter before dispatch for rollback or when the caller requires decoding or system trust. Policy applies to both. Reject unknown modes. No replay on a handshake, HTTP, I/O or decoding failure. Verify the old path with the same local peer. | Pending two-path harness |
+| B1 | Match request, listener, CA, TLS version, HTTP version, body and connection lifetime. Measure fresh processes separately from repeated transfers in persistent processes. Validate every result. Disclose remaining differences and unsupported reuse. | Pending paired benchmark |
+
+Use [goose-linux L2–L4](https://github.com/mewhhaha/goose-linux/blob/c6dd87ee3321ef336394c822d8c1c9c73c650111/SPEC.md)
+for nonblocking connect, SO_ERROR, bounded borrowed reads and writes, poll,
+negative errno and descriptor ownership. The trusted runner is built with
+the pinned wtime source. Avoid a second syscall layer here.
+
+Coordinate gzip with [goose-codecs](https://github.com/mewhhaha/goose-codecs/blob/1d8168f37a1e990698e7fe2c4b48872c2c9b72a2/SPEC.md).
+C3 currently covers encoding. The decoder handoff requires bounded incremental
+input and output, a drain signal, aggregate decoded limit, CRC32 and ISIZE
+checks, explicit end and rejection of truncation or unexpected trailing data.
+Exercise independent gzip fixtures split across TLS records, abort and
+over-limit cases, then remove Content-Encoding and Content-Length only on
+successful decoding as DD does. Until those checks run, preselect libcurl
+when decoding is required. Do not implement a second inflater in HTTPS.
+
+The tested rollback gate is separate from deploying a rollback mechanism.
+Keep system trust on the existing transport. Production still requires an
+independent security review and the outstanding consumer gates above.
