@@ -149,6 +149,7 @@ def main():
         print("NOT RUN required Linux x64 AOT gate (secondary target selected)", flush=True)
     subprocess.run([sys.executable, "-B", ROOT / "scripts/prepare.py"], check=True)
     subprocess.run(compile_test("protocol", target, options.profile), timeout=10, check=True)
+    subprocess.run(compile_test("crypto", target, options.profile), timeout=20, check=True)
     command = compile_test("client", target, options.profile)
 
     def exchange(*args, **kwargs):
