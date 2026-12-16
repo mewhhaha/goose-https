@@ -1,0 +1,91 @@
+import std;
+import http1;
+import https;
+
+fn requests() {
+    var wire: u8[>..] = [];
+    assert(http1::encode("GET", "example.org", 443, "/q?a=%23", "X-Empty:\r\n", "", wire));
+    assert(wire[..] == "GET /q?a=%23 HTTP/1.1\r\nHost: example.org\r\nConnection: close\r\nAccept-Encoding: identity\r\nX-Empty:\r\n\r\n");
+    wire.clear();
+    assert(!http1::encode("GET", "bad@name", 443, "/", "", "", wire));
+    assert(!http1::encode("GET", "a..b", 443, "/", "", "", wire));
+    assert(!http1::encode("GET", "x", 65536, "/", "", "", wire));
+    assert(!http1::encode("GET", "127.0.0.1", 443, "/", "", "", wire));
+    assert(!http1::encode("HEAD", "x", 443, "/", "", "body", wire));
+    assert(!http1::encode("CONNECT", "x", 443, "/", "", "", wire));
+    assert(!http1::encode("GET", "x", 443, "/ HTTP/1.1\r\nX:a", "", "", wire));
+    assert(!http1::encode("GET", "x", 443, "/x%0", "", "", wire));
+    assert(!http1::encode("GET", "x", 443, "/#frag", "", "", wire));
+    assert(!http1::encode("GET", "x", 443, "/", "hOsT: y\r\n", "", wire));
+    assert(!http1::encode("POST", "x", 443, "/", "Content-Length: 1\r\n", "", wire));
+    assert(!http1::encode("POST", "x", 443, "/", "TRANSFER-Encoding: chunked\r\n", "", wire));
+    assert(!http1::encode("GET", "x", 443, "/", "X: a\nY: b\r\n", "", wire));
+    assert(!http1::encode("GET", "x", 443, "/", "X: a\r\n\r\n", "", wire));
+    assert(!http1::encode("GET", "x", 443, "/", "X: a\x00b\r\n", "", wire));
+    assert(wire.len == 0);
+}
+
+fn fragmented(data: const u8[:], code: i64, headers: const u8[:], body: const u8[:], head: bool) {
+    var d = http1::Decoder { head: head };
+    for i in data.len {
+        let phase = http1::feed(d, data[i..i + 1]);
+        assert(phase != http1::FAILED);
+        assert((phase == http1::DONE) == (i + 1 == data.len));
+    }
+    assert(d.status == code && d.headers[..] == headers && d.body[..] == body);
+}
+
+fn invalid(data: const u8[:]) {
+    var d = http1::Decoder {};
+    assert(http1::feed(d, data) == http1::FAILED);
+    assert(http1::feed(d, "") == http1::FAILED);
+}
+
+fn responses() {
+    fragmented("HTTP/1.1 103 Early Hints\r\nLink: x\r\n\r\nHTTP/1.1 404 Missing\r\nContent-Length: 3\r\n\r\nerr",
+               404, "Content-Length: 3\r\n", "err", false);
+    fragmented("HTTP/1.1 200 OK\r\nTransfer-Encoding: ChUnKeD\r\n\r\n1\r\nx\r\nA\r\n0123456789\r\n0\r\n\r\n",
+               200, "Transfer-Encoding: ChUnKeD\r\n", "x0123456789", false);
+    fragmented("HTTP/1.1 200 OK\r\nContent-Length: 100\r\n\r\n", 200, "Content-Length: 100\r\n", "", true);
+    fragmented("HTTP/1.1 204 No Content\r\n\r\n", 204, "", "", false);
+    fragmented("HTTP/1.1 304 Not Modified\r\n\r\n", 304, "", "", false);
+    invalid("HTTP/1.1 101 Switching Protocols\r\n\r\n");
+    invalid("HTTP/1.1 200 OK\n\n");
+    invalid("HTTP/1.1 200 OK\r\n\r\n");
+    invalid("HTTP/1.1 200 OK\r\n folded: x\r\n\r\n");
+    invalid("HTTP/1.1 200 OK\r\nContent-Length: 0\r\ncontent-length: 0\r\n\r\n");
+    invalid("HTTP/1.1 200 OK\r\nContent-Length: 8388609\r\n\r\n");
+    invalid("HTTP/1.1 200 OK\r\nContent-Length: 99999999999999999999999999999\r\n\r\n");
+    invalid("HTTP/1.1 200 OK\r\nContent-Length: +1\r\n\r\n");
+    invalid("HTTP/1.1 200 OK\r\nContent-Length: 1\r\n\r\nab");
+    invalid("HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\nContent-Length: 1\r\n\r\n");
+    invalid("HTTP/1.1 200 OK\r\nContent-Length: 1\r\nTransfer-Encoding: chunked\r\n\r\n");
+    invalid("HTTP/1.1 200 OK\r\nTransfer-Encoding: gzip, chunked\r\n\r\n");
+    invalid("HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n800001\r\n");
+    invalid("HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n1\r\n!x\r\n");
+    invalid("HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n0\r\nX: y\r\n\r\n");
+    var line: u8[>..] = [];
+    line.resize(http1::MAX_LINE + 1, 'a');
+    invalid(line[..]);
+    var many: u8[>..] = [];
+    many.append("HTTP/1.1 200 OK\r\n");
+    for i in 16384 { many.append("X:\r\n"); }
+    invalid(many[..]);
+}
+
+fn bad_start(host: const u8[:], roots: const u8[:], expected: i64) {
+    var client = https::Client {};
+    var out: u8[>..] = [];
+    assert(https::start(client, host, 443, roots, "GET", "/", "", "", out) == expected);
+    assert(https::feed(client, "abc", out) == expected);
+    assert(out.len == 0);
+}
+
+fn main() {
+    requests();
+    responses();
+    bad_start("", "bad", https::BAD_REQUEST);
+    bad_start("fixture.test", "", https::BAD_ROOTS);
+    bad_start("fixture.test", "bad", https::BAD_ROOTS);
+    print("ok HTTP/1.1 framing, request validation and trust inputs");
+}
