@@ -68,6 +68,15 @@ Python's TLS server checks SNI, ALPN and the exact binary POST. It generates
 ephemeral CA and leaf keys in a temporary directory. No external HTTPS service
 is involved in the exchanges.
 
+The generator checks the OpenSSL path errors for a missing issuer, a
+corrupted signature and client-only EKU. DD/libcurl can report a generic
+SSL connection error for the corrupted signature. The comparator requires
+rejection without an HTTP request. A separate AOT test signs a synthetic
+RFC 8446 §4.4.3 transcript using OpenSSL and checks the pinned library's
+CertificateVerify handler with the original, altered message, altered
+signature and a non-signing leaf. This isolates signature verification
+from the real record-layer interoperability tests.
+
 ## Driving one buffered exchange
 
 1. Create a fresh `https::Client {}` and an empty `u8[>..]` output buffer.

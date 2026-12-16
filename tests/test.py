@@ -1,5 +1,6 @@
 """Run direct Wasm against a local, independently implemented TLS server."""
 import argparse
+import hashlib
 from pathlib import Path
 import shutil
 import socket
@@ -75,11 +76,56 @@ def certificates(directory):
         "unique_subject=no\npolicy=policy\nx509_extensions=leaf\n[policy]\ncommonName=supplied\n"
         "[leaf]\nsubjectAltName=DNS:fixture.test\nbasicConstraints=critical,CA:FALSE\n"
         "keyUsage=critical,digitalSignature\nextendedKeyUsage=serverAuth\n")
+    with (directory / "ca.cnf").open("a") as config:
+        config.write("[issuing_ca]\nbasicConstraints=critical,CA:TRUE,pathlen:0\n"
+                     "keyUsage=critical,keyCertSign,cRLSign\n")
+        for name, usage, extended in (("wrong_eku", "digitalSignature", "clientAuth"),
+                                      ("no_sign", "keyAgreement", "serverAuth")):
+            config.write(f"[{name}]\nsubjectAltName=DNS:fixture.test\n"
+                         f"basicConstraints=critical,CA:FALSE\nkeyUsage=critical,{usage}\n"
+                         f"extendedKeyUsage={extended}\n")
     expired = ["-startdate", "200101000000Z", "-enddate", "200102000000Z"]
     future = ["-startdate", "20990101000000Z", "-enddate", "20990102000000Z"]
-    for name, dates in [("leaf", ["-days", "1"]), ("expired", expired), ("future", future)]:
+    for name, dates in [("leaf", ["-days", "1"]), ("expired", expired), ("future", future),
+                        ("wrong_eku", ["-days", "1", "-extensions", "wrong_eku"]),
+                        ("no_sign", ["-days", "1", "-extensions", "no_sign"])]:
         openssl("ca", "-batch", "-config", "ca.cnf", "-in", "leaf.csr",
                 *dates, "-notext", "-out", name + ".pem")
+    openssl("x509", "-in", "leaf.pem", "-badsig", "-out", "bad_sig.pem")
+    openssl("req", "-new", "-nodes", "-newkey", "ec",
+            "-pkeyopt", "ec_paramgen_curve:prime256v1", "-subj", "/CN=issuing CA",
+            "-out", "issuer.csr", "-keyout", "issuer.key")
+    openssl("ca", "-batch", "-config", "ca.cnf", "-in", "issuer.csr", "-days", "1",
+            "-extensions", "issuing_ca", "-notext", "-out", "issuer.pem")
+    openssl("x509", "-req", "-in", "leaf.csr", "-CA", "issuer.pem", "-CAkey", "issuer.key",
+            "-set_serial", "1", "-days", "1", "-extfile", "ca.cnf", "-extensions", "leaf",
+            "-out", "issued.pem")
+    (directory / "chain.pem").write_bytes((directory / "issued.pem").read_bytes()
+                                          + (directory / "issuer.pem").read_bytes())
+    verify = ["openssl", "verify", "-purpose", "sslserver", "-verify_hostname", "fixture.test",
+              "-CAfile", "ca.pem"]
+    subprocess.run([*verify, "-untrusted", "issuer.pem", "issued.pem"], cwd=directory,
+                   check=True, stdout=subprocess.DEVNULL)
+    for cert, code in (("bad_sig", 7), ("wrong_eku", 26), ("issued", 20)):
+        check = subprocess.run([*verify, cert + ".pem"], cwd=directory, capture_output=True)
+        if check.returncode != 2 or f"error {code} at 0 depth".encode() not in check.stderr:
+            raise RuntimeError(f"unexpected OpenSSL result for {cert}: {check.stderr!r}")
+
+
+def signed_transcript(directory, profile):
+    # Construct RFC 8446 section 4.4.3 independently of the Goose transcript.
+    message = b" " * 64 + b"TLS 1.3, server CertificateVerify\0" + hashlib.sha256(b"fixture transcript").digest()
+    sig = subprocess.check_output(["openssl", "dgst", "-sha256", "-sign", directory / "leaf.key"],
+                                  input=message)
+    body = b"\x04\x03" + len(sig).to_bytes(2, "big") + sig
+    (directory / "cv.bin").write_bytes(b"\x0f" + len(body).to_bytes(3, "big") + body)
+    for name in ("leaf", "bad_sig", "wrong_eku", "no_sign"):
+        subprocess.run(["openssl", "x509", "-in", name + ".pem", "-outform", "DER",
+                        "-out", name + ".der"], cwd=directory, check=True)
+    inputs = ["ca.der", "leaf.der", "cv.bin", "bad_sig.der", "wrong_eku.der", "no_sign.der"]
+    command = compile_test("certificates", "aot", profile)
+    subprocess.run([*command, "--allow-files", directory, "--", *(directory / n for n in inputs)],
+                   check=True, timeout=10)
 
 
 def exchange_with(command, directory, name, response, expected, *, host="fixture.test",
@@ -166,6 +212,9 @@ def main():
         fields = b"Set-Cookie: a\r\nSet-Cookie: b\r\nContent-Length: 3\r\n"
         exchange(directory, "verified POST", [b"HTTP/1.1 200 OK\r", b"\n" + fields + b"\r\nx", b"\x00y"],
                  b"3\n0\n200\n" + fields + b"\r\nx\x00y")
+        exchange(directory, "intermediate CA", [b"HTTP/1.1 204 No Content\r\n\r\n"],
+                 b"3\n0\n204\n\r\n", cert="chain")
+        exchange(directory, "missing intermediate", [], b"-3\n6\n", cert="issued", reject=True)
         exchange(directory, "no ALPN selection", [b"HTTP/1.1 204 No Content\r\n\r\n"],
                  b"3\n0\n204\n\r\n", alpn=False)
         exchange(directory, "chunked with interim response",
@@ -179,13 +228,16 @@ def main():
                  b"-5\n0\n", truncate=True)
         exchange(directory, "hostname mismatch", [], b"-3\n11\n", host="other.test", reject=True)
         exchange(directory, "untrusted issuer", [], b"-3\n6\n", roots="unrelated", reject=True)
+        exchange(directory, "invalid issuer signature", [], b"-3\n3\n", cert="bad_sig", reject=True)
+        exchange(directory, "wrong EKU", [], b"-3\n10\n", cert="wrong_eku", reject=True)
         exchange(directory, "expired leaf", [], b"-3\n4\n", cert="expired", reject=True)
         exchange(directory, "not yet valid leaf", [], b"-3\n5\n", cert="future", reject=True)
         if target == "aot":
+            signed_transcript(directory, options.profile)
             stream_binary, = compile_test("stream", target, options.profile)
             check_stream(stream_binary, directory)
         else:
-            print("NOT RUN streaming handshake tests require the primary AOT host")
+            print("NOT RUN signed transcript and streaming handshake tests require the primary AOT host")
 
 
 if __name__ == "__main__":

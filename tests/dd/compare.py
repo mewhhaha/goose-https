@@ -122,16 +122,29 @@ def compare(binary, directory):
         old = worker(binary, directory, response, method=method, rules=rules, mode="curl")
         assert old == expected, (old, expected)
         print("ok DD worker parity", name)
+    expected = expected_worker(oracle(directory, FIXED, cert="chain"))
+    assert worker(binary, directory, FIXED, cert="chain") == expected
+    assert worker(binary, directory, FIXED, mode="curl", cert="chain") == expected
+    print("ok DD intermediate CA")
     for name, opts, error in [
+        ("missing intermediate", dict(cert="issued", reject=True), "TLS"),
         ("not yet valid", dict(cert="future", reject=True), "TLS"),
         ("expired", dict(cert="expired", reject=True), "TLS"),
+        ("issuer signature", dict(cert="bad_sig", reject=True), "TLS"),
+        ("wrong EKU", dict(cert="wrong_eku", reject=True), "TLS"),
         ("wrong host", dict(host="other.test", reject=True), "TLS"),
         ("unrelated CA", dict(roots="unrelated", reject=True), "TLS"),
         ("cancel", dict(stall="cancel"), "cancelled"),
         ("timeout", dict(stall="timeout"), "timeout"),
         ("early EOF", {}, "incomplete"),
     ]:
-        assert oracle(directory, PARTIAL, **opts).status == -1
+        baseline = oracle(directory, PARTIAL, **opts)
+        assert baseline.status == -1
+        if error == "TLS":
+            # DD surfaces CURLE_SSL_CONNECT_ERROR for some signature failures.
+            # The generator also checks OpenSSL's exact path error independently.
+            generic = name == "issuer signature" and baseline.url_or_error == b"SSL connect error"
+            assert generic or b"certificate" in baseline.url_or_error.lower(), baseline
         actual = worker(binary, directory, PARTIAL, **opts)
         assert actual["error"].startswith(error), actual
         print("ok DD worker failure class", name)
