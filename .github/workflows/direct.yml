@@ -44,6 +44,8 @@ jobs:
         run: |
           export PATH="$PWD/build/tools/goose-to-wasm-v2026.6-5-linux-x64/bin:$PWD/build/tools:$PATH"
           python3 -B tests/dd/distro.py --profile "${{ matrix.profile }}"
+          python3 -B tests/dd/bench.py --profile "${{ matrix.profile }}" --installed --nodelay on --count 3
+          python3 -B tests/dd/bench.py --profile "${{ matrix.profile }}" --installed --nodelay on --costs --count 3
       - name: Record DD thread queue capability separately
         run: |
           export PATH="$PWD/build/tools/goose-to-wasm-v2026.6-5-linux-x64/bin:$PWD/build/tools:$PATH"

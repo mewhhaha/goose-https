@@ -16,12 +16,7 @@ PACKAGE = "20250419+deb13u1"
 DIGEST = "e9c7b63ee2623386e9b0a3ee32f499d01a8ea23dc83b8383ddff9f8e749543b7"
 
 
-def main():
-    if not __debug__:
-        raise SystemExit("Tests require Python assertions")
-    parser = argparse.ArgumentParser()
-    parser.add_argument("--profile", choices=["fast", "release"], required=True)
-    profile = parser.parse_args().profile
+def package():
     # Deliberately ignore /etc, local overrides and the active trust database.
     version = subprocess.check_output(["dpkg-query", "-W", "-f=${Version}",
                                        "ca-certificates"], text=True)
@@ -30,6 +25,16 @@ def main():
     pem = b"".join(parts)
     if version != PACKAGE or len(parts) != 148 or hashlib.sha256(pem).hexdigest() != DIGEST:
         raise SystemExit(f"NOT RUN requires Debian ca-certificates={PACKAGE} and pinned set, found {version}")
+    return files, parts, pem
+
+
+def main():
+    if not __debug__:
+        raise SystemExit("Tests require Python assertions")
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--profile", choices=["fast", "release"], required=True)
+    profile = parser.parse_args().profile
+    files, parts, pem = package()
     der_entries = [ssl.PEM_cert_to_DER_cert(p.decode("ascii")) for p in parts]
     # OpenSSL independently reports which anchors are already expired.
     expired = []

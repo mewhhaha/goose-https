@@ -54,7 +54,7 @@ def read_exact(channel, size):
     return result
 
 
-def transfer(channel, sock, ctx, reply, costs, reparse):
+def transfer(channel, sock, ctx, reply, costs, reparse, installed_roots):
     channel.sendall(PACKET)
     stamps = serve(sock, ctx, reply, matched=True)
     status, u, h, b = struct.unpack("<4I", read_exact(channel, 16))
@@ -76,7 +76,10 @@ def transfer(channel, sock, ctx, reply, costs, reparse):
         assert data["hello"] >= data["kem"] + data["ecdh"] + data["fallback"]
         assert data["handshake_feed"] >= data["shared"] + data["chain"] + data["cert_verify"]
         assert data["key_copies"] == (4 if reparse else 2)
-        assert data["cert_parses"] == (8 if reparse else 6), data
+        # One explicit DER parse is replaced by two per installed root
+        # (loader checks, then TLS pool construction).
+        extra = 2 * installed_roots - 1 if installed_roots else 0
+        assert data["cert_parses"] == (8 if reparse else 6) + extra, data
         for phase, total in (("ca", "chain_sig"), ("cv", "cert_verify")):
             assert data[phase + "_checks"] == 1
             assert data[total] >= sum(data[f"{phase}_{stage}"] for stage in SIGNATURE)
@@ -94,16 +97,20 @@ def resources(pid):
     return len(list((path / "fd").iterdir())), int(high.split()[1]), int(fields[7]), int(fields[9])
 
 
-def paired(binary, directory, count, label, reply, setting, costs, controls):
+def paired(binary, directory, count, label, reply, setting, costs, controls, installed_roots):
     ctx = context(directory)
     ctx.set_ecdh_curve("X25519")
     cancel, signal = socket.socketpair()
     with listener() as sock, cancel, signal:
         port = str(sock.getsockname()[1])
+        grant = directory / "trust" if installed_roots else directory
+        mode = "goose-installed" if installed_roots else "goose"
+        source = grant if installed_roots else grant / "ca.der"
+        pem = grant / ("ca-certificates.crt" if installed_roots else "ca.pem")
         commands = {
-            "goose": [binary, "--allow-files", directory, "--", directory / "ca.der",
-                      "-", "-", port, "5000", str(cancel.fileno()), "goose", setting],
-            "curl": [DD / "transport", port, directory / "ca.pem", "matched", setting],
+            "goose": [binary, "--allow-files", grant, "--", source,
+                      "-", "-", port, "5000", str(cancel.fileno()), mode, setting],
+            "curl": [DD / "transport", port, pem, "matched", setting],
         }
         for name, control in controls.items():
             commands[name] = [control, *commands["goose"][1:]]
@@ -120,7 +127,7 @@ def paired(binary, directory, count, label, reply, setting, costs, controls):
                     for name, command in commands.items():
                         channel, pid = stack.enter_context(endpoint(name, command, cancel, count+1))
                         workers[name] = channel, pid
-                        transfer(channel, sock, ctx, reply, details[name], name == "reparse")
+                        transfer(channel, sock, ctx, reply, details[name], name == "reparse", installed_roots)
                         if details[name] is not None:
                             details[name].clear()
                         initial[name] = resources(pid)
@@ -130,10 +137,10 @@ def paired(binary, directory, count, label, reply, setting, costs, controls):
                         start = perf_counter_ns()
                         if warm:
                             channel, pid = workers[name]
-                            stamps = transfer(channel, sock, ctx, reply, details[name], name == "reparse")
+                            stamps = transfer(channel, sock, ctx, reply, details[name], name == "reparse", installed_roots)
                         else:
                             with endpoint(name, commands[name], cancel, 1) as (channel, pid):
-                                stamps = transfer(channel, sock, ctx, reply, details[name], name == "reparse")
+                                stamps = transfer(channel, sock, ctx, reply, details[name], name == "reparse", installed_roots)
                         end = perf_counter_ns()
                         times[name].append((end - start) / 1e6)
                         spans[name].append([(b - a) / 1e6 for a, b in
@@ -194,6 +201,8 @@ def main():
     parser.add_argument("--profile", choices=["fast", "release"], default="release")
     parser.add_argument("--nodelay", choices=["off", "on", "default", "all"], default="all")
     parser.add_argument("--costs", action="store_true", help="instrument a separate client build")
+    parser.add_argument("--installed", action="store_true",
+                        help="use the same Debian plus fixture PEM file on both paths")
     comparison = parser.add_mutually_exclusive_group()
     comparison.add_argument("--compare-shares", action="store_true",
                             help="include original and single-computation ClientHello controls")
@@ -214,10 +223,20 @@ def main():
     with tempfile.TemporaryDirectory() as tmp:
         directory = Path(tmp)
         certificates(directory)
+        installed_roots = 0
+        if opts.installed:
+            from distro import package
+            files, _, pem = package()
+            installed_roots = len(files) + 1
+            trust = directory / "trust"
+            trust.mkdir()
+            snapshot = trust / "ca-certificates.crt"
+            snapshot.write_bytes(pem + (directory / "ca.pem").read_bytes())
+            print(f"identical installed CA file, {installed_roots} entries, {snapshot.stat().st_size} bytes")
         for setting in (["default", "off", "on"] if opts.nodelay == "all" else [opts.nodelay]):
-            paired(binary, directory, opts.count, "3B", FIXED, setting, opts.costs, controls)
-            paired(binary, directory, opts.count, "64KiB", LARGE, setting, opts.costs, controls)
-        if opts.costs:
+            paired(binary, directory, opts.count, "3B", FIXED, setting, opts.costs, controls, installed_roots)
+            paired(binary, directory, opts.count, "64KiB", LARGE, setting, opts.costs, controls, installed_roots)
+        if opts.costs and not opts.installed:
             storage(opts.profile, directory)
 
 

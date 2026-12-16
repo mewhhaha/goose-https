@@ -1,5 +1,48 @@
 # Local HTTPS measurements
 
+## Installed CA file (B5)
+
+Run `python3 -B tests/dd/bench.py --profile release --installed --nodelay on --count 12`.
+Repeat with `--profile fast` and rerun both with `--costs` for stage
+timing. Each arm reads the same 149-entry PEM file containing the
+148 pinned Debian roots and a generated private CA. Each transfer
+opens a new loopback TLS 1.3 connection with verification, no session
+resumption and no CA cache. The warm case retains processes after
+one warm-up and alternates order. The cold case includes process
+startup and teardown. B2's matched POST, identity offer and exact
+result checks apply. These are transport timings outside the DD event
+loop. They exclude fixture generation and queueing.
+
+Medians in ms for 12 exchanges per arm with stage instrumentation off.
+Local Intel Xeon Platinum 8370C, Linux x64 6.18.64, libcurl 8.14.1,
+OpenSSL 3.5.8. Small samples on a shared host give noisy tails.
+
+| Reply | Process | Release Goose | Stock | Fast Goose | Stock |
+| --- | --- | ---: | ---: | ---: | ---: |
+| 3 B | cold | 51.03 | 22.65 | 69.83 | 23.44 |
+| 3 B | warm | 47.56 | 11.52 | 56.98 | 11.20 |
+| 64 KiB | cold | 57.47 | 22.28 | 68.04 | 21.92 |
+| 64 KiB | warm | 54.93 | 10.91 | 61.40 | 9.27 |
+
+Warm 64 KiB release p95 was 69.85 ms for Goose and 20.55 ms for stock.
+Resident high water for this Goose series stayed at 7,396 KiB and its
+descriptor count at five. Cold direct build times in seconds were
+0.696 goosew, 1.716 private linker build and 0.424 native translation
+for a 5,582,051-byte release executable. Fast took 0.289, 1.624 and
+0.259 seconds for 3,094,435 bytes. Tool downloads were excluded.
+
+On the separate instrumented release run, warm 64 KiB medians were
+17.65 ms reading and validating the snapshot, 2.80 ms building the TLS
+root pool, 10.55 ms checking the chain, 10.41 ms for CertificateVerify
+and 6.10 ms processing response records. The four P-256 multiplication
+medians summed to 19.38 ms inside those verification spans. The loader
+and TLS configuration each parse all 149 roots. The harness checks 303
+total certificate parses and one of each signature check. Future work
+could build an immutable pool in the supervisor off the event loop.
+Require independent review of source ownership, invalidation and
+distrust updates before any reuse. Recheck time and the entire selected
+path at every handshake.
+
 ## Certificate verification profile (B4)
 
 For the initial breakdown at `38df1a7`, run

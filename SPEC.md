@@ -447,3 +447,14 @@ and Entrust Root Certification Authority entries. The test only reads
 package files. It never changes the system store or contacts a public
 server. The assembled fixture excludes local overrides and distro enable
 or disable configuration. Success does not establish active system trust.
+
+### B5. Installed trust performance
+
+Extend B2 with `--installed`. Both arms use the identical D6 package
+plus one generated CA in a single PEM file, checking a new TLS path on
+each exchange. Disable stock CA caching and keep the Goose loader on
+every exchange. Keep matched TCP_NODELAY, cold and persistent processes,
+3-byte and 64 KiB responses. Measure stage times separately. Count
+149 loader parses, 149 root-pool parses and the five other parses of
+the B4 candidate, preserving both signature checks. Require both direct
+profiles in CI. See [measurements](BENCHMARKS.md#installed-ca-file-b5).
