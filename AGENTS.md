@@ -16,16 +16,13 @@ fixtures together.
   Track excluded coverage explicitly. Fix the primary path before expanding
   features. A stock C-backed executable may serve as a separate oracle.
   Never substitute a C backend for a failing direct build.
-- **Next** control and measure TCP_NODELAY on both paths (B2) before
-  investigating residual costs. Keep host option probes disposable until
-  goose-linux provides them. Integrate the shared goose-codecs C14 decoder
-  through the existing DD body drain with per-batch cancellation and limits.
-  Keep the DD loopback, 16-slot cancellation and rollback gates running. Track P3 with the direct queue probe. When a
-  reviewed toolchain can execute it, run the actual DD native queue with
-  the same cases before removing the test process handoff. Coordinate
-  bounded gzip decoding with goose-codecs. Keep system trust and decoded
-  requests on the established path until their gates pass. Avoid local
-  forks of goose-linux or the codec implementation.
+- **Next** keep B2, bounded DD content decoding (D3), 16-slot
+  cancellation and rollback under both direct profiles. Adopt shared
+  goose-linux option and thread capabilities as they become available.
+  Preserve the P3 probe and require real DD queue tests before retiring
+  the process handoff. Keep system trust and other codings on the
+  established path. Use unchanged shared source pins for codecs and
+  Linux host support, with any temporary probes confined to tests.
 - **Long term** keep framing, TLS and host I/O separate. Share the engine
   across DD and wtime WASI hosts, with host-owned resolution, permissions,
   deadlines, trust configuration and cancellation. Require measured resource

@@ -54,7 +54,7 @@ def stage_worker():
     adapter = (ROOT / "integrations/dd/adapter.goose").read_text()
     (build / "worker_http.goose").write_text(
         "namespace client;\nimport std;\nimport ascii;\nimport http1;\n"
-        "import https;\nimport worker_host;\nimport fallback;\n" + api + helpers + legacy + adapter)
+        "import https;\nimport worker_host;\nimport fallback;\nimport content;\n" + api + helpers + legacy + adapter)
     outbound = (DD / "dd_outbound.goose").read_text()
     entry = outbound[outbound.index("fn allowed_destination("):outbound.index("thread_fn transfer_worker")]
     (build / "worker_entry.goose").write_text(

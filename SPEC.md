@@ -43,7 +43,7 @@ a consumer, platform or cryptographic implementation.
 | T1 | Require a valid chain to explicit DER roots, matching DNS name, current validity, valid handshake and protected data before use. Reject absent or malformed roots before I/O. No verification switch or plaintext retry. | protocol.goose bad_start and test.py ephemeral ECDSA chain, wrong name, unrelated CA, expired and not-yet-valid leaf |
 | T2 | Offer HTTP/1.1 only. Accept HTTP/1.1 or absent ALPN. Never expose application bytes before verification. | test.py checks SNI, HTTP/1.1, absent ALPN, TLS 1.3 and fatal alerts. Malformed handshake coverage open |
 | D1 | Return redirects unchanged in worker mode and never contact the redirect target. Apply DD egress policy before each allowed connection. | tests/dd/compare.py checks pinned transfer_one denials, host and port rules, wildcard and 302. Full host gate open |
-| D2 | Match final URL, headers, body, encoding and method behavior for an explicitly selected DD subset. Keep default transport unchanged. | tests/dd/compare.py checks the staged worker against libcurl for GET, HEAD, POST, redirect and 404. Gzip parity remains open |
+| D2 | Match final URL, headers, body, encoding and method behavior for an explicitly selected DD subset. Keep default transport unchanged. | tests/dd/compare.py checks the staged worker against libcurl for GET, HEAD, POST, redirect and 404. See D3 for supported gzip and zlib parity |
 | S1 | Support bounded streaming with backpressure, independent of total body size. Count aggregate bytes across all deliveries. | tests/stream.py and stream.goose cover a 65539-byte upload, early 413, held-back responses, aggregate chunk limits, overrun, cancellation and an 8 MiB + 1 byte response. Unknown-length uploads and DD streaming remain open |
 | S2 | Stop cancelled operations, prevent late data from restarting them and enforce one host deadline across lookup, connection, TLS and body. | client.goose covers cancellation before first write. tests/dd/compare.py exercises partial-body cancellation and timeout over real TCP with independent poll wakeup. Production slot integration open |
 | W1 | Enforce explicit wtime grants and preserve HTTP fields, byte limits and certificate errors at the Goose host boundary. | tests/wtime/check.py runs with both field-accounting modes. Guest dispatch, network integration and Rust comparison remain open |
@@ -107,7 +107,7 @@ and clean shutdown with its notification mechanism before claiming parity.
 
 HTTP/2, HTTP/1.0, IP identities, IDNA conversion, proxies, connection pooling,
 close-delimited bodies, chunk extensions, nonempty trailers, arbitrary methods,
-automatic redirect following, content decoding, system root discovery and
+automatic redirect following, content decoding outside D3, system root discovery and
 public Web PKI interoperability are outside the current profile. Callers must
 reject or preselect a compatible transport when these are required.
 
@@ -132,7 +132,7 @@ trusted runner's socket imports to untrusted Wasm.
 | --- | --- | --- |
 | L1 | Connect only after policy, request and root validation. Check the real TCP listener for no connections on denials. Check TLS identity, redirects, response framing, binary output and error classes at the JSON boundary. | tests/dd/compare.py with peer.py listening on 127.0.0.1 |
 | L2 | Use one monotonic deadline over connection, handshake and body. Wake blocked I/O on cancellation. Close the owned socket exactly once, including failed connect and stalled reads. Exercise both direct profiles. | integrations/dd/tcp.goose, compare.py stalled handshake, refused connection, partial-body timeout and independent cancel fd. Production slots open |
-| F1 | Select the established adapter before dispatch for rollback or when the caller requires decoding or system trust. Policy applies to both. Reject unknown modes. No replay on a handshake, HTTP, I/O or decoding failure. Verify the old path with the same local peer. | tests/dd/compare.py observes per-process legacy dispatch counts and rejects extra connections, including after failures. It verifies timeout and cancel errors through the selected fallback. Production switch and default trust-store success remain open |
+| F1 | Select the established adapter before dispatch for rollback or when the caller requires other decoding or system trust. Policy applies to both. Reject unknown modes. No replay on a handshake, HTTP, I/O or decoding failure. Verify the old path with the same local peer. | tests/dd/compare.py observes per-process legacy dispatch counts and rejects extra connections, including after failures. It verifies timeout and cancel errors through the selected fallback. Production switch and default trust-store success remain open |
 | B1 | Match request, listener, CA, TLS version, HTTP version, body and connection lifetime. Measure fresh processes separately from repeated transfers in persistent processes. Validate every result. Disclose remaining differences and unsupported reuse. | tests/dd/bench.py in both profiles. See BENCHMARKS.md for the matched cold and warm results. TLS pooling excluded |
 
 Use [goose-linux L2–L4](https://github.com/mewhhaha/goose-linux/blob/c6dd87ee3321ef336394c822d8c1c9c73c650111/SPEC.md)
@@ -140,14 +140,35 @@ for nonblocking connect, SO_ERROR, bounded borrowed reads and writes, poll,
 negative errno and descriptor ownership. The trusted runner is built with
 the pinned wtime source. Avoid a second syscall layer here.
 
-Coordinate gzip with [goose-codecs](https://github.com/mewhhaha/goose-codecs/blob/1d8168f37a1e990698e7fe2c4b48872c2c9b72a2/SPEC.md).
-C3 currently covers encoding. The decoder handoff requires bounded incremental
-input and output, a drain signal, aggregate decoded limit, CRC32 and ISIZE
-checks, explicit end and rejection of truncation or unexpected trailing data.
-Exercise independent gzip fixtures split across TLS records, abort and
-over-limit cases, then remove Content-Encoding and Content-Length only on
-successful decoding as DD does. Until those checks run, preselect libcurl
-when decoding is required. Do not implement a second inflater in HTTPS.
+### D3. Bounded content decoding at the worker boundary
+
+The private [goose-codecs C14/C15 snapshot](https://github.com/mewhhaha/goose-codecs/tree/f0b0c9e45027511687402357b010f24909a52c96)
+provides both decoder and DD body drain. Verify its unchanged source digests
+before building. The standalone TLS and framing APIs return representation
+bytes. Only the opt-in DD adapter decodes them. The host can explicitly
+advertise gzip and deflate in `goose-coded` mode. Keep the identity request
+for the ordinary `goose` worker and B2, handling a supported coding returned
+anyway. Require at most one coding, one [RFC 1952](https://www.rfc-editor.org/rfc/rfc1952)
+gzip member or [RFC 1950](https://www.rfc-editor.org/rfc/rfc1950) zlib framing
+for HTTP deflate. Reject raw DEFLATE, extra bytes and unsupported codings.
+HEAD, 204 and 304 skip body decoding.
+
+Limit compressed and decoded data independently to 8 MiB each. Drain pending
+input before another socket read, checking cancellation and the same deadline
+between 4 KiB output batches. No externally visible plaintext until the
+entire framed body, CRC32 and ISIZE or Adler-32, and decoder finish succeed.
+Only then mark the DD result decoded so next_header removes Content-Encoding
+and Content-Length. Discard provisional output on any failure and never
+retry. Keep system trust, other codings and unsupported requests on a
+compatible transport chosen before dispatch.
+
+Run `tests/dd/compare.py` in both profiles. [coding.py](tests/dd/coding.py)
+generates gzip and zlib independently, checks fixed and chunked 258,000-byte
+decoded bodies across TLS records against DD/libcurl and the selected
+fallback, then tests the 8 MiB boundary, checksum corruption, trailing data,
+duplicate codings, truncation, timeout and cancellation. The DD JSON API
+still buffers complete output. Memory overhead of concurrent maximum-size
+jobs and preemption inside synchronous codec calls remain unverified.
 
 The tested rollback gate is separate from deploying a rollback mechanism.
 Keep system trust on the existing transport. Production still requires an

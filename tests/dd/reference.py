@@ -28,10 +28,15 @@ GZIP = (b"HTTP/1.1 200 OK\r\nContent-Encoding: gzip\r\nContent-Length: %d\r\n\r\
 
 def build_reference():
     fetch()
-    for name in ["oracle", "transport"]:
-        subprocess.run(["gcc", "-O2", "-Wall", "-Wextra", "-Werror", "-I", DD,
-                        ROOT / f"tests/dd/{name}.c", "-pthread", "-lcurl", "-o", DD / name],
-                       check=True)
+    # Publish each complete binary atomically so a live fixture can keep
+    # using the previous inode while another run rebuilds the oracle.
+    with tempfile.TemporaryDirectory(dir=DD) as tmp:
+        for name in ["oracle", "transport"]:
+            binary = Path(tmp) / name
+            subprocess.run(["gcc", "-O2", "-Wall", "-Wextra", "-Werror", "-I", DD,
+                            ROOT / f"tests/dd/{name}.c", "-pthread", "-lcurl", "-o", binary],
+                           check=True)
+            binary.replace(DD / name)
 
 
 @dataclass

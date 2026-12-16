@@ -69,27 +69,26 @@ fn send(req: const Request&, method: const u8[:], url: const u8[:], body: const 
         }
         return legacy_send(req, method, url, body, res);
     }
-    if mode[..] != "goose" { res.error.append("unknown transport"); return false; }
+    let advertise = mode[..] == "goose-coded";
+    if mode[..] != "goose" && !advertise { res.error.append("unknown transport"); return false; }
     var roots: u8[>..] = [];
     if !ddhost::trust(roots) { res.error.append("missing trust roots"); return false; }
     var c = https::Client {};
     var out: u8[>..] = [];
-    https::start(c, host, port, roots[..], method, target, fields[..], body, out);
-    if !ddhost::drive(c, out, req.timeout_ms, req.cancel_slot, res.error) { return false; }
+    https::start(c, host, port, roots[..], method, target, fields[..], body, out, advertise);
+    var content = coding::Content {};
+    if !ddhost::drive(content, c, out, req.timeout_ms, req.cancel_slot, res.error) { return false; }
     if c.state != https::COMPLETE {
         if c.state == https::TLS_ERROR { res.error.append("TLS verification or handshake failed"); }
         else if c.state == https::TRUNCATED { res.error.append("incomplete response"); }
         else { res.error.append("invalid or unsupported exchange"); }
         return false;
     }
-    if method != "HEAD" && c.response.status != 204 && c.response.status != 304 &&
-       has_encoding(c.response.headers[..]) {
-        res.error.append("content decoding unavailable");
-        return false;
-    }
     res.status = c.response.status;
     res.headers.append(c.response.headers[..]);
     res.url.append(url);
-    res.body.append(c.response.body[..]);
+    res.decoded = content.encoded;
+    if content.encoded { res.body.append(content.plain[..]); }
+    else { res.body.append(c.response.body[..]); }
     return true;
 }

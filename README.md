@@ -146,7 +146,7 @@ The staged DD worker continues to use its original buffered interface.
   Close-delimited bodies, duplicate lengths, chunk extensions, nonempty
   trailers, protocol upgrades and HTTP/2 are unsupported. Redirects are
   returned to the caller. URL parsing, IP literals, proxies, unknown-length uploads,
-  decompression, connection reuse and automatic redirects remain open.
+  decoding outside the staged DD worker, connection reuse and automatic redirects remain open.
 - [https.goose](src/https.goose) uses SorinS
   [goose-tls](https://github.com/SorinS/goose-tls/tree/v0.9.1),
   [bigmongoose](https://github.com/SorinS/bigmongoose/tree/v0.9.1),
@@ -157,7 +157,7 @@ The staged DD worker continues to use its original buffered interface.
   CPU helpers. The OpenSSL command and Python TLS implementation are fixture
   dependencies only.
 - DD still needs scheduler integration, URL normalization, redirect policy
-  for non-worker callers, production slot wakeups, decoding and
+  for non-worker callers, production slot wakeups, additional codings and
   a production rollback mechanism. wtime needs resolver and trust-store integration,
   WASI Preview 2 and 3 guest dispatch and comparison against the Rust host.
   Public PKI interoperability, sustained concurrent load and a security
@@ -214,10 +214,23 @@ binary, deployment or default transport changes.
   connection open during handshake and partial-body stalls. A controller
   signals cancellation independently. The [slot tests](#dd-slot-reuse-and-direct-thread-blocker)
   cover process isolation and slot reuse. Same-process concurrency is open.
-- A gzip fixture demonstrates a **known gap**. DD/libcurl decodes it. The
-  adapter rejects it to avoid handing compressed bytes to a caller expecting
-  decoded data. Select the existing transport before dispatch when decoding
-  is required. There is no automatic replay and no production switch.
+### Optional gzip and HTTP deflate
+
+In the staged worker, host mode `goose-coded` sends
+`Accept-Encoding: gzip, deflate`. The `goose` mode requests identity as
+before. Both handle a single gzip member or zlib-wrapped deflate response.
+The core client remains independent of codecs. Its optional final argument
+`advertise_gzip_deflate` to `https::start` only selects the request field.
+Only enable it when the calling host will perform the decoding.
+
+[The pinned shared decoder](vendor/goose-codecs/README.md) drains into
+4 KiB output batches. It checks cancellation and deadlines between batches
+and limits both encoded and decoded bodies to 8 MiB. DD still requires a
+complete result. Only after successful framing and integrity checks does DD
+publish the body and filter the original length and coding fields. Invalid,
+stacked or unsupported codings fail without replay. [The tests](tests/dd/coding.py)
+run under `compare.py` in both profiles. Large worker JSON replies use a
+temporary file so the controller can continue servicing the TLS peer.
 
 ### Rollback in the test build
 

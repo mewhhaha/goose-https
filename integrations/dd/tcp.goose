@@ -4,6 +4,7 @@ namespace ddtcp;
 import std;
 import os;
 import https;
+import content;
 import linux.fd;
 import linux.tcp;
 import linux.poll;
@@ -24,7 +25,7 @@ fn await_io(fd: i64, event: i64, cancel: i64, deadline: i64, error: u8[>..]&) ->
     }
 }
 
-fn pump(fd: i64, cancel: i64, deadline: i64, c: https::Client&, out: u8[>..]&, error: u8[>..]&) -> bool {
+fn pump(body: coding::Content&, fd: i64, cancel: i64, deadline: i64, c: https::Client&, out: u8[>..]&, error: u8[>..]&) -> bool {
     if !await_io(fd, linux::WRITE, cancel, deadline, error) { return false; }
     if linux::socket_error(fd) != 0 { error.append("connect failed"); return false; }
     var buf: u8[18437] = [0; 18437];
@@ -49,10 +50,14 @@ fn pump(fd: i64, cancel: i64, deadline: i64, c: https::Client&, out: u8[>..]&, e
         if n == linux::AGAIN || n == linux::INTR { continue; }
         if n <= 0 { https::stop(c, false); return true; }
         https::feed(c, buf[..n], out);
+        if c.state >= 0 && !coding::drain_content(body, c, cancel, deadline, error) {
+            if error.len == 0 { error.append("invalid or excessive content encoding"); }
+            return false;
+        }
     }
 }
 
-fn exchange(c: https::Client&, out: u8[>..]&, ip: const u8[:], port: i64,
+fn exchange(body: coding::Content&, c: https::Client&, out: u8[>..]&, ip: const u8[:], port: i64,
             cancel: i64, budget: i64, error: u8[>..]&) -> bool {
     let deadline = clock_ns() + budget * 1000000;
     // A queued task may have been cancelled before a worker picked it up.
@@ -66,8 +71,8 @@ fn exchange(c: https::Client&, out: u8[>..]&, ip: const u8[:], port: i64,
     }
     let fd = linux::start_connect(ip, port);
     if fd < 0 { https::stop(c, false); error.append("connect failed"); return false; }
-    let ok = pump(fd, cancel, deadline, c, out, error);
+    let ok = pump(body, fd, cancel, deadline, c, out, error);
     let _ = linux::close(fd);
-    if !ok { https::stop(c, true); }
+    if !ok { coding::abort_content(body); https::stop(c, true); }
     return ok;
 }

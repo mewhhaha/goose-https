@@ -43,7 +43,7 @@ def closed(peer):
 
 
 def serve(sock, ctx, response, method="POST", reject=False, stall=None,
-          wake=None, exact=True, host="fixture.test", matched=False):
+          wake=None, exact=True, host="fixture.test", matched=False, coded=False):
     names = []
     ctx.set_servername_callback(lambda conn, name, ctx: names.append(name))
     raw, _ = sock.accept()
@@ -93,7 +93,8 @@ def serve(sock, ctx, response, method="POST", reject=False, stall=None,
                     expected = REQUEST.split(b"\r\n\r\n")[0]
                     assert sorted(head.split(b"\r\n")) == sorted(expected.split(b"\r\n")), head
                 elif exact:
-                    assert head + b"\r\n\r\n" + body == REQUEST
+                    expected = REQUEST.replace(b"identity", b"gzip, deflate") if coded else REQUEST
+                    assert head + b"\r\n\r\n" + body == expected
             received = perf_counter_ns()
             peer.sendall(response)
             if stall == "cancel":

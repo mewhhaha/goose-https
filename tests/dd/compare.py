@@ -11,6 +11,7 @@ import tempfile
 from reference import (CHUNKED, FIXED, GZIP, PARTIAL, REDIRECT, URL,
                        build_reference, oracle)
 from native import build
+import coding
 from stage import DD
 from slots import slots
 from peer import context, listener, serve
@@ -53,15 +54,19 @@ def worker(binary, directory, response, *, cert="leaf", roots="ca", host="fixtur
                                           stderr=subprocess.PIPE) as curl:
             legacy.close()
             try:
-                with subprocess.Popen(command, pass_fds=(cancel.fileno(),), stdin=app,
-                                      stdout=app, stderr=subprocess.PIPE) as proc:
+                with tempfile.TemporaryFile() as reply, subprocess.Popen(
+                        command, pass_fds=(cancel.fileno(),), stdin=app,
+                        stdout=app, stderr=reply) as proc:
                     app.close()
                     try:
                         selected = mode in ("curl", "decode", "system")
                         if response is not None:
                             serve(sock, ctx, response, method, reject, stall,
-                                  lambda: signal.sendall(b"x"), exact=not selected, host=host)
-                        _, data = proc.communicate(timeout=7)
+                                  lambda: signal.sendall(b"x"), exact=not selected, host=host,
+                                  coded=mode == "goose-coded")
+                        proc.communicate(timeout=12)
+                        reply.seek(0)
+                        data = reply.read()
                         assert proc.returncode == 0, data
                         _, count = curl.communicate(timeout=5)
                         assert curl.returncode == 0, count
@@ -94,11 +99,11 @@ def compare(binary, directory):
                        ("https://user@fixture.test/path", "*\n"),
                        ("https://fixture.test.evil/path", "fixture.test\n"),
                        ("https://fixture.test:8443@other.test/path", "*\n")]:
-        for mode in ("goose", "curl", "system", "decode"):
+        for mode in ("goose", "goose-coded", "curl", "system", "decode"):
             result = worker(binary, directory, None, rules=rules, request=payload(url), mode=mode)
             assert result == {"error": "destination not allowed by egress_allow_hosts"}
     for bad in [payload(method="PUT"), payload().replace("X-Test", "Host")]:
-        for mode in ("goose", "curl"):
+        for mode in ("goose", "goose-coded", "curl"):
             assert "error" in worker(binary, directory, None, request=bad, mode=mode)
     (directory / "bad.der").write_bytes(b"invalid")
     assert "error" in worker(binary, directory, None, roots="bad")
@@ -131,7 +136,6 @@ def compare(binary, directory):
         assert actual["error"].startswith(error), actual
         print("ok DD worker failure class", name)
     assert oracle(directory, GZIP).body == b"zipped"
-    assert worker(binary, directory, GZIP) == {"error": "content decoding unavailable"}
     decoded = worker(binary, directory, GZIP, mode="decode")
     assert decoded == dict(status=200, url=URL, headers=[], body_b64="emlwcGVk"), decoded
     assert worker(binary, directory, None, mode="unknown") == {"error": "unknown transport"}
@@ -149,7 +153,8 @@ def compare(binary, directory):
     conflict = b"HTTP/1.1 200 OK\r\nContent-Length: 2\r\nContent-Length: 3\r\n\r\nxy"
     assert "error" in worker(binary, directory, conflict)
     print("ok preselected rollback, gzip decode, system trust rejection, no replay")
-    print("GAP native Goose gzip remains unsupported")
+    assert worker(binary, directory, GZIP) == decoded
+    coding.check(binary, directory, worker, expected_worker)
     expected = expected_worker(oracle(directory, FIXED))
     with ThreadPoolExecutor(max_workers=4) as pool:
         results = list(pool.map(lambda _: worker(binary, directory, FIXED), range(8)))

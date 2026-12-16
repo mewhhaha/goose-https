@@ -100,14 +100,16 @@ fn valid_fields(fields: const u8[:]) -> bool {
 // Append only after validating the entire request, including caller fields.
 // The same host goes to TLS. The caller supplies an already escaped origin-form target.
 fn encode(method: const u8[:], host: const u8[:], port: i64, target: const u8[:],
-          fields: const u8[:], body: const u8[:], out: u8[>..]&) -> bool {
-    if body.len > MAX_BODY || !encode_head(method, host, port, target, fields, body.len, out) { return false; }
+          fields: const u8[:], body: const u8[:], out: u8[>..]&,
+          advertise_gzip_deflate: bool = false) -> bool {
+    if body.len > MAX_BODY || !encode_head(method, host, port, target, fields, body.len, out, advertise_gzip_deflate) { return false; }
     out.append(body);
     return true;
 }
 
 fn encode_head(method: const u8[:], host: const u8[:], port: i64, target: const u8[:],
-               fields: const u8[:], size: i64, out: u8[>..]&) -> bool {
+               fields: const u8[:], size: i64, out: u8[>..]&,
+               advertise_gzip_deflate: bool = false) -> bool {
     if method != "GET" && method != "HEAD" && method != "POST" { return false; }
     if !valid_host(host) || port < 1 || port > 65535 || !valid_target(target) ||
        !valid_fields(fields) || size < 0 || size > MAX_STREAM || (method != "POST" && size != 0) { return false; }
@@ -117,7 +119,10 @@ fn encode_head(method: const u8[:], host: const u8[:], port: i64, target: const 
     out.append(" HTTP/1.1\r\nHost: ");
     out.append(host);
     if port != 443 { out.push(':'); format_int(out, port); }
-    out.append("\r\nConnection: close\r\nAccept-Encoding: identity\r\n");
+    out.append("\r\nConnection: close\r\nAccept-Encoding: ");
+    if advertise_gzip_deflate { out.append("gzip, deflate"); }
+    else { out.append("identity"); }
+    out.append("\r\n");
     out.append(fields);
     if method == "POST" {
         out.append("Content-Length: ");

@@ -49,12 +49,13 @@ def build(profile, name="worker", *, costs=False):
     subprocess.run([sys.executable, ROOT / "tests/check-tools.py"], check=True)
     subprocess.run([sys.executable, ROOT / "scripts/prepare.py"], check=True)
     stage_worker()
-    vendor = ROOT / "vendor/goose-linux"
-    subprocess.run(["sha256sum", "-c", "SHA256SUMS"], cwd=vendor, check=True)
-    for path in (vendor / "SHA256SUMS").read_text().splitlines():
-        source = vendor / path.split()[1]
-        (BUILD / "linux").mkdir(exist_ok=True)
-        shutil.copyfile(source, BUILD / "linux" / source.name)
+    for package in ("goose-linux", "goose-codecs"):
+        vendor = ROOT / "vendor" / package
+        subprocess.run(["sha256sum", "-c", "SHA256SUMS"], cwd=vendor, check=True)
+        for line in (vendor / "SHA256SUMS").read_text().splitlines():
+            path = line.split()[1]
+            (BUILD / path).parent.mkdir(exist_ok=True)
+            shutil.copyfile(vendor / path, BUILD / path)
     probe = name == "bench_worker"
     if probe:
         shutil.copyfile(ROOT / "tests/dd/nodelay.goose", BUILD / "nodelay.goose")

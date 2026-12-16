@@ -6,6 +6,7 @@ import os;
 import https;
 import http1;
 import worker_tcp;
+import content;
 import linux.tcp;
 
 fn trust(roots: u8[>..]&) -> bool {
@@ -26,7 +27,7 @@ fn cancel_fd(slot: i64) -> i64 {
     return -1;
 }
 
-fn drive(c: https::Client&, out: u8[>..]&, timeout_ms: i64, slot: i64, error: u8[>..]&) -> bool {
+fn drive(body: coding::Content&, c: https::Client&, out: u8[>..]&, timeout_ms: i64, slot: i64, error: u8[>..]&) -> bool {
     if !https::active(c) { return true; }
     let port = option(4, 65535);
     let budget = min(timeout_ms, option(5, 30000));
@@ -36,5 +37,5 @@ fn drive(c: https::Client&, out: u8[>..]&, timeout_ms: i64, slot: i64, error: u8
         error.append("invalid host configuration");
         return false;
     }
-    return ddtcp::exchange(c, out, linux::LOOPBACK, port, cancel, budget, error);
+    return ddtcp::exchange(body, c, out, linux::LOOPBACK, port, cancel, budget, error);
 }
