@@ -268,7 +268,7 @@ stacked or unsupported codings fail without replay. [The tests](tests/dd/coding.
 run under `compare.py` in both profiles. Large worker JSON replies use a
 temporary file so the controller can continue servicing the TLS peer.
 
-### Explicit Linux CA fixture
+### Linux CA fixtures
 
 The staged `goose-bundle` mode selects a [bounded snapshot loader](integrations/dd/trust.goose).
 The supervisor grants one dedicated directory. The worker reads only its
@@ -278,12 +278,21 @@ It requires a trusted local directory, immutable files and atomic replacement.
 A bad entry fails the whole load before connect. The request cannot choose
 a trust source. See [D5](SPEC.md#d5-explicit-linux-ca-snapshot) for limits.
 
-Both worker profiles exercise generated CA bundles. For a separate offline
-comparison run `python3 -B tests/dd/distro.py --profile release` and repeat
-with `--profile fast`. This uses only the pinned Debian package files.
-Expired anchors blocked the complete set here (exit 77). A different
-package reports NOT RUN (78). Neither outcome establishes system trust.
-Keep system trust on libcurl and require independent review before any switch.
+The separate `goose-installed` mode accepts a supervisor-provided
+snapshot of a Linux CA bundle in the same file. It preserves all supported
+anchors in order, including expired roots. The existing verifier checks
+time on the selected path. A chain relying on an expired anchor fails.
+Explicit `goose-bundle` still rejects an expired entry before connecting.
+Malformed or unsupported entries fail the whole load. See [D6](SPEC.md#d6-installed-linux-ca-bundle-policy)
+for supported keys, constraints, and the historical RSA self-signature label.
+
+Run `python3 -B tests/dd/distro.py --profile release` and repeat with
+`--profile fast` on Debian with `ca-certificates=20250419+deb13u1`.
+CI requires exact DER equality for all 148 package roots, rejection of
+the fixture by the original package, and matched DD/libcurl loopback
+outcomes for mixed and renewed anchors. No system store changes are made.
+Discovery, local distrust, refresh and public PKI remain open. Keep system
+trust on libcurl and require independent review before any traffic switch.
 
 ### Rollback in the test build
 

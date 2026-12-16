@@ -10,10 +10,11 @@ import content;
 import linux.tcp;
 import trust;
 
-fn trust(roots: u8[>..]&, bundle: bool) -> bool {
+fn trust(roots: u8[>..]&, mode: const u8[:]) -> bool {
     var path: u8[>..] = [];
     arg(1, path);
-    if bundle { return trustsource::load(path[..], roots); }
+    if mode == "goose-installed" { return trustsource::load(path[..], roots, true); }
+    if mode == "goose-bundle" { return trustsource::load(path[..], roots); }
     return read_file(path[..], roots);
 }
 

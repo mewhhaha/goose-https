@@ -70,10 +70,10 @@ fn send(req: const Request&, method: const u8[:], url: const u8[:], body: const 
         return legacy_send(req, method, url, body, res);
     }
     let advertise = mode[..] == "goose-coded";
-    let bundle = mode[..] == "goose-bundle";
+    let bundle = mode[..] == "goose-bundle" || mode[..] == "goose-installed";
     if mode[..] != "goose" && !advertise && !bundle { res.error.append("unknown transport"); return false; }
     var roots: u8[>..] = [];
-    if !ddhost::trust(roots, bundle) { res.error.append("missing trust roots"); return false; }
+    if !ddhost::trust(roots, mode[..]) { res.error.append("missing trust roots"); return false; }
     var c = https::Client {};
     var out: u8[>..] = [];
     https::start(c, host, port, roots[..], method, target, fields[..], body, out, advertise);

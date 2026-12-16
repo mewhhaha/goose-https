@@ -6,6 +6,9 @@ import os;
 import base64;
 import linux.file;
 import x509;
+import asn1;
+import ec;
+import rsa;
 import verify;
 
 const MAX_PEM: i64 = 1048576;
@@ -24,23 +27,62 @@ fn read_snapshot(file: linux::File&, pem: u8[>..]&) -> bool {
     return true;
 }
 
-fn append_ca(encoded: const u8[:], now: i64, pending: u8[>..]&) -> bool {
+// A self-signature is metadata on an out-of-band trust anchor. Some
+// Debian roots carry sha1WithRSAEncryption. Recognize only its exact
+// AlgorithmIdentifier here. Never admit SHA-1 for a certificate link.
+fn historical_label(cert: const x509::Cert&) -> bool {
+    let der = cert.der[..];
+    let tag, ok = asn1::read(der, cert.tbs.end, cert.sig.start);
+    if !ok || tag.end != cert.sig.start { return false; }
+    let parts, valid = asn1::children_of(der, tag, asn1::SEQUENCE);
+    return valid && parts.len == 2 && asn1::oid_is(der, parts[0], "1.2.840.113549.1.1.5") &&
+           asn1::read_null(der, parts[1]);
+}
+
+fn installed_anchor(cert: const x509::Cert&, now: i64) -> bool {
+    // check_issuer reports expiry before usage. Require the structural
+    // CA checks on EVERY entry, even if no chain will ever select it.
+    if !x509::self_issued(cert) || !cert.has_basic_constraints || !cert.is_ca ||
+       cert.not_before > cert.not_after || cert.unknown_critical ||
+       (cert.has_key_usage && (cert.key_usage & x509::KU_KEY_CERT_SIGN) == 0) ||
+       x509::eku_surviving(cert, x509::EKU_SERVER_AUTH) == 0 { return false; }
+    let check = x509::check_issuer(cert, now, 0, x509::EKU_SERVER_AUTH);
+    if check != x509::OK && check != x509::ERR_EXPIRED { return false; }
+    let signature, valid = x509::key_bytes(cert.der[..], cert.sig);
+    if !valid || signature.len == 0 { return false; }
+    if cert.key_type == x509::KEY_RSA {
+        if cert.sig_alg != x509::SIG_RSA_PKCS1 && !historical_label(cert) { return false; }
+        let key, ok = x509::rsa_public_key(cert);
+        return ok && bignum::rsa_bits(key) >= 2048 && signature.len == bignum::rsa_size(key);
+    }
+    if cert.sig_alg != x509::SIG_ECDSA ||
+       (cert.key_type != x509::KEY_EC_P256 && cert.key_type != x509::KEY_EC_P384) { return false; }
+    let bytes, ok = x509::key_bytes(cert.der[..], cert.key);
+    if !ok { return false; }
+    let curve = x509::curve_of_key(cert.key_type);
+    let _, point_ok = bignum::ec_decode(curve, bytes[..]);
+    let _, sig_ok = bignum::ecdsa_sig_from_der(curve, signature[..]);
+    return point_ok && sig_ok;
+}
+
+fn append_ca(encoded: const u8[:], now: i64, installed: bool, pending: u8[>..]&) -> bool {
     var der: u8[>..] = [];
     if encoded.len == 0 || !base64::decode(der, encoded) || der.len > MAX_CERT { return false; }
     var canonical: u8[>..] = [];
     base64::encode(canonical, der[..]);
     if canonical[..] != encoded { return false; }
     let cert, rc = x509::parse(der[..]);
-    if rc != x509::OK || x509::check_issuer(cert, now, 0, x509::EKU_SERVER_AUTH) != x509::OK {
-        return false;
-    }
+    if rc != x509::OK { return false; }
+    if installed {
+        if !installed_anchor(cert, now) { return false; }
+    } else if x509::check_issuer(cert, now, 0, x509::EKU_SERVER_AUTH) != x509::OK { return false; }
     pending.append(der[..]);
     return true;
 }
 
 // Deliberately narrower than a general PEM reader. Never skip a block or
 // expose a partial trust set. TLS still validates the entire selected path.
-fn parse_bundle(pem: const u8[:], roots: u8[>..]&) -> bool {
+fn parse_bundle(pem: const u8[:], roots: u8[>..]&, installed: bool) -> bool {
     var pending: u8[>..] = [];
     var encoded: u8[>..] = [];
     var inside = false;
@@ -61,7 +103,7 @@ fn parse_bundle(pem: const u8[:], roots: u8[>..]&) -> bool {
             inside = true;
             encoded.clear();
         } else if line == "-----END CERTIFICATE-----" {
-            if !append_ca(encoded[..], now, pending) { return false; }
+            if !append_ca(encoded[..], now, installed, pending) { return false; }
             count += 1;
             inside = false;
         } else {
@@ -76,7 +118,7 @@ fn parse_bundle(pem: const u8[:], roots: u8[>..]&) -> bool {
     return true;
 }
 
-fn load(path: const u8[:], roots: u8[>..]&) -> bool {
+fn load(path: const u8[:], roots: u8[>..]&, installed: bool = false) -> bool {
     var dir = linux::Directory {};
     var file = linux::File {};
     if linux::directory(path, dir) != 0 { return false; }
@@ -86,5 +128,5 @@ fn load(path: const u8[:], roots: u8[>..]&) -> bool {
     var pem: u8[>..] = [];
     let ok = closed == 0 && read_snapshot(file, pem);
     if linux::close(file) != 0 || !ok { return false; }
-    return parse_bundle(pem[..], roots);
+    return parse_bundle(pem[..], roots, installed);
 }

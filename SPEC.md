@@ -381,17 +381,9 @@ Reject wrong host, missing issuer, bad signature, expired, future and
 wrong EKU leaves. With the same CA key and subject, pathLenConstraint=0
 must accept the direct leaf and reject the intermediate on both paths.
 
-**Independent compatibility probe.** [distro.py](tests/dd/distro.py)
-checks the package version and SHA-256 of the 148 sorted Mozilla files
-from Debian `ca-certificates=20250419+deb13u1` (222,073 bytes). Use the
-real clock. Compare exact concatenated DER offline. On rejection, compare
-individual failures with OpenSSL expiry dates and never construct a
-filtered store. An unexpected result fails the run. Exit 77 marks a
-confirmed expiry blocker and 78 marks an unavailable pin. CI reports
-these separately. On 2026-12-16 both local profiles rejected the whole
-set. Baltimore CyberTrust Root expired 2025-05-12 and Entrust Root
-Certification Authority expired 2026-11-27. Neither the package directory
-nor these ephemeral fixtures represent the active system policy.
+**Scope boundary.** D5 explicit trust rejects expired entries before
+connecting, even if another valid issuer is present. D6 is the separate
+installed-snapshot policy for distribution bundles.
 
 **Remaining gate.** Require a reviewed supervisor contract for the
 authoritative enabled and distrusted anchors, expiry semantics, permissions,
@@ -403,7 +395,7 @@ system trust on libcurl until those checks and independent TLS review pass.
 
 The short-term gate is parity with the pinned DD/libcurl 8.14.1 adapter
 on an externally provisioned, read-only CA file. The supervisor must
-select the dedicated directory and the installed policy before dispatch.
+select the dedicated directory and `goose-installed` before dispatch.
 This is an opt-in test path. Keep D5 explicit snapshots strict, DER roots
 explicit, and the system mode on libcurl. Automatic discovery and policy
 merging would duplicate the long-term supervisor's responsibility for
@@ -421,8 +413,14 @@ authenticated updates, local overrides, distrust and revocation.
   root must never validate a connection. Keep all leaf, intermediate,
   signature, path length, hostname, usage and handshake checks in force.
   For a provisioned root the trust decision comes from the supervisor.
-  A historical RSA/SHA-1 root self-signature supplies no proof. Never use
-  it to verify a child or a TLS signature.
+  Only admit self-issued anchors with RSA keys of at least 2048 bits
+  and PKCS#1 labels or uncompressed NIST P-256/P-384 keys with ECDSA.
+  Check RSA key format and signature length, or EC point and signature
+  encoding. Unknown key and signature labels fail closed. The only
+  historical label admitted is sha1WithRSAEncryption with NULL parameters
+  on an RSA anchor, present on 24 of the pinned roots. A self-signature
+  supplies no proof. Never use SHA-1 to verify a child or a TLS signature.
+  D6 does not add crypto algorithms or change the TLS verifier.
 * [anchors.py](tests/dd/anchors.py) generates two keys with the same CA
   subject, a current child of an expired signer, and a renewal using the
   original key. OpenSSL must identify expiration at depth 1 and validate
@@ -436,3 +434,16 @@ authenticated updates, local overrides, distrust and revocation.
   the original package, then exercise the same matrix with the packaged
   roots and the generated fixtures together. Keep them in disposable
   files only. A missing pin cannot establish compatibility.
+
+**Reproduction.** Run `python3 -B tests/dd/compare.py --profile fast`
+and `python3 -B tests/dd/distro.py --profile fast`, then repeat both with
+`--profile release`. CI requires both commands and fails on a missing
+or changed package. [distro.py](tests/dd/distro.py) verifies the version
+and SHA-256 of 148 sorted Mozilla files from Debian
+`ca-certificates=20250419+deb13u1` (222,073 bytes). Python decodes each
+PEM independently for byte comparison. OpenSSL classifies expiry at the
+real clock. The 2026-12-16 run included expired Baltimore CyberTrust Root
+and Entrust Root Certification Authority entries. The test only reads
+package files. It never changes the system store or contacts a public
+server. The assembled fixture excludes local overrides and distro enable
+or disable configuration. Success does not establish active system trust.

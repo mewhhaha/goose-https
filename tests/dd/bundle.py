@@ -3,7 +3,7 @@ import base64
 import os
 import subprocess
 
-from reference import FIXED, oracle
+from reference import FIXED, installed_reference, oracle
 
 
 def check(binary, directory, worker, expected_worker):
@@ -22,6 +22,8 @@ def check(binary, directory, worker, expected_worker):
     def invalid():
         # The worker and legacy process must both remain off the network.
         assert attempt() == {"error": "missing trust roots"}
+        assert worker(binary, directory, None, mode="goose-installed") == {
+            "error": "missing trust roots"}
 
     def openssl(*args):
         subprocess.run(["openssl", *args], cwd=directory, check=True, capture_output=True)
@@ -82,6 +84,10 @@ def check(binary, directory, worker, expected_worker):
     assert attempt(FIXED) == expected_worker(oracle(directory, FIXED, roots="limited"))
     assert oracle(directory, FIXED, roots="limited", cert="chain", reject=True).status < 0
     assert attempt(FIXED, cert="chain", reject=True)["error"].startswith("TLS")
+    assert worker(binary, directory, FIXED, mode="goose-installed") == expected_worker(
+        oracle(directory, FIXED, roots="limited"))
+    constrained = worker(binary, directory, FIXED, mode="goose-installed", cert="chain", reject=True)
+    assert constrained["error"].startswith("TLS")
     replace(other)
     assert attempt(FIXED, reject=True)["error"].startswith("TLS")
     replace(root)
@@ -90,3 +96,49 @@ def check(binary, directory, worker, expected_worker):
     result = worker(binary, directory, FIXED, mode="system", reject=True)
     assert "certificate" in result["error"].lower()
     print("ok DD explicit bundle, chain depth, TLS negatives, replacement and system isolation")
+    installed(binary, directory, worker, expected_worker)
+
+
+def installed(binary, directory, worker, expected_worker, distro=b""):
+    path = directory / "trust" / "ca-certificates.crt"
+
+    def request(response=None, **opts):
+        return worker(binary, directory, response, mode="goose-installed", **opts)
+
+    for data, cert, accept, result in installed_reference(directory, distro):
+        path.write_bytes(data)
+        actual = request(FIXED, cert=cert, reject=not accept)
+        if accept:
+            assert actual == expected_worker(result), actual
+        else:
+            assert actual["error"].startswith("TLS"), actual
+
+    root = (directory / "ca.pem").read_bytes()
+    old = (directory / "old_root.pem").read_bytes()
+    mixed = distro + old + root
+    path.write_bytes(mixed)
+    # Strict explicit mode still requires every supplied root to be current.
+    error = {"error": "missing trust roots"}
+    assert worker(binary, directory, None, mode="goose-bundle") == error
+    for opts in [dict(host="other.test"), dict(cert="bad_sig"), dict(cert="future"),
+                 dict(cert="issued")]:
+        assert request(FIXED, reject=True, **opts)["error"].startswith("TLS")
+
+    # Even an expired certificate must be structurally supported. Exercise
+    # unknown OIDs independently of validity, and reject the entire snapshot.
+    unsupported = []
+    der = base64.b64decode(b"".join(old.splitlines()[1:-1]), validate=True)
+    for oid in ("06082a8648ce3d040302", "06082a8648ce3d030107"):
+        pattern = bytes.fromhex(oid)
+        assert pattern in der
+        modified = der.replace(pattern, pattern[:-1] + b"\x7f")
+        encoded = base64.b64encode(modified)
+        unsupported.append(b"-----BEGIN CERTIFICATE-----\n" +
+                           b"".join(encoded[i:i+64] + b"\n" for i in range(0, len(encoded), 64)) +
+                           b"-----END CERTIFICATE-----\n")
+    for name in ("old_ku", "old_eku", "old_ext", "future_root", "expired", "issuer"):
+        unsupported.append((directory / (name + ".pem")).read_bytes())
+    for bad in unsupported + [old[:-42], b"garbage\n"]:
+        path.write_bytes(mixed + bad)
+        assert request() == error
+    print("ok DD installed CA set, rotation, expired issuer, no partial import or replay")

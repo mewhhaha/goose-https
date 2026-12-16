@@ -26,8 +26,8 @@ fixtures together.
 - **Next** preserve D3/D4 with the shared C14–C17 readers. Match
   DD's actual offer and keep provisional output private until framing and
   decoding finish. Preselect rollback for unsupported representations.
-  Keep D5 restricted to explicit snapshots. Resolve the packaged CA
-  compatibility gap via D6. Preserve every DER entry and enforce
+  Keep D5 restricted to explicit snapshots. Require installed CA and
+  rotation tests in D6 on both profiles. Preserve every DER entry and enforce
   issuer time at path selection. Keep the supervisor responsible
   for enabled roots, distrust and rotation. Do not filter the bundle. Keep default trust on libcurl. No decoder, trust or socket policy in the
   protocol engine. Preserve B2, bounded DD content decoding, 16-slot

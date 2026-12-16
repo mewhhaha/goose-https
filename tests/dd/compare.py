@@ -36,8 +36,9 @@ def worker(binary, directory, response, *, cert="leaf", roots="ca", host="fixtur
             # Reserve a port without listening. No other process can take it.
             reserved.bind(("127.0.0.1", 0))
             port = reserved.getsockname()[1]
-        grant = directory / "trust" if mode == "goose-bundle" else directory
-        source = grant if mode == "goose-bundle" else directory / (roots + ".der")
+        snapshot = mode in ("goose-bundle", "goose-installed")
+        grant = directory / "trust" if snapshot else directory
+        source = grant if snapshot else directory / (roots + ".der")
         command = [binary, "--allow-files", grant, "--", source,
                    host + ":8443\n" if rules is None else rules, request or payload(url, method),
                    str(port), "900" if stall in ("timeout", "handshake") else "5000",
@@ -103,12 +104,12 @@ def compare(binary, directory, profile):
                        ("https://user@fixture.test/path", "*\n"),
                        ("https://fixture.test.evil/path", "fixture.test\n"),
                        ("https://fixture.test:8443@other.test/path", "*\n")]:
-        for mode in ("goose", "goose-coded", "goose-bundle", "curl", "system", "decode"):
+        for mode in ("goose", "goose-coded", "goose-bundle", "goose-installed", "curl", "system", "decode"):
             result = worker(binary, directory, None, rules=rules, request=payload(url), mode=mode)
             assert result == {"error": "destination not allowed by egress_allow_hosts"}
     for bad in [payload(method="PUT"), payload().replace("X-Test", "Host"),
                 payload().replace("X-Test", "Accept-Encoding")]:
-        for mode in ("goose", "goose-coded", "goose-bundle", "curl"):
+        for mode in ("goose", "goose-coded", "goose-bundle", "goose-installed", "curl"):
             assert "error" in worker(binary, directory, None, request=bad, mode=mode)
     (directory / "bad.der").write_bytes(b"invalid")
     assert "error" in worker(binary, directory, None, roots="bad")
