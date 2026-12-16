@@ -65,6 +65,44 @@ fails at the native link with unsupported goose.hardware_threads on both x64
 linkers for fast and release. The process-based results cannot establish
 thread safety, native queue semantics or DD notification-loop correctness.
 
+#### Direct thread host compatibility contract
+
+Test `python3 -B tests/dd/thread_probe.py --profile fast` and repeat with
+`--profile release`. All three programs use goosew direct memory64 Wasm and
+both the standalone and trusted Linux wtime-aot x64 linkers. The probe
+requires the pinned compilers. Linker status 4 with the specific unsupported
+import and signature below yields probe status 77. Other failures are fatal.
+
+| Program | Required outcome | Observed in both profiles |
+| --- | --- | --- |
+| [control](tests/dd/thread_control.goose) | Single-program hardware_threads() reports positive capacity and prints capacity | Runs on both linkers |
+| [marker](tests/dd/thread_marker.goose) | Declare an unused thread_fn and execute an empty main | Blocked on both linkers |
+| [queue](tests/dd/thread_probe.goose) | Start a real worker, deliver slot and owned bytes through a bounded queue, join, observe received | Blocked on both linkers |
+
+The two-line marker needs no HTTP, TLS, network, DD, spawn or queue calls.
+Declaring the thread function causes the pinned direct backend to emit the
+thread host imports. The first rejected import is
+`"goose"::"hardware_threads" () -> i64`. This is a module-link failure
+before application code runs. Single-program capacity success cannot establish
+availability of this import. To reproduce the marker alone from the repo root
+with the verified tools on PATH, run
+
+```sh
+goosew tests/dd/thread_marker.goose --target wasm-direct --wasm-memory64 --wasm-max-pages 65535 --no-daemon -O2 -o build/marker.wasm
+wtime-aot build/marker.wasm --backend x64 -o build/marker
+```
+
+A compatible toolchain must resolve every emitted import, or legitimately
+eliminate unused imports. Inspect the actual threaded module for
+hardware_threads, thread_spawn, thread_wait, qput, qget, qpoll, qlimit
+and the worker and packet allocator exports. Require a positive capacity
+consistent with the host, actual worker startup and join, bounded typed
+queues, owned message transfer without aliasing, and wakeup on completion.
+A constant stub for the first failure is insufficient. Other imports have
+no individual link or runtime result yet. Even when the probe succeeds,
+exercise DD's complete queue, realm isolation, cancellation, slot lifecycle
+and clean shutdown with its notification mechanism before claiming parity.
+
 ## Exclusions and review
 
 HTTP/2, HTTP/1.0, IP identities, IDNA conversion, proxies, connection pooling,

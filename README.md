@@ -281,7 +281,9 @@ check the worker fd count after each transfer and reuse slots after cancellation
 expiry and certificate errors.
 
 Run `python3 -B tests/dd/thread_probe.py` and repeat with `--profile fast`.
-The reduced DD thread and queue program compiles to direct Wasm64, but
+The [single-program control passes](SPEC.md#direct-thread-host-compatibility-contract).
+Even an unused thread_fn with empty main reproduces the queue blocker. All
+three probes compile to direct Wasm64, but
 both standalone and socket-aware x64 linkers currently reject
 `"goose"::"hardware_threads"`. Exit 77 identifies that specific blocker.
 CI reports a warning and records the missing capability in the job summary.
