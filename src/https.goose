@@ -11,15 +11,21 @@ let NEW: i64 = 0;
 let HANDSHAKE: i64 = 1;
 let READING: i64 = 2;
 let COMPLETE: i64 = 3;
+let UPLOADING: i64 = 4;
+let MAX_BATCH: i64 = 65536;
+let MAX_WRITE: i64 = 16384;
 let BAD_REQUEST: i64 = -1;
 let BAD_ROOTS: i64 = -2;
 let TLS_ERROR: i64 = -3;
 let BAD_RESPONSE: i64 = -4;
 let TRUNCATED: i64 = -5;
 let CANCELLED: i64 = -6;
+let STREAM_ERROR: i64 = -7;
 
 root struct Client {
     state: i64 = NEW,
+    streaming: bool = false,
+    upload_left: i64 = 0,
     response: http1::Decoder = http1::Decoder {},
     pending: u8[>..] = [],
     cfg: tls::ClientConfig = tls::client_config("", ""),
@@ -28,6 +34,7 @@ root struct Client {
 
 fn finish(c: Client&, state: i64, out: u8[>..]&) -> i64 {
     c.pending.clear();
+    if state < 0 { c.response.body.clear(); }
     tls::close(c.conn, out);
     if !c.conn.wiped { tls::wipe(c.conn); }
     c.state = state;
@@ -41,6 +48,27 @@ fn start(c: Client&, host: const u8[:], port: i64, roots_der: const u8[:],
     if !http1::encode(method, host, port, target, fields, body, c.pending) {
         return finish(c, BAD_REQUEST, out);
     }
+    return begin(c, host, roots_der, method, out);
+}
+
+// Stream a fixed-length upload and/or drain a response incrementally.
+// Both limits are explicit. A server may send a final response mid-upload.
+fn start_stream(c: Client&, host: const u8[:], port: i64, roots_der: const u8[:],
+                method: const u8[:], target: const u8[:], fields: const u8[:],
+                upload_size: i64, response_limit: i64, out: u8[>..]&) -> i64 {
+    if c.state != NEW { return c.state; }
+    if response_limit < 0 || response_limit > http1::MAX_STREAM ||
+       !http1::encode_head(method, host, port, target, fields, upload_size, c.pending) {
+        return finish(c, BAD_REQUEST, out);
+    }
+    c.streaming = true;
+    c.upload_left = upload_size;
+    c.response.limit = response_limit;
+    return begin(c, host, roots_der, method, out);
+}
+
+fn begin(c: Client&, host: const u8[:], roots_der: const u8[:], method: const u8[:],
+         out: u8[>..]&) -> i64 {
     let roots, ok = x509::pool_of(roots_der);
     if !ok || x509::pool_len(roots) == 0 { return finish(c, BAD_ROOTS, out); }
     c.cfg = tls::client_config_pool(host, roots);
@@ -53,10 +81,33 @@ fn start(c: Client&, host: const u8[:], port: i64, roots_der: const u8[:],
     return c.state;
 }
 
-fn active(c: const Client&) -> bool { c.state == HANDSHAKE || c.state == READING }
+fn active(c: const Client&) -> bool {
+    return c.state == HANDSHAKE || c.state == READING || c.state == UPLOADING;
+}
+
+// Flush each output batch before writing more. An early final status ends
+// the upload. A producer must stop when the state leaves UPLOADING.
+fn write(c: Client&, data: const u8[:], out: u8[>..]&) -> i64 {
+    if c.state != UPLOADING { return c.state; }
+    if data.len == 0 || data.len > MAX_WRITE || data.len > c.upload_left {
+        return finish(c, STREAM_ERROR, out);
+    }
+    if !tls::send(c.conn, data, out) { return finish(c, TLS_ERROR, out); }
+    c.upload_left -= data.len;
+    if c.upload_left == 0 { c.state = READING; }
+    return c.state;
+}
+
+// The caller may pause with a borrowed body slice until its sink is ready.
+fn consume(c: Client&) {
+    if c.streaming { c.response.body.clear(); }
+}
 
 fn feed(c: Client&, input: const u8[:], out: u8[>..]&) -> i64 {
     if !active(c) { return c.state; }
+    if c.streaming && (input.len > MAX_BATCH || c.response.body.len > 0) {
+        return finish(c, STREAM_ERROR, out);
+    }
     var app: u8[>..] = [];
     if tls::client_feed(c.conn, c.cfg, input, out, app) != 0 { return finish(c, TLS_ERROR, out); }
     if c.state == HANDSHAKE {
@@ -65,10 +116,11 @@ fn feed(c: Client&, input: const u8[:], out: u8[>..]&) -> i64 {
             if !tls::peer_verified(c.conn) || (c.conn.alpn.len > 0 && c.conn.alpn[..] != "http/1.1") ||
                !tls::send(c.conn, c.pending[..], out) { return finish(c, TLS_ERROR, out); }
             c.pending.clear();
-            c.state = READING;
+            c.state = if c.upload_left > 0 { UPLOADING } else { READING };
         }
     } else {
         let phase = http1::feed(c.response, app[..]);
+        if c.state == UPLOADING && c.response.status >= 200 { c.state = READING; }
         if phase == http1::FAILED { return finish(c, BAD_RESPONSE, out); }
         if phase == http1::DONE { return finish(c, COMPLETE, out); }
     }

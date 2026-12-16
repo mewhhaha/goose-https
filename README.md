@@ -55,7 +55,7 @@ Python's TLS server checks SNI, ALPN and the exact binary POST. It generates
 ephemeral CA and leaf keys in a temporary directory. No external HTTPS service
 is involved in the exchanges.
 
-## Driving one exchange
+## Driving one buffered exchange
 
 1. Create a fresh `https::Client {}` and an empty `u8[>..]` output buffer.
    Call `https::start` once. Supply an ASCII DNS hostname, port, a nonempty
@@ -105,6 +105,33 @@ random bytes and an accurate wall clock through the Goose OS interfaces.
 | `BAD_RESPONSE`, `TRUNCATED` | Invalid or unsupported framing, or an incomplete exchange |
 | `CANCELLED` | Host stopped the exchange |
 
+## Streaming
+
+Use `https::start_stream(client, host, port, roots_der, method, target,
+fields, upload_size, response_limit, out)` for known-length uploads and a
+drainable response. Both byte counts must be between zero and 1 GiB. Only
+POST permits a nonzero upload. The host owns the pacing.
+
+- While in `UPLOADING`, call `https::write(client, bytes, out)` with 1 to
+  16384 bytes, up to `client.upload_left`. Flush each batch. Continue to
+  pump inbound records, since an early final response stops the upload.
+- Feed up to 65536 ciphertext bytes per call. After each successful feed,
+  including the one returning `COMPLETE`, pass `client.response.body[..]`
+  to the sink. Pause reads while it is blocked. Call `https::consume(client)`
+  after the sink accepts that batch. The next feed with undrained bytes
+  fails with `STREAM_ERROR`, as does an invalid upload size during writing.
+  `client.response.received` counts all delivered and pending body bytes.
+- Streamed bytes are provisional until completion. A later error or
+  cancellation invalidates the response. Hosts requiring atomic results
+  should stage data until `COMPLETE`. On cancellation, stop the producer,
+  discard unsent bytes and close the host transport.
+
+[The native streaming tests](tests/stream.py) hold back the rest of the
+response until the sink reports its first batch, check all 8,388,609 bytes
+of a large transfer and cover chunk boundaries, overrun, early rejection,
+backpressure misuse, aggregate length limits and mid-body cancellation.
+The staged DD worker continues to use its original buffered interface.
+
 ## Scope and remaining work
 
 - [http1.goose](src/http1.goose) works independently of TLS and sockets.
@@ -118,7 +145,7 @@ random bytes and an accurate wall clock through the Goose OS interfaces.
 - Body-bearing responses require one Content-Length or plain chunked framing.
   Close-delimited bodies, duplicate lengths, chunk extensions, nonempty
   trailers, protocol upgrades and HTTP/2 are unsupported. Redirects are
-  returned to the caller. URL parsing, IP literals, proxies, streaming,
+  returned to the caller. URL parsing, IP literals, proxies, unknown-length uploads,
   decompression, connection reuse and automatic redirects remain open.
 - [https.goose](src/https.goose) uses SorinS
   [goose-tls](https://github.com/SorinS/goose-tls/tree/v0.9.1),

@@ -8,6 +8,7 @@ import subprocess
 import sys
 import tempfile
 from time import perf_counter
+from stream import check_stream
 
 ROOT = Path(__file__).resolve().parents[1]
 BUILD = ROOT / "build"
@@ -171,6 +172,11 @@ def main():
         exchange(directory, "hostname mismatch", [], b"-3\n11\n", host="other.test", reject=True)
         exchange(directory, "untrusted issuer", [], b"-3\n6\n", roots="unrelated", reject=True)
         exchange(directory, "expired leaf", [], b"-3\n4\n", cert="expired", reject=True)
+        if target == "aot":
+            stream_binary, = compile_test("stream", target, options.profile)
+            check_stream(stream_binary, directory)
+        else:
+            print("NOT RUN streaming handshake tests require the primary AOT host")
 
 
 if __name__ == "__main__":

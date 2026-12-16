@@ -5,6 +5,7 @@ import std;
 let MAX_LINE: i64 = 8192;
 let MAX_META: i64 = 65536;
 let MAX_BODY: i64 = 8388608;
+let MAX_STREAM: i64 = 1073741824;
 
 fn lower(c: u8) -> u8 {
     if c >= 'A' && c <= 'Z' { return c + 32; }
@@ -100,9 +101,16 @@ fn valid_fields(fields: const u8[:]) -> bool {
 // The same host goes to TLS. The caller supplies an already escaped origin-form target.
 fn encode(method: const u8[:], host: const u8[:], port: i64, target: const u8[:],
           fields: const u8[:], body: const u8[:], out: u8[>..]&) -> bool {
+    if body.len > MAX_BODY || !encode_head(method, host, port, target, fields, body.len, out) { return false; }
+    out.append(body);
+    return true;
+}
+
+fn encode_head(method: const u8[:], host: const u8[:], port: i64, target: const u8[:],
+               fields: const u8[:], size: i64, out: u8[>..]&) -> bool {
     if method != "GET" && method != "HEAD" && method != "POST" { return false; }
     if !valid_host(host) || port < 1 || port > 65535 || !valid_target(target) ||
-       !valid_fields(fields) || body.len > MAX_BODY || (method != "POST" && body.len != 0) { return false; }
+       !valid_fields(fields) || size < 0 || size > MAX_STREAM || (method != "POST" && size != 0) { return false; }
     out.append(method);
     out.push(' ');
     out.append(target);
@@ -113,11 +121,10 @@ fn encode(method: const u8[:], host: const u8[:], port: i64, target: const u8[:]
     out.append(fields);
     if method == "POST" {
         out.append("Content-Length: ");
-        format_int(out, body.len);
+        format_int(out, size);
         out.append("\r\n");
     }
     out.append("\r\n");
-    out.append(body);
     return true;
 }
 
@@ -141,6 +148,9 @@ struct Decoder {
     meta: i64 = 0,
     remaining: i64 = -1,
     chunked: bool = false,
+    // Independent of the pending body buffer, which a streaming host drains.
+    received: i64 = 0,
+    limit: i64 = MAX_BODY,
     body: u8[>..] = [],
 }
 
@@ -193,7 +203,7 @@ fn parse_line(d: Decoder&, line: const u8[:]) -> bool {
         let value = trim_ows(line[k + 1..]);
         if same(name, "content-length") {
             if d.chunked || d.remaining >= 0 { return false; }
-            d.remaining = length(value, 10, MAX_BODY);
+            d.remaining = length(value, 10, d.limit);
             if d.remaining < 0 { return false; }
         } else if same(name, "transfer-encoding") {
             if d.chunked || d.remaining >= 0 || !same(value, "chunked") { return false; }
@@ -202,7 +212,7 @@ fn parse_line(d: Decoder&, line: const u8[:]) -> bool {
         d.headers.append(line);
         d.headers.append("\r\n");
     } else if d.phase == SIZE {
-        d.remaining = length(line, 16, MAX_BODY - d.body.len);
+        d.remaining = length(line, 16, d.limit - d.received);
         if d.remaining < 0 { return false; }
         d.phase = if d.remaining == 0 { TRAILERS } else { CHUNK };
     } else {
@@ -212,7 +222,7 @@ fn parse_line(d: Decoder&, line: const u8[:]) -> bool {
     return true;
 }
 
-// Only inspect response after DONE. A short read, even at a line boundary,
+// Until DONE, streamed bytes are provisional. A short read, even at a line boundary,
 // is never a signal of completion. The caller must fail incomplete EOF.
 fn feed(d: Decoder&, data: const u8[:]) -> i64 {
     var i: i64 = 0;
@@ -223,6 +233,7 @@ fn feed(d: Decoder&, data: const u8[:]) -> i64 {
             d.body.append(data[i..i + n]);
             i += n;
             d.remaining -= n;
+            d.received += n;
             if d.remaining == 0 { d.phase = if d.phase == FIXED { DONE } else { CHUNK_END }; }
             continue;
         }
