@@ -46,6 +46,10 @@ def prepare():
             files[filename] = source
     for filename, source in files.items():
         (BUILD / filename).write_text(source)
+    # The direct host requires goose.reserve for growable byte arguments.
+    # Avoid nested owned arrays, including unreachable system PEM lookup.
+    subprocess.run(["patch", "--batch", "--fuzz=0", "-p1", "-i",
+                    ROOT / "scripts/explicit-roots.patch"], cwd=BUILD, check=True)
 
 
 if __name__ == "__main__":

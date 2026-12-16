@@ -1,4 +1,5 @@
 """Run direct Wasm against a local, independently implemented TLS server."""
+import argparse
 from pathlib import Path
 import shutil
 import socket
@@ -6,6 +7,7 @@ import ssl
 import subprocess
 import sys
 import tempfile
+from time import perf_counter
 
 ROOT = Path(__file__).resolve().parents[1]
 BUILD = ROOT / "build"
@@ -21,11 +23,27 @@ REQUEST = (b"POST /check?q=1 HTTP/1.1\r\nHost: fixture.test:8443\r\n"
            b"X-Test: goose\r\nContent-Length: 3\r\n\r\na\x00b")
 
 
-def compile_test(name):
+def compile_test(name, target, profile):
+    fixture = "fixture_aot.goose" if target == "aot" else "fixture_node.goose"
+    shutil.copyfile(ROOT / "tests" / fixture, BUILD / "fixture.goose")
     src = name + ".goose"
     shutil.copyfile(ROOT / "tests" / src, BUILD / src)
-    subprocess.run([GOOSEW, src, "--target", "wasm-direct", "-O2",
-                    "-o", name + ".wasm"], cwd=BUILD, check=True)
+    binary = BUILD / f"{name}-{target}-{profile}"
+    module = binary.with_suffix(".wasm")
+    flags = ["--target", "wasm-direct", "--no-daemon", "--wasm-max-pages", "65535"]
+    if target != "wasm32":
+        flags.append("--wasm-memory64")
+    flags.append("-O0" if profile == "fast" else "-O2")
+    begin = perf_counter()
+    subprocess.run([GOOSEW, src, *flags, "-o", module], cwd=BUILD, check=True)
+    mid = perf_counter()
+    print(f"{name} {target} {profile} goosew {mid-begin:.3f}s {module.stat().st_size} bytes", flush=True)
+    if target != "aot":
+        return [*NODE, module]
+    aot_flags = ["--baseline"] if profile == "fast" else []
+    subprocess.run(["wtime-aot", module, "--backend", "x64", *aot_flags, "-o", binary], check=True)
+    print(f"wtime-aot {perf_counter()-mid:.3f}s {binary.stat().st_size} bytes", flush=True)
+    return [binary]
 
 
 def certificates(directory):
@@ -60,7 +78,7 @@ def certificates(directory):
                 *dates, "-notext", "-out", name + ".pem")
 
 
-def exchange(directory, name, response, expected, *, host="fixture.test",
+def exchange_with(command, directory, name, response, expected, *, host="fixture.test",
              roots="ca", cert="leaf", reject=False, truncate=False):
     ctx = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
     ctx.minimum_version = ssl.TLSVersion.TLSv1_3
@@ -70,10 +88,13 @@ def exchange(directory, name, response, expected, *, host="fixture.test",
     ctx.load_cert_chain(directory / (cert + ".pem"), directory / "leaf.key")
     server, client = socket.socketpair()
     server.settimeout(10)
-    with server, client, subprocess.Popen(
-        [*NODE, BUILD / "client.wasm", str(client.fileno()), directory / (roots + ".der"), host],
-        stdout=subprocess.PIPE, pass_fds=(client.fileno(),),
-    ) as proc:
+    args = [directory / (roots + ".der"), host]
+    if command[0] == "node":
+        child = subprocess.Popen([*command, str(client.fileno()), *args],
+                                 stdout=subprocess.PIPE, pass_fds=(client.fileno(),))
+    else:
+        child = subprocess.Popen([*command, "--allow-files", directory, "--", args[0], host], stdin=client, stdout=client, stderr=subprocess.PIPE)
+    with server, client, child as proc:
         client.close()
         try:
             with ctx.wrap_socket(server, server_side=True, do_handshake_on_connect=False,
@@ -99,7 +120,8 @@ def exchange(directory, name, response, expected, *, host="fixture.test",
                         peer.shutdown(socket.SHUT_WR)
                     else:
                         assert peer.recv(1) == b""
-            result, _ = proc.communicate(timeout=10)
+            stdout, stderr = proc.communicate(timeout=10)
+            result = stderr if stdout is None else stdout
             assert proc.returncode == 0
             assert names == [host], names
             assert result == expected, (name, result, expected)
@@ -110,15 +132,28 @@ def exchange(directory, name, response, expected, *, host="fixture.test",
 
 
 def main():
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--target", choices=["wasm32", "wasm64", "aot"], default="aot")
+    parser.add_argument("--profile", choices=["fast", "release"], default="release")
+    options = parser.parse_args()
+    target = options.target
+    if target == "aot":
+        subprocess.run([sys.executable, ROOT / "tests/check-tools.py"], check=True)
+    else:
+        print("NOT RUN required Linux x64 AOT gate (secondary target selected)", flush=True)
     subprocess.run([sys.executable, "-B", ROOT / "scripts/prepare.py"], check=True)
-    compile_test("protocol")
-    subprocess.run([*NODE, BUILD / "protocol.wasm"], timeout=10, check=True)
-    compile_test("client")
+    subprocess.run(compile_test("protocol", target, options.profile), timeout=10, check=True)
+    command = compile_test("client", target, options.profile)
+
+    def exchange(*args, **kwargs):
+        exchange_with(command, *args, **kwargs)
+
     with tempfile.TemporaryDirectory() as tmp:
         directory = Path(tmp)
         certificates(directory)
+        fd = ["--allow-files", directory, "--"] if target == "aot" else ["-1"]
         cancelled = subprocess.check_output(
-            [*NODE, BUILD / "client.wasm", "-1", directory / "ca.der", "cancel.test"], timeout=10)
+            [*command, *fd, directory / "ca.der", "cancel.test"], stderr=subprocess.STDOUT, timeout=10)
         assert cancelled == b"ok cancelled before first write\n", cancelled
         print(cancelled.decode().strip())
         fields = b"Set-Cookie: a\r\nSet-Cookie: b\r\nContent-Length: 3\r\n"

@@ -46,7 +46,7 @@ a consumer, platform or cryptographic implementation.
 | D2 | Match final URL, headers, body, encoding and method behavior for an explicitly selected DD subset. Keep default transport unchanged. | Open differential gate. Current engine requests identity and preserves content coding |
 | S1 | Support bounded streaming with backpressure, independent of total body size. Count aggregate bytes across all deliveries. | Open. Current incremental parsing buffers whole bodies |
 | S2 | Stop cancelled operations, prevent late data from restarting them and enforce one host deadline across lookup, connection, TLS and body. | client.goose covers cancellation before first write. Live cancellation and deadlines open |
-| P1 | Build direct Wasm with goosew and a standalone native executable with wtime-aot x64. Test fast and optimized builds. Measure cold compilation, output size and representative workloads. | Primary native fixture under development. Wasm32 Node coverage is secondary |
+| P1 | Build direct Wasm with goosew and a standalone native executable with wtime-aot x64. Test fast and optimized builds. Measure cold compilation, output size and representative workloads. | tests/test.py runs both native profiles and prints compile timings. Node Wasm32/64 are secondary. Workload measurements open |
 | P2 | Bound concurrent transfers and verify cancellation, cleanup, fairness and slot reuse under load. | Open DD and WASI gates |
 
 ## Exclusions and review

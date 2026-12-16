@@ -3,9 +3,14 @@ import std;
 import os;
 import https;
 
-extern fn options(index: i64, buf: u8[:]) -> i64 = "fixture_option";
-extern fn receive(buf: u8[:]) -> i64 = "fixture_read";
-extern fn transmit(data: const u8[:]) = "fixture_write";
+import fixture;
+
+fn number(n: i64) {
+    var digits: u8[>..] = [];
+    format_int(digits, n);
+    digits.push('\n');
+    report(digits[..]);
+}
 
 fn main() {
     var roots: u8[4096] = [0; 4096];
@@ -21,10 +26,10 @@ fn main() {
         assert(https::stop(c, true) == https::CANCELLED);
         assert(https::feed(c, "late input", out) == https::CANCELLED);
         assert(out.len == 0 && c.pending.len == 0);
-        print("ok cancelled before first write");
+        report("ok cancelled before first write\n");
         return;
     }
-    var buf: u8[97] = [0; 97];
+    var buf: u8[18437] = [0; 18437];
     while https::active(c) {
         if out.len > 0 { transmit(out[..]); out.clear(); }
         let n = receive(buf);
@@ -32,12 +37,12 @@ fn main() {
         https::feed(c, buf[..n], out);
     }
     if out.len > 0 { transmit(out[..]); }
-    print(c.state);
-    print(c.conn.error);
+    number(c.state);
+    number(c.conn.error);
     if c.state == https::COMPLETE {
-        print(c.response.status);
-        write_stdout(c.response.headers[..]);
-        write_stdout("\r\n");
-        write_stdout(c.response.body[..]);
+        number(c.response.status);
+        report(c.response.headers[..]);
+        report("\r\n");
+        report(c.response.body[..]);
     }
 }

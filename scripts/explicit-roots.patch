@@ -1,0 +1,50 @@
+--- a/x509.goose
++++ b/x509.goose
+@@ -521,3 +521,3 @@
+     if !okw || !ok || exts.len == 0 { return false; }
+-    var seen: u8[][>..] = [];
++    var seen: const u8[:][>..] = [];
+     for e in exts {
+@@ -528,5 +528,3 @@
+         for s in seen { if s == id { return false; } }
+-        var idc: u8[>..] = [];
+-        idc.append(id);
+-        seen.push(copy(idc));
++        seen.push(id);
+         var critical = false;
+@@ -832,4 +830,4 @@
+ // The dNSName entries.
+-fn dns_names(c: const Cert&) -> u8[][>..] {
+-    var out: u8[][>..] = [];
++fn dns_names(c: const Cert&) -> const u8[:][>..] {
++    var out: const u8[:][>..] = [];
+     if !c.has_san { return out; }
+@@ -838,5 +836,3 @@
+         if n.tag == asn1::ctx(2, false) {
+-            var s: u8[>..] = [];
+-            s.append(c.der[n.off..n.end]);
+-            out.push(copy(s));
++            out.push(c.der[n.off..n.end]);
+         }
+@@ -847,4 +843,4 @@
+ // The iPAddress entries, 4 or 16 bytes each.
+-fn ip_addresses(c: const Cert&) -> u8[][>..] {
+-    var out: u8[][>..] = [];
++fn ip_addresses(c: const Cert&) -> const u8[:][>..] {
++    var out: const u8[:][>..] = [];
+     if !c.has_san { return out; }
+@@ -853,5 +849,3 @@
+         if n.tag == asn1::ctx(7, false) {
+-            var s: u8[>..] = [];
+-            s.append(c.der[n.off..n.end]);
+-            out.push(copy(s));
++            out.push(c.der[n.off..n.end]);
+         }
+--- a/handshake.goose
++++ b/handshake.goose
+@@ -1596,4 +1596,3 @@
+     if cfg.system_roots {
+-        let es, found = x509::verify_with_system_roots(chain[..ct.end], chain[ct.end..], now, name);
+-        return es;
++        return x509::ERR_UNKNOWN_ISSUER;
+     }
