@@ -12,7 +12,7 @@ static int field(Bytes *dst, uint32_t length, uint32_t limit) {
     return 1;
 }
 
-static int transaction(struct curl_slist *route, const char *ca) {
+static int transaction(struct curl_slist *route, const char *ca, int matched) {
     uint32_t in[5];
     size_t got = fread(in, 1, sizeof in, stdin);
     if (!got && feof(stdin)) return 0;
@@ -31,6 +31,18 @@ static int transaction(struct curl_slist *route, const char *ca) {
     if (!easy || curl_easy_setopt(easy, CURLOPT_PROXY, "") ||
         curl_easy_setopt(easy, CURLOPT_CONNECT_TO, route) ||
         (strcmp(ca, "system") && curl_easy_setopt(easy, CURLOPT_CAINFO, ca))) return -1;
+    if (matched) {
+        const char extra[] = "Accept:\nContent-Type:\nConnection: close\nAccept-Encoding: identity\n";
+        uint8_t *p = realloc(headers.ptr, headers.len + sizeof extra);
+        if (!p) return -1;
+        headers.ptr = p;
+        memcpy(p + headers.len, extra, sizeof extra);
+        headers.len += sizeof extra - 1;
+        if (curl_easy_setopt(easy, CURLOPT_HTTP_VERSION, CURL_HTTP_VERSION_1_1) ||
+            curl_easy_setopt(easy, CURLOPT_CA_CACHE_TIMEOUT, 0L) ||
+            curl_easy_setopt(easy, CURLOPT_SSL_SESSIONID_CACHE, 0L) ||
+            curl_easy_setopt(easy, CURLOPT_FORBID_REUSE, 1L)) return -1;
+    }
     int64_t status = http_perform(method, url, headers, body, in[0], 0, 0);
     free(method.ptr);
     free(url.ptr);
@@ -55,7 +67,7 @@ static int transaction(struct curl_slist *route, const char *ca) {
 
 int main(int argc, char **argv) {
     const curl_version_info_data *v = curl_version_info(CURLVERSION_NOW);
-    if (argc != 3 || strcmp(v->version, "8.14.1") || !v->ssl_version ||
+    if ((argc != 3 && argc != 4) || strcmp(v->version, "8.14.1") || !v->ssl_version ||
         strncmp(v->ssl_version, "OpenSSL/", 8)) return 2;
     char address[64];
     int port = atoi(argv[1]);
@@ -63,9 +75,9 @@ int main(int argc, char **argv) {
     snprintf(address, sizeof address, "::127.0.0.1:%d", port);
     struct curl_slist *route = curl_slist_append(NULL, address);
     if (!route) return 2;
-    int rc;
+    int rc, matched = argc == 4 && !strcmp(argv[3], "matched");
     unsigned count = 0;
-    while ((rc = transaction(route, argv[2])) > 0) count++;
+    while ((rc = transaction(route, argv[2], matched)) > 0) count++;
     http_close();
     curl_slist_free_all(route);
     fprintf(stderr, "%u\n", count);

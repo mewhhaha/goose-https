@@ -42,12 +42,14 @@ def closed(peer):
 
 
 def serve(sock, ctx, response, method="POST", reject=False, stall=None,
-          wake=None, exact=True, host="fixture.test"):
+          wake=None, exact=True, host="fixture.test", matched=False):
     names = []
     ctx.set_servername_callback(lambda conn, name, ctx: names.append(name))
     raw, _ = sock.accept()
     with raw:
         raw.settimeout(6)
+        if matched:
+            raw.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)
         if stall == "handshake":
             assert raw.recv(1) == b"\x16"
             while raw.recv(4096):
@@ -66,6 +68,8 @@ def serve(sock, ctx, response, method="POST", reject=False, stall=None,
                 closed(peer)
                 return
             assert peer.version() == "TLSv1.3" and not peer.session_reused
+            if matched:
+                assert peer.cipher()[0] == "TLS_AES_256_GCM_SHA384", peer.cipher()
             assert peer.selected_alpn_protocol() == "http/1.1"
             request = bytearray()
             while b"\r\n\r\n" not in request:
@@ -81,7 +85,10 @@ def serve(sock, ctx, response, method="POST", reject=False, stall=None,
                     assert block
                     body.extend(block)
                 assert body == b"a\x00b"
-                if exact:
+                if matched:
+                    expected = REQUEST.split(b"\r\n\r\n")[0]
+                    assert sorted(head.split(b"\r\n")) == sorted(expected.split(b"\r\n")), head
+                elif exact:
                     assert head + b"\r\n\r\n" + body == REQUEST
             peer.sendall(response)
             if stall == "cancel":

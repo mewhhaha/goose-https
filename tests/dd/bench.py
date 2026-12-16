@@ -1,67 +1,147 @@
-"""Cold builds and full-process local timings. All peers run on this host."""
+"""Paired DD transfer measurements on the same local TLS server."""
 import argparse
-from concurrent.futures import ThreadPoolExecutor
+from contextlib import contextmanager, ExitStack
 import math
 from pathlib import Path
 import platform
+import socket
 import ssl
 import statistics
+import struct
+import subprocess
 import tempfile
-from time import perf_counter
+from time import perf_counter_ns
 
-from compare import expected_worker, worker
-from reference import FIXED, build_reference, oracle
 from native import build
+from peer import context, listener, serve
+from reference import FIXED, URL, build_reference
+from stage import DD
 from test import certificates
 
+FIELDS = [b"POST", URL.encode(), b"X-Test: goose\n", b"a\x00b"]
+PACKET = struct.pack("<5I", 5000, *map(len, FIELDS)) + b"".join(FIELDS)
+LARGE = b"HTTP/1.1 200 OK\r\nContent-Length: 65536\r\n\r\n" + bytes(range(256)) * 256
 
-def measure(label, operation, count, concurrency):
-    def sample(_):
-        begin = perf_counter()
-        operation()
-        return (perf_counter() - begin) * 1000
 
-    with ThreadPoolExecutor(max_workers=concurrency) as pool:
-        start = perf_counter()
-        elapsed = sorted(pool.map(sample, range(count)))
-        duration = perf_counter() - start
-    print(f"{label} n={count} workers={concurrency} "
-          f"median={statistics.median(elapsed):.2f}ms "
-          f"p95={elapsed[math.ceil(0.95 * count) - 1]:.2f}ms "
-          f"rate={count / duration:.1f}/s")
+@contextmanager
+def endpoint(name, command, cancel, expected):
+    client, worker = socket.socketpair()
+    client.settimeout(7)
+    with client, worker, subprocess.Popen(
+            command, stdin=worker, stdout=worker, stderr=subprocess.PIPE,
+            pass_fds=(cancel.fileno(),)) as proc:
+        worker.close()
+        try:
+            yield client, proc.pid
+            client.shutdown(socket.SHUT_WR)
+            assert not client.recv(1), "unexpected trailing result"
+            _, errors = proc.communicate(timeout=5)
+            assert proc.returncode == 0, errors
+            assert errors == (f"{expected}\n".encode() if name == "curl" else b""), errors
+        finally:
+            if proc.poll() is None:
+                proc.kill()
+
+
+def read_exact(channel, size):
+    result = bytearray()
+    while len(result) < size:
+        part = channel.recv(size - len(result))
+        assert part, "short transport reply"
+        result.extend(part)
+    return result
+
+
+def transfer(channel, sock, ctx, reply):
+    channel.sendall(PACKET)
+    serve(sock, ctx, reply, matched=True)
+    status, u, h, b = struct.unpack("<4I", read_exact(channel, 16))
+    assert status == 200 and u == len(URL) and h <= 65536 and b <= 65536
+    assert read_exact(channel, u) == URL.encode()
+    headers = read_exact(channel, h)
+    raw, body = reply.split(b"\r\n\r\n", 1)
+    # DD native includes the status line and blank line. Compare the
+    # exact ordered final fields at the two APIs' shared boundary.
+    assert headers in (raw + b"\r\n\r\n", raw.split(b"\r\n", 1)[1] + b"\r\n")
+    assert read_exact(channel, b) == body
+
+
+def resources(pid):
+    path = Path("/proc") / str(pid)
+    high = next(line for line in (path / "status").read_text().splitlines()
+                if line.startswith("VmHWM:"))
+    return len(list((path / "fd").iterdir())), int(high.split()[1])
+
+
+def paired(binary, directory, count, label, reply):
+    ctx = context(directory)
+    ctx.set_ecdh_curve("X25519")
+    cancel, signal = socket.socketpair()
+    with listener() as sock, cancel, signal:
+        port = str(sock.getsockname()[1])
+        commands = {
+            "goose": [binary, "--allow-files", directory, "--", directory / "ca.der",
+                      "-", "-", port, "5000", str(cancel.fileno()), "goose"],
+            "curl": [DD / "transport", port, directory / "ca.pem", "matched"],
+        }
+        for warm in [False, True]:
+            times = {name: [] for name in commands}
+            with ExitStack() as stack:
+                workers = {}
+                initial = {}
+                descriptors = {}
+                if warm:
+                    for name, command in commands.items():
+                        channel, pid = stack.enter_context(endpoint(name, command, cancel, count+1))
+                        workers[name] = channel, pid
+                        transfer(channel, sock, ctx, reply)
+                        initial[name] = resources(pid)
+                        descriptors[name] = [initial[name][0]]
+                for i in range(count):
+                    for name in (reversed(commands) if i % 2 else commands):
+                        start = perf_counter_ns()
+                        if warm:
+                            channel, pid = workers[name]
+                            transfer(channel, sock, ctx, reply)
+                        else:
+                            with endpoint(name, commands[name], cancel, 1) as (channel, pid):
+                                transfer(channel, sock, ctx, reply)
+                        times[name].append((perf_counter_ns() - start) / 1e6)
+                        if warm:
+                            # The single-exchange Goose driver must return to
+                            # baseline. libcurl may retain a closing socket.
+                            n, _ = resources(pid)
+                            descriptors[name].append(n)
+                            if name == "goose":
+                                assert n == initial[name][0], (name, initial[name], n)
+                for name, elapsed in times.items():
+                    elapsed.sort()
+                    info = ""
+                    if warm:
+                        _, peak = resources(workers[name][1])
+                        counts = descriptors[name]
+                        info = (f" fds={min(counts)}..{max(counts)}"
+                                f" peak_kib={initial[name][1]}->{peak}")
+                    print(f"{name} {label} {'warm' if warm else 'cold'} n={count} "
+                          f"median={statistics.median(elapsed):.2f}ms "
+                          f"p95={elapsed[math.ceil(.95 * count)-1]:.2f}ms{info}", flush=True)
 
 
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--count", type=int, default=20)
-    options = parser.parse_args()
-    if not __debug__ or options.count < 1:
+    parser.add_argument("--profile", choices=["fast", "release"], default="release")
+    opts = parser.parse_args()
+    if not __debug__ or opts.count < 1:
         raise SystemExit("Benchmarks require assertions and positive --count")
     print(platform.platform(), platform.python_version(), ssl.OPENSSL_VERSION, flush=True)
+    binary = build(opts.profile, "bench_worker")
     build_reference()
     with tempfile.TemporaryDirectory() as tmp:
         directory = Path(tmp)
         certificates(directory)
-        data = bytes(range(256)) * 256
-        large = b"HTTP/1.1 200 OK\r\nContent-Length: 65536\r\n\r\n" + data
-        for profile in ["fast", "release"]:
-            binary = build(profile)
-            for label, response, concurrency in [
-                ("3B", FIXED, 1), ("64KiB", large, 1), ("64KiB", large, 4)
-            ]:
-                expected = expected_worker(oracle(directory, response))
-
-                if profile == "release":
-                    def baseline():
-                        assert expected_worker(oracle(directory, response)) == expected
-
-                    measure(f"libcurl {label}", baseline, options.count, concurrency)
-
-                def transaction():
-                    actual = worker(binary, directory, response)
-                    assert actual == expected
-
-                measure(f"AOT {profile} {label}", transaction, options.count, concurrency)
+        paired(binary, directory, opts.count, "3B", FIXED)
+        paired(binary, directory, opts.count, "64KiB", LARGE)
 
 
 if __name__ == "__main__":

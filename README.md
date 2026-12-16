@@ -240,7 +240,9 @@ after failure. System trust success, production IPC, the old adapter's
 resource limits, scheduler cancellation during fallback and deployment
 rollback remain outside this local check.
 
-See [local build and workload measurements](BENCHMARKS.md) for the comparison and its limits.
+Run `python3 -B tests/dd/bench.py --count 30` in each profile for paired
+startup and persistent-process timings. See [measurements](BENCHMARKS.md)
+for the enforced wire contract, setup and limitations.
 
 ## wtime WASI host boundary
 
