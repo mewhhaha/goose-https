@@ -66,12 +66,14 @@ def stage_worker():
     (build / "content.goose").write_bytes((ROOT / "integrations/dd/content.goose").read_bytes())
     (build / "trust.goose").write_bytes((ROOT / "integrations/dd/trust.goose").read_bytes())
     (build / "fallback.goose").write_bytes((ROOT / "tests/dd/fallback.goose").read_bytes())
-    # Keep DD's slot search, sequence and lifecycle. Replace only thread
-    # startup and queue handoff with externally supervised test processes.
+    # Preserve the complete worker, queue startup, slot ownership and join.
+    # L13 cannot serialize the full DD response limit into one packet.
     lifecycle = outbound[outbound.index("const OUTBOUND_LIMIT"):outbound.index("fn allowed_destination(")]
-    lifecycle += outbound[outbound.index("fn submit_transfer("):outbound.index("fn stop_transfers(")]
-    lifecycle = lifecycle[:lifecycle.index("    if transfer_threads.len")] + lifecycle[lifecycle.index("    var slot = 0;"):]
-    lifecycle = lifecycle.replace("!qput(task)", "!queue_task(task)")
+    lifecycle += outbound[outbound.index("thread_fn transfer_worker"):]
+    marker = "        assert(qput(done));"
+    if lifecycle.count(marker) != 1:
+        raise ValueError("DD completion queue changed")
+    lifecycle = lifecycle.replace(marker, "        bound_result(done);\n" + marker)
     (build / "slots.goose").write_text(
         "import std;\nimport os;\nimport binary;\nimport linux.wakeup;\n"
         "import worker_entry;\nimport worker_host;\nimport fallback;\n"

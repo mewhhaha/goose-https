@@ -246,7 +246,7 @@ binary, deployment or default transport changes.
   polls the network and a dedicated cancellation descriptor together,
   checking one deadline across connect, TLS and body. The peer keeps the
   connection open during handshake and partial-body stalls. A controller
-  signals cancellation independently. The [slot tests](#dd-slot-reuse-and-direct-thread-blocker)
+  signals cancellation independently. The [slot tests](#dd-slot-reuse-and-direct-queue-support)
   cover process isolation and slot reuse. Same-process concurrency is open.
 
 ### Optional DD content decoding
@@ -335,16 +335,21 @@ or establish Rust host parity.
 
 ## DD slot reuse and direct queue support
 
-The same `tests/dd/compare.py` command starts one AOT controller and four
-persistent AOT workers. It stages DD's slot allocation, cancellation by realm
-and transfer ID, and completion code. A local process queue replaces thread
-startup and qput/qget. The harness forwards DD's slot, split and request bytes
-and uses one nonblocking goose-linux eventfd per slot. Only the controller
-clears a wakeup when reassigning a free slot. Workers poll the signal before
-connect and during network waits. The tests fill 16 slots, reject overflow,
-cancel before connect and mid-response, ignore stale and wrong-realm IDs,
-check the worker fd count after each transfer and reuse slots after cancellation,
-expiry and certificate errors.
+The same `tests/dd/compare.py` command stages DD's original four-worker
+pool, bounded queues, slots, cancellation, completion and joined shutdown.
+The full worker has a 156,171-byte startup packet. The private Linux
+scheduler refuses it before starting a worker. CI checks this blocker
+separately. A [test-only startup experiment](SPEC.md#p4-full-dd-worker-startup-and-queue-experiment)
+links the same Wasm with a 256 KiB startup cap. Ordinary packets stay
+limited to 64 KiB. The staged pool returns an error for worker JSON
+over 60 KiB to avoid a failed qput after dispatch. Single-transfer tests
+still exercise the independent 8 MiB limit.
+
+The experiment exercises 16 slots, eventfd cancellation and completion,
+realm and sequence ownership, expired certificates, timeouts, chunked
+Brotli, excessive Zstandard results, descriptor counts and four joined
+clone workers. The supervisor stands in for DD's JavaScript event loop.
+Keep this separate from the consumer default.
 
 Run `python3 -B tests/dd/thread_probe.py` and repeat with `--profile fast`.
 The [single-program control passes](SPEC.md#direct-thread-host-compatibility-contract).

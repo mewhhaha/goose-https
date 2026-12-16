@@ -96,7 +96,7 @@ def expected_worker(ref):
                 body_b64=base64.b64encode(ref.body).decode())
 
 
-def compare(binary, directory):
+def compare(binary, directory, profile):
     (directory / "trust").mkdir()
     # Even a TCP connect without a ClientHello would fail the listener check.
     for url, rules in [(URL, ""), (URL, "fixture.test:443\n"), (URL, "other.test\n"),
@@ -179,8 +179,8 @@ def compare(binary, directory):
         results = list(pool.map(lambda _: worker(binary, directory, FIXED), range(8)))
     assert results == [expected] * 8
     print("ok eight isolated workers, four concurrent processes")
-    slots(binary, directory, payload(), expected)
-    print("NOT RUN DD event loop, live DNS, native threads and queues, WASI hosts")
+    slots(build(profile, "dd_pool"), directory, payload(), expected, profile)
+    print("NOT RUN DD event loop, live DNS, shared-memory threads, WASI hosts")
 
 
 def main():
@@ -194,7 +194,7 @@ def main():
     with tempfile.TemporaryDirectory() as tmp:
         directory = Path(tmp)
         certificates(directory)
-        compare(binary, directory)
+        compare(binary, directory, options.profile)
 
 
 if __name__ == "__main__":

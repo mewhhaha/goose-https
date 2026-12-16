@@ -50,7 +50,7 @@ a consumer, platform or cryptographic implementation.
 | S2 | Stop cancelled operations, prevent late data from restarting them and enforce one host deadline across lookup, connection, TLS and body. | client.goose covers cancellation before first write. tests/dd/compare.py exercises partial-body cancellation and timeout over real TCP with independent poll wakeup. Production slot integration open |
 | W1 | Enforce explicit wtime grants and preserve HTTP fields, byte limits and certificate errors at the Goose host boundary. | tests/wtime/check.py runs with both field-accounting modes. Guest dispatch, network integration and Rust comparison remain open |
 | P1 | Build direct Wasm with goosew and a standalone native executable with wtime-aot x64. Test fast and optimized builds. Measure cold compilation, output size and representative workloads. | CI runs tests/test.py in both native profiles with compile timings. Node Wasm32/64 are secondary. See [measurements](BENCHMARKS.md) for cold builds and workloads |
-| P2 | Bound concurrent transfers and verify cancellation, cleanup, fairness and slot reuse under load. | tests/dd/slots.py fills all 16 DD slots and runs four persistent processes. See P3 for private queue support. Fairness and WASI gates open |
+| P2 | Bound concurrent transfers and verify cancellation, cleanup, fairness and slot reuse under load. | P4 exercises all 16 DD slots on four clone workers under a separate startup experiment. Stock startup is blocked. Fairness and WASI gates open |
 
 ### P3. DD worker lifecycle
 
@@ -58,9 +58,8 @@ Use DD's slot search, sequence assignment, cancel_transfer and finish_transfer.
 Only the controller may reset a cancellation descriptor when assigning a
 vacant slot. Hold the slot until completion is collected. Reject overflow
 and prevent a stale ID or another realm from cancelling a new transfer.
-Run `tests/dd/compare.py` in both profiles. It uses the process handoff in
-`tests/dd/slots.goose` with the original DD task bytes. The pinned controller
-and worker execute in separate address spaces.
+Run `tests/dd/compare.py` in both profiles. See P4 for the staged pool,
+the observed limit and the separate experiment.
 
 The [reproducer](tests/dd/thread_probe.py) runs a typed queue on the
 private [goose-linux L13 scheduler](https://github.com/mewhhaha/goose-linux/blob/aac25bc97f0c5a28e0e7d6079fe1bf63bd7010e1/SPEC.md).
@@ -119,6 +118,55 @@ A constant stub for the first failure is insufficient. Other imports have
 no individual link or runtime result yet. Even when the probe succeeds,
 exercise DD's complete queue, realm isolation, cancellation, slot lifecycle
 and clean shutdown with its notification mechanism before claiming parity.
+
+### P4. Full DD worker startup and queue experiment
+
+**Blocked on unmodified L13.** The small P3 queue runs, but the HTTPS
+worker's packed startup state is 156,171 bytes in both direct profiles.
+It exceeds the 65,536-byte limit in gl_spawn before the first clone.
+[slots.py](tests/dd/slots.py) requires the original linker's binary
+to fail startup with status 1 and the host failure diagnostic, without a
+connection or notification. The first command uses an oversized task
+that should fail ordinary qput if startup becomes possible. A changed
+result requires review. No production workaround is enabled.
+
+**Separate experiment.** [spawn_probe.py](tests/dd/spawn_probe.py)
+links the very same Wasm a second time. In a disposable test linker only,
+allow up to 262,144 bytes for the startup copy from the parent's snapshot.
+Report each startup length and require four matching values above the stock
+boundary. Retain the original ordinary queue, permission and memory checks.
+Leave the verified shared sources untouched. Retire this diagnostic when
+goose-linux supports bounded larger startup packets or goosew avoids
+serializing immutable constants. Verify boundary and over-limit behavior
+in the shared host before relying on the new capability.
+
+**Worker contract.** Stage DD's real transfer_worker, submit_transfer,
+cancel_transfer, finish_transfer and stop_transfers including its qlimit,
+thread_spawn, qput, qget and thread_wait calls. Keep this host on validated
+`goose-coded` only. It never uses the libcurl IPC channel concurrently.
+The single-worker fallback and 8 MiB gates remain separate. The supervisor
+owns one eventfd per slot and a coalescing completion eventfd. Bind
+http_cancel_set and dd_notify to these handles. Each transfer already
+closes its own socket. The test controller substitutes for the DD JS event
+loop. Workers use distinct Linux clone PIDs and isolated Wasm memories.
+
+One staged change precedes DD's asserting completion qput. Replace JSON
+above 61,440 bytes with a bounded error, reserving 4 KiB for serialization
+metadata. This avoids aborting the worker or replaying an already completed
+request. The shared queue still admits only 65,536 packed bytes. Delivering
+larger DD results requires a reviewed bounded transfer protocol with
+ownership, cancellation and cleanup. Reject oversize submissions before
+dispatch. Preserve the slot count and next ID on refusal.
+
+Require four simultaneous TLS connections, a full 16-slot set in two
+realms, admission refusal until results are collected, cancellation before
+connect and on a stalled response, stale and wrong-realm IDs, certificate
+rejection, deadline expiry, bounded Zstandard result rejection, successful
+chunked Brotli and reuse after errors. Check all worker descriptor counts
+when idle, correlate each completion to its realm, count wakeups and drain
+the last pending result on shutdown. Require all four workers gone on
+successful exit. This proves the experiment only. Live DNS, JS dispatch,
+shared-memory concurrency, crash recovery and sustained load remain open.
 
 ## Exclusions and review
 

@@ -99,7 +99,11 @@ def build(profile, name="worker", *, costs=False, control=None):
                    cwd=BUILD, check=True)
     middle = perf_counter()
     with tempfile.TemporaryDirectory(dir=BUILD) as tmp:
-        driver = linker(Path(tmp), opt, probe=probe)
+        bindings = None
+        if name == "dd_pool":
+            import affinity
+            bindings = affinity.install
+        driver = linker(Path(tmp), opt, probe=probe, bindings=bindings)
         linked = perf_counter()
         subprocess.run([driver, module, "--backend", "x64", "--guard-pages",
                         *native, "-o", binary], check=True)
