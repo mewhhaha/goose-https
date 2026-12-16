@@ -56,6 +56,20 @@ fn send(req: const Request&, method: const u8[:], url: const u8[:], body: const 
         res.error.append("unsupported HTTPS request");
         return false;
     }
+    // The trusted host decides before TLS starts. Never switch after an
+    // attempted transfer, including on certificate and content errors.
+    var mode: u8[>..] = [];
+    ddhost::mode(mode);
+    if mode[..] == "curl" || mode[..] == "decode" || mode[..] == "system" {
+        if !http1::valid_fields(fields[..]) || body.len > http1::MAX_BODY ||
+           (method != "GET" && method != "POST" && method != "HEAD") ||
+           (method != "POST" && body.len != 0) {
+            res.error.append("unsupported HTTPS request");
+            return false;
+        }
+        return legacy_send(req, method, url, body, res);
+    }
+    if mode[..] != "goose" { res.error.append("unknown transport"); return false; }
     var roots: u8[>..] = [];
     if !ddhost::trust(roots) { res.error.append("missing trust roots"); return false; }
     var c = https::Client {};

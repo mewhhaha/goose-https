@@ -41,11 +41,20 @@ def stage_worker():
     (build / "ascii.goose").write_bytes((DD / "ascii.goose").read_bytes())
     original = (DD / "http.goose").read_text()
     api = original[original.index("root struct Request"):original.index("fn send(")]
+    # Preserve DD's response and decoding logic. The harness substitutes
+    # pipe I/O for native transfer/take while retaining the real curl.c.
+    legacy = original[original.index("fn send("):original.index("// A transfer can include")]
+    legacy = legacy.replace("fn send(", "fn legacy_send(")
+    legacy = (legacy[:legacy.index("    res.status = transfer(")] +
+              "    res.status = ddhost::legacy(method, url, req.headers[..], body, req.timeout_ms,"
+              " effective, res.headers, res.body);\n"
+              '    if res.status < 0 { res.error.append("legacy transport unavailable"); return false; }\n'
+              + legacy[legacy.index("    if res.status <= 0"):])
     helpers = original[original.index("// A transfer can include"):]
     adapter = (ROOT / "integrations/dd/adapter.goose").read_text()
     (build / "worker_http.goose").write_text(
         "namespace client;\nimport std;\nimport ascii;\nimport http1;\n"
-        "import https;\nimport worker_host;\n" + api + helpers + adapter)
+        "import https;\nimport worker_host;\nimport fallback;\n" + api + helpers + legacy + adapter)
     outbound = (DD / "dd_outbound.goose").read_text()
     entry = outbound[outbound.index("fn allowed_destination("):outbound.index("thread_fn transfer_worker")]
     (build / "worker_entry.goose").write_text(
@@ -54,3 +63,4 @@ def stage_worker():
         + entry)
     (build / "worker_host.goose").write_bytes((ROOT / "tests/dd/host.goose").read_bytes())
     (build / "worker_tcp.goose").write_bytes((ROOT / "integrations/dd/tcp.goose").read_bytes())
+    (build / "fallback.goose").write_bytes((ROOT / "tests/dd/fallback.goose").read_bytes())

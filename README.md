@@ -158,7 +158,7 @@ The staged DD worker continues to use its original buffered interface.
   dependencies only.
 - DD still needs scheduler integration, URL normalization, redirect policy
   for non-worker callers, production slot wakeups, decoding and
-  a tested fallback. wtime needs resolver and trust-store integration,
+  a production rollback mechanism. wtime needs resolver and trust-store integration,
   WASI Preview 2 and 3 guest dispatch and comparison against the Rust host.
   Public PKI interoperability, sustained concurrent load and a security
   audit remain open.
@@ -218,6 +218,27 @@ binary, deployment or default transport changes.
   adapter rejects it to avoid handing compressed bytes to a caller expecting
   decoded data. Select the existing transport before dispatch when decoding
   is required. There is no automatic replay and no production switch.
+
+### Rollback in the test build
+
+The host chooses the dispatch mode outside the request JSON. The staged
+worker applies DD policy before either path. `goose` requires explicit
+DER roots. `curl` selects the existing adapter. `decode` preselects it for
+content decoding, and `system` leaves trust configuration to libcurl.
+An unknown mode or unavailable fallback fails closed. The loopback harness
+admits only two fixture authorities at the test-only legacy endpoint.
+It reuses DD's request and response handling around a framed pipe in
+place of its native transfer and take calls. The other process calls the
+unchanged DD `curl.c`. This isolates the C dependency in the comparison.
+
+`compare.py` counts legacy transfers, checks for unexpected connections,
+and compares complete DD JSON results on both transports. It also tests
+policy denials in all modes, rejection of the untrusted fixture by system
+trust, wrong host and expired certificates, decoded gzip with its original
+encoding and length removed, an unavailable legacy process and no replay
+after failure. System trust success, production IPC, the old adapter's
+resource limits, scheduler cancellation during fallback and deployment
+rollback remain outside this local check.
 
 See [local build and workload measurements](BENCHMARKS.md) for the comparison and its limits.
 

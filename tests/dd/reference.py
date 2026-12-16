@@ -28,9 +28,10 @@ GZIP = (b"HTTP/1.1 200 OK\r\nContent-Encoding: gzip\r\nContent-Length: %d\r\n\r\
 
 def build_reference():
     fetch()
-    subprocess.run(["gcc", "-O2", "-Wall", "-Wextra", "-Werror", "-I", DD,
-                    ROOT / "tests/dd/oracle.c", "-pthread", "-lcurl", "-o", DD / "oracle"],
-                   check=True)
+    for name in ["oracle", "transport"]:
+        subprocess.run(["gcc", "-O2", "-Wall", "-Wextra", "-Werror", "-I", DD,
+                        ROOT / f"tests/dd/{name}.c", "-pthread", "-lcurl", "-o", DD / name],
+                       check=True)
 
 
 @dataclass

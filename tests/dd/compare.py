@@ -11,6 +11,7 @@ import tempfile
 from reference import (CHUNKED, FIXED, GZIP, PARTIAL, REDIRECT, URL,
                        build_reference, oracle)
 from native import build
+from stage import DD
 from peer import context, listener, serve
 from test import certificates
 
@@ -21,7 +22,8 @@ def payload(url=URL, method="POST"):
 
 
 def worker(binary, directory, response, *, cert="leaf", roots="ca", host="fixture.test",
-           method="POST", reject=False, stall=None, rules=None, request=None, refuse=False):
+           method="POST", reject=False, stall=None, rules=None, request=None, refuse=False,
+           mode="goose", unavailable=False):
     ctx = context(directory, cert)
     url = URL.replace("fixture.test", host)
     cancel, signal = socket.socketpair()
@@ -34,19 +36,41 @@ def worker(binary, directory, response, *, cert="leaf", roots="ca", host="fixtur
         command = [binary, "--allow-files", directory, "--", directory / (roots + ".der"),
                    host + ":8443\n" if rules is None else rules, request or payload(url, method),
                    str(port), "900" if stall in ("timeout", "handshake") else "5000",
-                   str(cancel.fileno())]
-        with subprocess.Popen(command, pass_fds=(cancel.fileno(),), stdout=subprocess.PIPE,
-                              stderr=subprocess.PIPE) as proc:
+                   str(cancel.fileno()), mode]
+        if unavailable:
+            result = subprocess.run(command, input=b"", pass_fds=(cancel.fileno(),),
+                                    capture_output=True, timeout=5, check=True)
+            assert result.stdout
+            return json.loads(result.stderr)
+        # Start the test-only old adapter even in Goose mode. Its count
+        # must be zero unless preselected and policy actually permitted it.
+        ca = "system" if mode == "system" else directory / (roots + ".pem")
+        route = [DD / "transport", str(port), ca]
+        legacy, app = socket.socketpair()
+        with legacy, app, subprocess.Popen(route, stdin=legacy, stdout=legacy,
+                                          stderr=subprocess.PIPE) as curl:
+            legacy.close()
             try:
-                if response is not None:
-                    serve(sock, ctx, response, method, reject, stall,
-                          lambda: signal.sendall(b"x"), host=host)
-                out, data = proc.communicate(timeout=7)
-                assert proc.returncode == 0 and not out, (out, data)
-                return json.loads(data)
+                with subprocess.Popen(command, pass_fds=(cancel.fileno(),), stdin=app,
+                                      stdout=app, stderr=subprocess.PIPE) as proc:
+                    app.close()
+                    try:
+                        selected = mode in ("curl", "decode", "system")
+                        if response is not None:
+                            serve(sock, ctx, response, method, reject, stall,
+                                  lambda: signal.sendall(b"x"), exact=not selected, host=host)
+                        _, data = proc.communicate(timeout=7)
+                        assert proc.returncode == 0, data
+                        _, count = curl.communicate(timeout=5)
+                        assert curl.returncode == 0, count
+                        assert int(count) == int(selected and response is not None), count
+                        return json.loads(data)
+                    finally:
+                        if proc.poll() is None:
+                            proc.kill()
             finally:
-                if proc.poll() is None:
-                    proc.kill()
+                if curl.poll() is None:
+                    curl.kill()
 
 
 def expected_worker(ref):
@@ -68,10 +92,12 @@ def compare(binary, directory):
                        ("https://user@fixture.test/path", "*\n"),
                        ("https://fixture.test.evil/path", "fixture.test\n"),
                        ("https://fixture.test:8443@other.test/path", "*\n")]:
-        result = worker(binary, directory, None, rules=rules, request=payload(url))
-        assert result == {"error": "destination not allowed by egress_allow_hosts"}
+        for mode in ("goose", "curl", "system", "decode"):
+            result = worker(binary, directory, None, rules=rules, request=payload(url), mode=mode)
+            assert result == {"error": "destination not allowed by egress_allow_hosts"}
     for bad in [payload(method="PUT"), payload().replace("X-Test", "Host")]:
-        assert "error" in worker(binary, directory, None, request=bad)
+        for mode in ("goose", "curl"):
+            assert "error" in worker(binary, directory, None, request=bad, mode=mode)
     (directory / "bad.der").write_bytes(b"invalid")
     assert "error" in worker(binary, directory, None, roots="bad")
     assert worker(binary, directory, None, refuse=True) == {"error": "connect failed"}
@@ -86,6 +112,8 @@ def compare(binary, directory):
         expected = expected_worker(oracle(directory, response, method=method))
         actual = worker(binary, directory, response, method=method, rules=rules)
         assert actual == expected, (actual, expected)
+        old = worker(binary, directory, response, method=method, rules=rules, mode="curl")
+        assert old == expected, (old, expected)
         print("ok DD worker parity", name)
     for name, opts, error in [
         ("not yet valid", dict(cert="future", reject=True), "TLS"),
@@ -102,7 +130,20 @@ def compare(binary, directory):
         print("ok DD worker failure class", name)
     assert oracle(directory, GZIP).body == b"zipped"
     assert worker(binary, directory, GZIP) == {"error": "content decoding unavailable"}
-    print("GAP gzip is decoded by libcurl and rejected in the Goose adapter")
+    decoded = worker(binary, directory, GZIP, mode="decode")
+    assert decoded == dict(status=200, url=URL, headers=[], body_b64="emlwcGVk"), decoded
+    assert worker(binary, directory, None, mode="unknown") == {"error": "unknown transport"}
+    assert worker(binary, directory, None, mode="curl", unavailable=True) == {
+        "error": "legacy transport unavailable"}
+    for mode, opts in [("system", {}), ("curl", dict(cert="expired")),
+                       ("decode", dict(host="other.test")), ("curl", dict(roots="unrelated"))]:
+        error = worker(binary, directory, FIXED, mode=mode, reject=True, **opts)
+        assert "certificate" in error["error"].lower(), error
+    assert "error" in worker(binary, directory, PARTIAL, mode="curl")
+    conflict = b"HTTP/1.1 200 OK\r\nContent-Length: 2\r\nContent-Length: 3\r\n\r\nxy"
+    assert "error" in worker(binary, directory, conflict)
+    print("ok preselected rollback, gzip decode, system trust rejection, no replay")
+    print("GAP native Goose gzip remains unsupported")
     expected = expected_worker(oracle(directory, FIXED))
     with ThreadPoolExecutor(max_workers=4) as pool:
         results = list(pool.map(lambda _: worker(binary, directory, FIXED), range(8)))
