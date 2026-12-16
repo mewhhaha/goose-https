@@ -130,6 +130,16 @@ connection or notification. The first command uses an oversized task
 that should fail ordinary qput if startup becomes possible. A changed
 result requires review. No production workaround is enabled.
 
+**Minimal reproducer.** The P3 command also runs
+[thread_size.goose](tests/dd/thread_size.goose). No DD, crypto, sockets
+or queues are needed. Capture a global byte vector at spawn, clear the
+owner and require a byte-identical echo from the worker before join. The
+pinned direct compiler adds eight bytes to this one vector. On unmodified
+L13, 65,528 data bytes succeed and 65,529 fail. Test 156,163 bytes to
+match the full DD packet. Also require the experiment to accept 262,136
+and refuse 262,137. Both boundaries are checked against the same Wasm
+with explicit exit, stdout and stderr comparisons in each profile.
+
 **Separate experiment.** [spawn_probe.py](tests/dd/spawn_probe.py)
 links the very same Wasm a second time. In a disposable test linker only,
 allow up to 262,144 bytes for the startup copy from the parent's snapshot.

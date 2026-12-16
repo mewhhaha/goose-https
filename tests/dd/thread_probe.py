@@ -6,6 +6,7 @@ import sys
 import tempfile
 
 import affinity
+import spawn_probe
 from native import BUILD, GOOSEW, ROOT, linker
 
 
@@ -48,6 +49,7 @@ def main():
         extended.mkdir()
         driver = linker(extended, opt, bindings=affinity.install)
         affinity.check(driver, extended, profile)
+        spawn_probe.boundary(extended, profile, driver)
         compilers = [("standalone", "wtime-aot", []),
                      ("linux", linker(stage, opt), ["--guard-pages"]),
                      ("scheduler", driver, ["--guard-pages"])]
