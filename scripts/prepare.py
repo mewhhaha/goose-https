@@ -50,7 +50,7 @@ def prepare():
     # Avoid nested owned arrays, including unreachable system PEM lookup.
     # Reuse public bytes within one hybrid ClientHello. Keep the verification
     # patch separate so the benchmark can compare the upstream share builder.
-    for patch in ("explicit-roots.patch", "share-public.patch"):
+    for patch in ("explicit-roots.patch", "share-public.patch", "x25519-return.patch"):
         subprocess.run(["patch", "--batch", "--forward", "--fuzz=0", "-p1", "-i",
                         ROOT / "scripts" / patch], cwd=BUILD, check=True)
 

@@ -219,7 +219,10 @@ timings with instrumentation disabled against DD/libcurl on B2's fixture.
 An optimization must preserve the offered groups, wire values, fresh
 per-connection entropy and verification. Check known answers and negative
 certificates, then compare with the unchanged algorithm under the same AOT
-profile. No cross-request trust, keys, session or live connection cache.
+profile. Use `--compare-shares` with 24 rounds to cycle each ordering of
+the upstream, single calculation, local return and libcurl arms once.
+Time production-style exchanges separately from instrumented builds.
+No cross-request trust, keys, session or live connection cache.
 Pooling needs a separate contract for egress reauthorization, ownership,
 trust rotation, cancellation, expiry and fallback. Independent security and
 side-channel review remain prerequisites for production.

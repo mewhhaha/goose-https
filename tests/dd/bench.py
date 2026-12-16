@@ -87,7 +87,7 @@ def resources(pid):
     return len(list((path / "fd").iterdir())), int(high.split()[1]), int(fields[7]), int(fields[9])
 
 
-def paired(binary, directory, count, label, reply, setting, costs=False, control=None):
+def paired(binary, directory, count, label, reply, setting, costs, controls):
     ctx = context(directory)
     ctx.set_ecdh_curve("X25519")
     cancel, signal = socket.socketpair()
@@ -98,8 +98,8 @@ def paired(binary, directory, count, label, reply, setting, costs=False, control
                       "-", "-", port, "5000", str(cancel.fileno()), "goose", setting],
             "curl": [DD / "transport", port, directory / "ca.pem", "matched", setting],
         }
-        if control is not None:
-            commands["upstream"] = [control, *commands["goose"][1:]]
+        for name, control in controls.items():
+            commands[name] = [control, *commands["goose"][1:]]
         orders = list(permutations(commands))
         for warm in [False, True]:
             times = {name: [] for name in commands}
@@ -138,9 +138,9 @@ def paired(binary, directory, count, label, reply, setting, costs=False, control
                             descriptors[name].append(n)
                             if name != "curl":
                                 assert n == initial[name][0], (name, initial[name], n)
-                if control is not None:
-                    delta = [a - b for a, b in zip(times["upstream"], times["goose"], strict=True)]
-                    print(f"upstream-minus-goose nodelay={setting} {label} {'warm' if warm else 'cold'} "
+                for name in controls:
+                    delta = [a - b for a, b in zip(times[name], times["goose"], strict=True)]
+                    print(f"{name}-minus-goose nodelay={setting} {label} {'warm' if warm else 'cold'} "
                           f"n={count} paired_median={statistics.median(delta):.3f}ms "
                           f"positive={sum(d > 0 for d in delta)}", flush=True)
                 for name, elapsed in times.items():
@@ -171,22 +171,23 @@ def main():
     parser.add_argument("--nodelay", choices=["off", "on", "default", "all"], default="all")
     parser.add_argument("--costs", action="store_true", help="instrument a separate client build")
     parser.add_argument("--compare-shares", action="store_true",
-                        help="include the original pinned ClientHello algorithm")
+                        help="include original and single-computation ClientHello controls")
     opts = parser.parse_args()
     if not __debug__ or opts.count < 1:
         raise SystemExit("Benchmarks require assertions and positive --count")
     print(platform.platform(), platform.python_version(), ssl.OPENSSL_VERSION, flush=True)
-    control = None
+    controls = {}
     if opts.compare_shares:
-        control = build(opts.profile, "bench_worker", costs=opts.costs, upstream_shares=True)
+        for name in ("upstream", "single"):
+            controls[name] = build(opts.profile, "bench_worker", costs=opts.costs, share_control=name)
     binary = build(opts.profile, "bench_worker", costs=opts.costs)
     build_reference()
     with tempfile.TemporaryDirectory() as tmp:
         directory = Path(tmp)
         certificates(directory)
         for setting in (["default", "off", "on"] if opts.nodelay == "all" else [opts.nodelay]):
-            paired(binary, directory, opts.count, "3B", FIXED, setting, opts.costs, control)
-            paired(binary, directory, opts.count, "64KiB", LARGE, setting, opts.costs, control)
+            paired(binary, directory, opts.count, "3B", FIXED, setting, opts.costs, controls)
+            paired(binary, directory, opts.count, "64KiB", LARGE, setting, opts.costs, controls)
 
 
 if __name__ == "__main__":

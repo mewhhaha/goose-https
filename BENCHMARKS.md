@@ -28,69 +28,82 @@ Run both commands for each of `fast` and `release` from a clean checkout
 with the [DD prerequisites](README.md#independent-dd-reference).
 
 ```sh
-python3 -B tests/dd/bench.py --profile release --nodelay on --compare-shares --count 36
-python3 -B tests/dd/bench.py --profile release --nodelay on --compare-shares --costs --count 12
+python3 -B tests/dd/bench.py --profile release --nodelay on --compare-shares --count 24
+python3 -B tests/dd/bench.py --profile release --nodelay on --compare-shares --costs --count 24
 ```
 
-The extra arm reverses only [share-public.patch](scripts/share-public.patch)
-in the disposable benchmark build. Both AOT clients retain explicit roots.
-The three clients use all six orders cyclically. Each round has a separate
-TCP connection and new verified handshake per client under B2. The server
-requests X25519. Goose also offers a hybrid key share. The unmodified DD
-libcurl adapter uses its TLS library's offer list, so this measures service
-cost, without forcing identical client algorithms. New processes include
-startup and exit. Warm workers each get one excluded warmup exchange.
-No TLS sessions, connection pools or acceptance decisions are reused.
+Four clients use each of the 24 orders once. The original arm reverses
+both share patches. The single arm keeps [share-public.patch](scripts/share-public.patch)
+to serialize the existing public bytes into the fallback. The current
+client also applies [x25519-return.patch](scripts/x25519-return.patch).
+It stores the fixed-size public point in a local before returning it as
+a growable array. All AOT arms retain explicit trust. Only benchmark
+builds may reverse these patches. The [first experiment at ec4573d](https://github.com/mewhhaha/goose-https/blob/ec4573de5998a0a792ee09b9354dee005b8633f8/BENCHMARKS.md)
+compared just the first change.
 
-The following uninstrumented run used the machine and tool versions below.
-Entries show median / nearest-rank p95 in ms. The last column gives the
-median of the 36 within-round differences (original minus optimized) and
-the number of faster optimized transfers. It is computed before sorting.
+Each round has a separate TCP connection and new verified handshake per
+client under B2. The server requests X25519. Goose also offers a hybrid
+share. The DD libcurl adapter uses its TLS library's offer list. This
+measures service cost without forcing identical client algorithms.
+New processes include startup and exit. Warm workers each get one
+excluded warmup exchange. No TLS sessions, connection pools or acceptance
+decisions are reused.
 
-| Profile | Reply | Worker | Original shares | Optimized shares | DD libcurl | Paired saving ms / faster |
-| --- | --- | --- | ---: | ---: | ---: | ---: |
-| release | 3 B | cold | 54.06 / 79.29 | 41.43 / 74.92 | 14.69 / 23.13 | 12.88 / 30 |
-| release | 3 B | warm | 59.60 / 93.47 | 42.41 / 68.21 | 3.01 / 7.38 | 14.20 / 34 |
-| release | 64 KiB | cold | 59.99 / 82.78 | 47.86 / 78.25 | 14.42 / 19.75 | 11.37 / 34 |
-| release | 64 KiB | warm | 61.53 / 82.70 | 45.70 / 86.30 | 3.13 / 8.00 | 15.23 / 30 |
-| fast | 3 B | cold | 54.83 / 74.48 | 47.05 / 75.81 | 14.67 / 27.83 | 8.29 / 31 |
-| fast | 3 B | warm | 51.56 / 84.66 | 51.13 / 83.91 | 2.66 / 7.57 | 1.95 / 21 |
-| fast | 64 KiB | cold | 66.10 / 135.56 | 62.62 / 135.13 | 17.02 / 28.51 | 5.62 / 27 |
-| fast | 64 KiB | warm | 70.31 / 126.32 | 63.70 / 112.99 | 3.26 / 6.76 | 8.53 / 27 |
+Uninstrumented run on the machine and tool versions below. Entries show
+median / nearest-rank p95 in ms. The final column gives the median of
+within-round differences (original minus current) and the number of
+faster current transfers out of 24, computed before sorting.
 
-There is substantial scheduling noise. Release warm 64 KiB p95 increased,
-and the fast warm 3 B median moved little. The remaining gap is large.
-For the 36 warm 64 KiB release transfers, optimized Goose stayed at 5
-descriptors and 6128 KiB peak RSS, with 36 minor faults. Libcurl used
-5–6 descriptors, 8632 to 8704 KiB peak RSS and 626 minor faults. Both
-reported zero major faults. No extrapolation to production traffic.
+| Profile | Reply | Worker | Original | Single | Current | DD libcurl | Saving ms / faster |
+| --- | --- | --- | ---: | ---: | ---: | ---: | ---: |
+| release | 3 B | cold | 55.88 / 96.05 | 42.37 / 51.44 | 34.42 / 51.95 | 14.49 / 32.72 | 20.929 / 24 |
+| release | 3 B | warm | 50.49 / 59.56 | 42.47 / 48.25 | 32.55 / 45.10 | 2.66 / 4.46 | 17.262 / 23 |
+| release | 64 KiB | cold | 61.00 / 69.70 | 48.96 / 66.58 | 40.37 / 53.09 | 14.80 / 18.80 | 19.468 / 24 |
+| release | 64 KiB | warm | 60.38 / 72.43 | 44.85 / 56.38 | 38.62 / 48.54 | 3.07 / 6.16 | 21.520 / 24 |
+| fast | 3 B | cold | 51.86 / 61.05 | 45.58 / 49.60 | 35.86 / 38.71 | 13.99 / 18.08 | 16.432 / 23 |
+| fast | 3 B | warm | 48.64 / 57.29 | 42.60 / 65.97 | 36.68 / 50.62 | 2.59 / 4.37 | 11.823 / 22 |
+| fast | 64 KiB | cold | 61.75 / 70.02 | 54.38 / 69.25 | 44.13 / 77.29 | 14.98 / 21.55 | 16.305 / 22 |
+| fast | 64 KiB | warm | 61.55 / 85.50 | 57.62 / 113.78 | 41.18 / 44.93 | 3.00 / 4.89 | 20.797 / 24 |
 
-Median client spans in ms for the separate 12-round instrumented release
-run with warm workers and 64 KiB replies follow. These times do not
-estimate the full effects of changing an allocator or CPU cache.
+For warm release 64 KiB, the current client was faster than the single
+control in 22 of 24 pairs, with a 6.685 ms median paired saving. Scheduling
+noise is visible elsewhere. Fast cold 64 KiB p95 increased. The remaining
+gap to libcurl is large. Current warm release 64 KiB stayed at 5 descriptors
+and 6124 KiB peak RSS, with 24 minor faults. Libcurl used 6 descriptors,
+8632 to 8704 KiB peak RSS and 421 minor faults. Both had zero major faults.
+No extrapolation to production traffic.
 
-| Span | Original | Optimized |
-| --- | ---: | ---: |
-| Read trust file | .070 | .074 |
-| Construct client | .703 | .720 |
-| Parse trust roots | .040 | .039 |
-| ClientHello | 20.547 | 11.584 |
-| ML-KEM generation | .916 | 1.011 |
-| ECDH generation | 9.540 | 10.236 |
-| Construct fallback | 9.421 | .00051 |
-| Shared secret | .710 | .837 |
-| Validate chain and identity | 9.954 | 11.283 |
-| Verify handshake signature | 10.120 | 10.975 |
-| AEAD seal | .031 | .032 |
-| AEAD open | 5.617 | 6.242 |
-| Allocate and copy records | .0047 | .0052 |
-| Append response, including growth | .0104 | .0119 |
+The instrumented release run below shows median client spans in ms over 24
+warm 64 KiB exchanges per arm. These times include probe overhead. They
+cannot identify a specific code generation mechanism for the return cost.
 
-The optimized median included 66,178 bytes across protected record copies
-and four appends for 65,536 response bytes. Removing one duplicate public
-value calculation involves no new secret-dependent branch or lookup.
-The benchmarks and vectors provide no independent side-channel assurance.
+| Span | Original | Single | Current |
+| --- | ---: | ---: | ---: |
+| Read trust file | .071 | .072 | .079 |
+| Construct client | .741 | .763 | .868 |
+| Parse trust roots | .040 | .041 | .041 |
+| ClientHello | 20.367 | 11.498 | 2.461 |
+| ML-KEM generation | .928 | 1.017 | 1.023 |
+| ECDH generation | 9.652 | 10.123 | 1.057 |
+| Construct fallback | 9.262 | .00051 | .00047 |
+| Shared secret | .686 | .775 | .726 |
+| Validate chain and identity | 10.232 | 11.037 | 11.233 |
+| Verify handshake signature | 10.271 | 10.852 | 11.161 |
+| AEAD seal | .031 | .032 | .032 |
+| AEAD open | 5.863 | 6.084 | 6.509 |
+| Allocate and copy records | .0051 | .0054 | .0048 |
+| Append response, including growth | .0121 | .0120 | .0118 |
+
+The current median included 66,178 bytes across protected record copies
+and four appends for 65,536 response bytes. Both changes operate on public
+outputs and introduce no new secret-dependent branch or lookup. The
+benchmarks and vectors provide no independent side-channel assurance.
 Trust and live connection caching remain outside the tested policy.
+
+Cold direct build for the current uninstrumented driver with warm filesystem
+cache, daemon off. Release took 0.276 s in goosew, 1.698 s for the trusted
+linker and 0.396 s for AOT with a 5,054,876-byte ELF. Fast took 0.306 s,
+1.340 s and 0.266 s respectively with a 2,764,028-byte ELF.
 
 ## Controlled TCP_NODELAY comparison (earlier B2 baseline)
 

@@ -47,7 +47,7 @@ def linker(stage, opt, *, probe=False, bindings=None):
     return driver
 
 
-def build(profile, name="worker", *, costs=False, upstream_shares=False):
+def build(profile, name="worker", *, costs=False, share_control=None):
     subprocess.run([sys.executable, ROOT / "tests/check-tools.py"], check=True)
     subprocess.run([sys.executable, ROOT / "scripts/prepare.py"], check=True)
     stage_worker()
@@ -71,13 +71,17 @@ def build(profile, name="worker", *, costs=False, upstream_shares=False):
     source = BUILD / (name + ".goose")
     shutil.copyfile(ROOT / "tests/dd" / source.name, source)
     binary = BUILD / f"{name}-tcp-{profile}"
-    if upstream_shares:
-        if not probe:
-            raise ValueError("upstream comparison requires bench_worker")
-        # Reverse only the public-share optimization, keeping explicit trust.
-        subprocess.run(["patch", "--batch", "--reverse", "--fuzz=0", "-p1", "-i",
-                        ROOT / "scripts/share-public.patch"], cwd=BUILD, check=True)
-        binary = binary.with_name(binary.name + "-upstream")
+    if share_control is not None:
+        if not probe or share_control not in ("single", "upstream"):
+            raise ValueError("invalid public share benchmark control")
+        # Compare each change independently. All arms retain explicit trust.
+        changes = ["x25519-return.patch"]
+        if share_control == "upstream":
+            changes.append("share-public.patch")
+        for patch in changes:
+            subprocess.run(["patch", "--batch", "--reverse", "--fuzz=0", "-p1", "-i",
+                            ROOT / "scripts" / patch], cwd=BUILD, check=True)
+        binary = binary.with_name(binary.name + "-" + share_control)
     if costs:
         if not probe:
             raise ValueError("cost instrumentation requires bench_worker")

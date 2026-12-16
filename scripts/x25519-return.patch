@@ -1,0 +1,12 @@
+--- a/handshake.goose
++++ b/handshake.goose
+@@ -735,7 +735,8 @@
+ fn make_ecdh(c: Conn&, g: u16) -> u8[>..] {
+     if g == GROUP_X25519 {
+         drbg_fill(c, c.x25519_sk);
+-        return bignum::x25519_base(c.x25519_sk);
++        let point = bignum::x25519_base(c.x25519_sk);
++        return point;
+     }
+     if g == GROUP_X448 {
+         var k: u8[56] = [0; 56];

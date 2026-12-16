@@ -16,8 +16,9 @@ fixtures together.
   Track excluded coverage explicitly. Fix the primary path before expanding
   features. A stock C-backed executable may serve as a separate oracle.
   Never substitute a C backend for a failing direct build.
-- **Performance** measure B3 before and after removing redundant computation
-  in a single ClientHello. Preserve all offered groups, fresh entropy, full
+- **Performance** keep both B3 controls and the stock comparator when
+  measuring further changes. Profile the two signature checks separately.
+  Preserve all offered groups, fresh entropy, full
   certificate validation, cancellation and the independent stock control.
   Avoid cross-connection state until the consumer can enforce its ownership,
   policy, trust rotation and lifetime. Keep instrumentation in test builds.
