@@ -4,6 +4,7 @@ namespace ddtcp;
 import std;
 import os;
 import https;
+import publication;
 import content;
 import http1;
 import codecs.br.reader;
@@ -16,7 +17,10 @@ struct Lease {
     enabled: bool = false,
     fd: i64 = -1,
     route: i64 = 0,
+    owner: publication::Owner = publication::Owner {},
+    target: u8[..8192] = [],
     generation: i64 = 0,
+    authorized_until: i64 = 0,
     observed: i64 = 0,
     cutoff: i64 = 0,
     uses: i64 = 0,
@@ -32,23 +36,40 @@ fn release(lease: Lease&, c: https::Client&) {
     }
 }
 
+// A worker never lends its TLS state to another worker. An exact receipt
+// for this lane's previous completed job is required even for the same realm.
+fn assign(lease: Lease&, c: https::Client&, realm: i64, head: const publication::Head&,
+          rules: const u8[:], acknowledged: bool) -> bool {
+    if !acknowledged || realm != lease.owner.realm || !publication::same(lease.owner.head, head) ||
+       lease.owner.rules[..] != rules { release(lease, c); }
+    lease.owner = publication::Owner {};
+    if realm <= 0 || head.epoch <= 0 || rules.len == 0 || rules.len > 4096 { return false; }
+    lease.owner.realm = realm;
+    lease.owner.head = head;
+    lease.owner.rules.append(rules);
+    return true;
+}
+
 fn within_window(lease: const Lease&, now: i64, ticks: i64, anchor_end: i64, peer_end: i64) -> bool {
     return now > 0 && now >= lease.observed && now <= anchor_end &&
            now <= peer_end && ticks < lease.cutoff;
 }
 
-fn prepare(lease: Lease&, c: https::Client&, host: const u8[:], port: i64, route: i64,
+fn prepare(lease: Lease&, c: https::Client&, host: const u8[:], port: i64, target: const u8[:], route: i64,
            generation: i64, until: i64) -> bool {
     let now = time_ns() / 1000000000;
     if lease.fd >= 0 && lease.enabled && lease.uses < 64 &&
        generation == lease.generation && route == lease.route && c.port == port &&
-       c.cfg.server_name[..] == host && https::can_reuse(c) &&
+       lease.target[..] == target && c.cfg.server_name[..] == host && https::can_reuse(c) &&
        within_window(lease, now, clock_ns(), until, c.peer_deadline) &&
        linux::wait_one(lease.fd, linux::READ, 0) == 0 { return true; }
     release(lease, c);
     https::reset_retired(c);
     lease.uses = 0;
+    lease.target.clear();
+    if target.len <= lease.target.cap { lease.target.append(target); }
     lease.generation = generation;
+    lease.authorized_until = until;
     lease.route = route;
     lease.observed = now;
     lease.cutoff = clock_ns() + 10000000000;
@@ -71,7 +92,7 @@ fn await_io(fd: i64, event: i64, cancel: i64, deadline: i64, error: u8[>..]&) ->
     }
 }
 
-fn pump(body: coding::Content&, br: brread::Reader&, zs: zsread::Reader&,
+fn pump(lease: const Lease&, body: coding::Content&, br: brread::Reader&, zs: zsread::Reader&,
         fd: i64, cancel: i64, deadline: i64, c: https::Client&, out: u8[>..]&, error: u8[>..]&) -> bool {
     if !await_io(fd, linux::WRITE, cancel, deadline, error) { return false; }
     if linux::socket_error(fd) != 0 { error.append("connect failed"); return false; }
@@ -80,6 +101,14 @@ fn pump(body: coding::Content&, br: brread::Reader&, zs: zsread::Reader&,
         var sent: i64 = 0;
         while sent < out.len {
             if !await_io(fd, linux::WRITE, cancel, deadline, error) { return false; }
+            // A slow handshake or partial send can cross the lease
+            // boundary after dispatch. Never retry on expiry.
+            if lease.enabled && c.state == https::READING &&
+               !within_window(lease, time_ns() / 1000000000, clock_ns(),
+                              lease.authorized_until, c.peer_deadline) {
+                error.append("authorization expired");
+                return false;
+            }
             let n = linux::write(fd, out[sent..]);
             if n == linux::AGAIN || n == linux::INTR { continue; }
             if n <= 0 {
@@ -121,7 +150,7 @@ fn exchange(lease: Lease&, body: coding::Content&, c: https::Client&, out: u8[>.
     // Goose root readers live for exactly one exchange and cannot be nested.
     var br = brread::Reader { wire_left: http1::MAX_BODY, room: http1::MAX_BODY, .. };
     var zs = zsread::Reader { wire_left: http1::MAX_BODY, room: http1::MAX_BODY, .. };
-    let ok = pump(body, br, zs, fd, cancel, deadline, c, out, error);
+    let ok = pump(lease, body, br, zs, fd, cancel, deadline, c, out, error);
     lease.fd = fd;
     lease.uses += 1;
     if !ok || !lease.enabled || !https::can_reuse(c) { release(lease, c); }

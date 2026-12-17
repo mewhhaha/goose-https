@@ -50,7 +50,7 @@ def linker(stage, opt, *, probe=False, bindings=None):
 def build(profile, name="worker", *, costs=False, control=None):
     subprocess.run([sys.executable, ROOT / "tests/check-tools.py"], check=True)
     subprocess.run([sys.executable, ROOT / "scripts/prepare.py"], check=True)
-    stage_worker(session=name == "dd_serial")
+    stage_worker(session=name in ("dd_serial", "dd_managed"), managed=name == "dd_managed")
     for package in ("goose-linux", "goose-codecs"):
         vendor = ROOT / "vendor" / package
         subprocess.run(["sha256sum", "-c", "SHA256SUMS"], cwd=vendor, check=True)
@@ -100,7 +100,7 @@ def build(profile, name="worker", *, costs=False, control=None):
     middle = perf_counter()
     with tempfile.TemporaryDirectory(dir=BUILD) as tmp:
         bindings = None
-        if name == "dd_pool":
+        if name in ("dd_pool", "dd_managed"):
             import affinity
             bindings = affinity.install
         driver = linker(Path(tmp), opt, probe=probe, bindings=bindings)

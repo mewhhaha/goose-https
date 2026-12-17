@@ -9,15 +9,25 @@ import worker_tcp;
 import content;
 import linux.tcp;
 import trust;
+import publication;
+import base64;
 import pool;
 
 // Each Linux worker has independent linear memory and handles one job at a time.
 var snapshot = trustsource::Snapshot {};
+var verified = publication::Verified {};
 var source_key: u8[>..] = [];
 
-fn trust(mode: const u8[:]) -> bool {
+fn trust(mode: const u8[:], lease: const ddtcp::Lease&) -> bool {
     var path: u8[>..] = [];
     arg(1, path);
+    if mode == "goose-managed" {
+        var encoded: u8[>..] = [];
+        var signer: u8[>..] = [];
+        arg(3, encoded);
+        if !lease.enabled || encoded.len != 88 || !base64::decode(signer, encoded[..]) { return false; }
+        return publication::refresh(snapshot, source_key, verified, path[..], signer[..], lease.owner);
+    }
     if mode == "goose-debian" { return trustsource::refresh(snapshot, source_key, "", true, "debian", path[..]); }
     if mode == "goose-rhel" { return trustsource::refresh(snapshot, source_key, "", true, "rhel", path[..]); }
     if mode == "goose-installed" || mode == "goose-bundle" {

@@ -53,6 +53,10 @@ jobs:
           python3 -B tests/dd/serial.py --profile "${{ matrix.profile }}"
           python3 -B tests/dd/persistent.py --profile "${{ matrix.profile }}" --count 5
           python3 -B tests/dd/persistent.py --profile "${{ matrix.profile }}" --count 5 --costs
+      - name: Verify signed publication and four-worker DD lease ownership
+        run: |
+          export PATH="$PWD/build/tools/goose-to-wasm-v2026.6-5-linux-x64/bin:$PWD/build/tools:$PATH"
+          python3 -B tests/dd/managed.py --profile "${{ matrix.profile }}"
       - name: Record DD thread queue capability separately
         run: |
           export PATH="$PWD/build/tools/goose-to-wasm-v2026.6-5-linux-x64/bin:$PWD/build/tools:$PATH"

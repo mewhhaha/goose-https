@@ -28,6 +28,20 @@ def words(channel, count):
     return struct.unpack(f"<{count}I", read(channel, 4 * count))
 
 
+def worker_pids(binary, parent):
+    # /proc/.../children requires CONFIG_CHECKPOINT_RESTORE. Check
+    # the PPID for instances of our own executable on either kernel.
+    pids = []
+    for exe in Path("/proc").glob("[0-9]*/exe"):
+        try:
+            if exe.samefile(binary) and (exe.parent / "stat").read_text().split()[3] == str(parent):
+                pids.append(exe.parent.name)
+        except (FileNotFoundError, PermissionError, ProcessLookupError):
+            continue
+    assert len(pids) == 4, pids
+    return pids
+
+
 def slots(binary, directory, payload, expected, *, rotation=None):
     with ExitStack() as stack:
         events = []
@@ -93,16 +107,7 @@ def slots(binary, directory, payload, expected, *, rotation=None):
         # Hold all four workers during the generation change or slot fill.
         for i in range(1, 5 if rotation else 17):
             submit(i, i, realm=7 + i % 2)
-        # /proc/.../children requires CONFIG_CHECKPOINT_RESTORE. Check
-        # the PPID for instances of our own executable on either kernel.
-        pids = []
-        for exe in Path("/proc").glob("[0-9]*/exe"):
-            try:
-                if exe.samefile(command[0]) and (exe.parent / "stat").read_text().split()[3] == str(proc.pid):
-                    pids.append(exe.parent.name)
-            except (FileNotFoundError, PermissionError, ProcessLookupError):
-                continue
-        assert len(pids) == 4, pids
+        pids = worker_pids(command[0], proc.pid)
         # Require four simultaneous connections before releasing any request.
         class Accepted:
             def __init__(self):

@@ -416,3 +416,20 @@ Run `python3 -B tests/dd/serial.py --profile release` for the consumer
 contract. Run `python3 -B tests/dd/persistent.py --profile release --count 48`
 with and without `--costs` for the two matched connection policies.
 Repeat both tests with `--profile fast`.
+
+### Signed policy and isolated DD worker leases
+
+Run `python3 -B tests/dd/managed.py --profile fast` and repeat with
+`--profile release`. The opt-in [D9 queue](SPEC.md#d9-authenticated-publication-and-queue-ownership)
+uses the real staged DD slot and worker paths. It authenticates a signed
+Debian CA set and per-realm rules against an independently supplied key,
+epoch floor and artifact digest. Reuse requires the exact prior successful
+receipt for the worker, matching realm, route, target and policy, and
+current certificate deadlines. A late cancellation cannot grant reuse.
+No worker shares TLS state.
+
+The fixture uses ephemeral keys and private supervisor input. Production
+signer provisioning, authentication of the controller and durable rollback
+protection remain open. There is no trusted live publisher installed.
+Keep system trust and production traffic on libcurl pending the
+[independent review](SECURITY_REVIEW.md) and consumer release gates.

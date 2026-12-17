@@ -74,7 +74,7 @@ fn attempt(req: const Request&, method: const u8[:], url: const u8[:], body: con
     // attempted transfer, including on certificate and content errors.
     var mode: u8[>..] = [];
     ddhost::mode(mode);
-    if lease.enabled && mode[..] != "goose-installed" { res.error.append("invalid lease policy"); return false; }
+    if lease.enabled && mode[..] != "goose-installed" && mode[..] != "goose-managed" { res.error.append("invalid lease policy"); return false; }
     if mode[..] == "deny-trust" { res.error.append("unsupported trust policy"); return false; }
     if mode[..] == "curl" || mode[..] == "decode" || mode[..] == "system" {
         if !http1::valid_fields(fields[..]) || body.len > http1::MAX_BODY ||
@@ -86,12 +86,12 @@ fn attempt(req: const Request&, method: const u8[:], url: const u8[:], body: con
         return legacy_send(req, method, url, body, res);
     }
     let advertise = mode[..] == "goose-coded";
-    let bundle = mode[..] == "goose-bundle" || mode[..] == "goose-installed" ||
+    let bundle = mode[..] == "goose-managed" || mode[..] == "goose-bundle" || mode[..] == "goose-installed" ||
                    mode[..] == "goose-debian" || mode[..] == "goose-rhel";
     if mode[..] != "goose" && !advertise && !bundle { res.error.append("unknown transport"); return false; }
-    if !ddhost::trust(mode[..]) { res.error.append("missing trust roots"); return false; }
+    if !ddhost::trust(mode[..], lease) { res.error.append("missing trust roots"); return false; }
     var out: u8[>..] = [];
-    if lease.enabled && ddtcp::prepare(lease, c, host, port, ddhost::option(4, 65535),
+    if lease.enabled && ddtcp::prepare(lease, c, host, port, target, ddhost::option(4, 65535),
                                        ddhost::snapshot.generation, ddhost::snapshot.reuse_until) {
         https::again(c, host, port, method, target, fields[..], body, out);
     } else {

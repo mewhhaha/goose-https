@@ -15,11 +15,18 @@ remediation and retest for each item below before any recommendation.
   active enabled and distrusted anchors against each target system's actual
   libcurl configuration, including local overrides, p11-kit and revocation.
   Define the deadline for removal and cancellation of in-flight generations.
+- [ ] Review D9 signature encoding, signer separation, key custody and
+  rotation, deployment-specific audience, authenticated head delivery,
+  restart and crash rollback protection, ACL ownership and clock integrity.
+  Test revocation during active traffic and publication failure recovery.
+- [ ] Audit per-lane receipts, terminal cancellation races, stale and
+  recycled transfer IDs, realm lifetime, queue failure and shutdown.
+  Confirm no socket can carry another tenant’s traffic.
 - [ ] Review D5–D7 bounds, complete parse and rejection, duplicate subjects,
   expired and renewed anchors, clock changes, historical self-signature labels,
   CA constraints, EKU, critical extensions, name constraints, DNS identity and
   alternative paths. Differentially test ambiguous and malformed chains.
-- [ ] Review the single-owner lease, route and realm binding, direct-issuer
+- [ ] Review the single-owner lease, route and realm binding, peer-chain
   expiry calculation, TLS close and wipe, pending data and half-close races.
   Check that idle turnover and cancellation cannot replay a POST. Require
   full path expiry and per-realm ownership before extending reuse.

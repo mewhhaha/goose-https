@@ -633,3 +633,93 @@ Its tests do not establish any HTTPS behavior. Deployment requires a real
 trusted publisher, protected key provisioning, durable rollback protection,
 authenticated controller, operational revocation policy and independent
 review. Keep system trust on stock.
+
+#### D9 publication contract
+
+The [supervisor fixture](tests/dd/managed.py) exercises a closed Debian
+13 inventory checked under D8. The signer is outside the deployment tree.
+Only sign a freshly built, immutable D8 generation after checking the
+complete inventory, bundle, hash directory and applicable local policy.
+Reject an unsupported host before selection. The signed policy contains
+the enabled CA bytes, never private keys. Each worker receives one trusted
+directory grant. The publisher atomically renames the complete regular file
+to `managed.bin` in that directory. The publication limit is 1 MiB total,
+including metadata, with D5 certificate and count bounds.
+
+The v1 wire format is exact. All integers except the first byte are
+signed little-endian 64-bit integers. No padding or unsigned trailers.
+
+| Field | Contract |
+| --- | --- |
+| Signature | One unsigned length byte (8–72) followed by a DER P-256 ECDSA signature over the entire remaining body using SHA-256 |
+| Audience | Eight bytes `DDCAv01\n` including LF, dedicated to the managed DD outbound host |
+| Epoch | Positive, unique per signing domain, strictly increasing on activation |
+| Window | Positive Unix seconds, inclusive start and exclusive end, at most 86,400 seconds |
+| Table | Count 1–16, followed by strictly increasing positive realm IDs, each followed by its rule length and exact DD rule bytes |
+| Rules | 1–4096 bytes per realm, LF-terminated DNS host and explicit decimal port lines. No wildcards. Require byte equality to controller rules and normal DD destination approval |
+| Roots | All remaining bytes form the complete D6 PEM bundle. No partial acceptance |
+
+**Independent inputs.** Provision the uncompressed 65-byte P-256
+verification key through trusted process startup, separately from the
+file grant. The controller must receive the current epoch and SHA-256
+of the exact signed file over an authenticated channel independent of
+the store. It must have an independently protected, durable minimum epoch
+on restart. No key, digest, generation, realm, physical route or policy
+comes from HTTP or guest JSON. Use a dedicated signer per environment.
+Production key custody, provisioning, durable high-water state, reliable
+time and controller authentication are **pending**. Test argv and the
+private parent pipe model those boundaries with disposable keys. Never
+infer a trusted pin from the untrusted file or enable this mode on an
+unmanaged system. This fixture is not a deployment mechanism.
+
+**Activation.** Pause admission, drain or cancel and collect outstanding
+work, durably commit the new head and file, then admit the new generation.
+Refuse updates with active slots, below the startup floor or at or below
+the current epoch. The controller accepts an assignment, never a proof of
+validity. Each worker checks the signed artifact before dispatch. Failure
+rejects that job and retires the connection. Recover by restoring the
+exact committed file or authorizing a higher epoch. No automatic downgrade
+or stock retry. Missing startup prerequisites cannot start a transfer.
+Key rotation requires drained workers and a new authenticated startup.
+
+[publication.goose](integrations/dd/publication.goose) reopens the
+artifact every time. Only exact bytes, signer, authorized head and valid
+time window permit reusing a verified snapshot. Recheck realm and rules
+on hits. The staged controller serializes head changes. A concurrent
+file replacement before activation can cause denial, never selection of
+the wrong generation. Recheck validity before writes of HTTP data after
+a slow handshake or a partial send. Retire conservatively when the peer
+deadline cannot be bounded. A request already sent cannot be recalled.
+Bound idle reuse at dispatch. Idle connections are closed on the next
+ineligible assignment or shutdown. Immediate idle revocation needs a
+production control channel or a drained worker restart.
+
+#### D9 queue acceptance
+
+[stage.py](tests/dd/stage.py) instruments the pinned DD queue in the
+build tree only. Preserve its 16 slots, four workers, ACL, JSON handling,
+qput, notifications, cancellation and join. Add the trusted head, realm,
+transfer ID and four receipt IDs to each bounded task. Each worker owns
+one local client and socket, never passed through the queue. It may reuse
+only if the task carries the exact previous successful receipt for that
+lane, with identical realm, rule bytes, head, worker-local trust generation,
+logical host, port, origin-form target including query and loopback route.
+B7/B8 limits apply. Reject stale slot IDs. A queued request submitted before
+its predecessor is collected cannot reuse that connection. A late cancel
+suppresses delivery and grants no receipt. Cancel outstanding work before
+shutdown, drain terminal results, retire all leases, then join. The fixture
+limits requests to 57,344 bytes plus 4,096 rule bytes, results to 61,440
+bytes and test cancellation commands to one-byte IDs. It does not extend
+the 65,536-byte Linux queue or implement the separate Linux socket lanes.
+
+Run `python3 -B tests/dd/managed.py --profile fast`, then repeat with
+`--profile release`. Hold three workers through TCP accept to force
+specific reuse and rejection decisions on the fourth. Test actual
+same-lane reuse, realm and target changes, unsigned rules, denied egress,
+queued, active and late cancellation, stale cancellation IDs, no receipts,
+all four workers through a policy change and CA removal, wrong signer,
+digest, missing key or floor, stale, malformed, expired and future policies,
+expiry mid-handshake, restoration and shutdown with active and uncollected
+work. Check no unexpected TCP or HTTP, descriptor counts and joined
+workers. Compare the controlled enabled and removed roots with stock DD.
+D8 independently exercises stock CAINFO and CAPATH in a pinned image.

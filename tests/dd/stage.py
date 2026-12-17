@@ -34,7 +34,7 @@ if __name__ == "__main__":
     fetch()
 
 
-def stage_worker(session=False):
+def stage_worker(session=False, managed=False):
     """Stage pinned DD policy, JSON boundary and request/response helpers."""
     fetch()
     build = DD.parent
@@ -74,6 +74,7 @@ def stage_worker(session=False):
     (build / "worker_host.goose").write_bytes((ROOT / "tests/dd/host.goose").read_bytes())
     (build / "worker_tcp.goose").write_bytes((ROOT / "integrations/dd/tcp.goose").read_bytes())
     (build / "content.goose").write_bytes((ROOT / "integrations/dd/content.goose").read_bytes())
+    (build / "publication.goose").write_bytes((ROOT / "integrations/dd/publication.goose").read_bytes())
     (build / "trust.goose").write_bytes((ROOT / "integrations/dd/trust.goose").read_bytes())
     (build / "fallback.goose").write_bytes((ROOT / "tests/dd/fallback.goose").read_bytes())
     # Preserve the complete worker, queue startup, slot ownership and join.
@@ -84,7 +85,50 @@ def stage_worker(session=False):
     if lifecycle.count(marker) != 1:
         raise ValueError("DD completion queue changed")
     lifecycle = lifecycle.replace(marker, "        bound_result(done);\n" + marker)
+    if managed:
+        lifecycle = managed_workers(lifecycle)
     (build / "slots.goose").write_text(
         "import std;\nimport os;\nimport binary;\nimport linux.wakeup;\n"
         "import worker_entry;\nimport worker_host;\nimport fallback;\n"
         + lifecycle + (ROOT / "tests/dd/slots.goose").read_text())
+
+
+def managed_workers(lifecycle):
+    """Adapt the pinned DD queue in the build tree. Refuse source drift."""
+    def change(before, after):
+        nonlocal lifecycle
+        if lifecycle.count(before) != 1:
+            raise ValueError(f"DD policy staging marker changed {before}")
+        lifecycle = lifecycle.replace(before, after)
+
+    change("struct Transfer {", """struct Transfer {
+    realm: i64 = 0,
+    serial: i64 = 0,
+    head: publication::Head = publication::Head {},
+    receipts: i64[4] = [0; 4],""")
+    change("struct TransferResult {", """struct TransferResult {
+    serial: i64 = 0,
+    lane: i64 = -1,""")
+    change("thread_fn transfer_worker() {", """thread_fn transfer_worker(lane: i64) {
+    var c = https::Client {};
+    var lease = ddtcp::Lease { enabled: true, .. };
+    var previous: i64 = 0;""")
+    change("if task.slot < 0 { http_close();", "if task.slot < 0 { ddtcp::release(lease, c); http_close();")
+    change("var done = TransferResult { slot: task.slot, .. };",
+           "var done = TransferResult { serial: task.serial, lane: lane, slot: task.slot, .. };")
+    change("        transfer_one(task.slot, task.bytes[task.split..], task.bytes[..task.split], done.bytes);",
+           """        let rules = task.bytes[..task.split];
+        if ddtcp::assign(lease, c, task.realm, task.head, rules,
+                         previous > 0 && task.receipts[lane] == previous) {
+            transfer_one(c, lease, task.slot, task.bytes[task.split..], rules, done.bytes);
+        } else { done.bytes.append("{\\"error\\":\\"missing policy assignment\\"}"); }
+        previous = task.serial;""")
+    change("        assert(qput(done));", """        if done.bytes.len < 9 || done.bytes[..9] != "{\\"status\\"" { ddtcp::release(lease, c); }
+        assert(qput(done));""")
+    change("for _ in 4 { transfer_threads.push(thread_spawn(transfer_worker)); }",
+           "for lane in 4 { transfer_threads.push(thread_spawn(transfer_worker, lane)); }")
+    change("var task = Transfer { slot: slot, split: rules.len, .. };",
+           """var task = Transfer { realm: realm, serial: transfer_seq + 1, head: policy_head,
+                          receipts: receipts, slot: slot, split: rules.len, .. };""")
+    return ("import https;\nimport worker_tcp;\nimport publication;\n"
+            "var policy_head = publication::Head {};\nvar receipts: i64[4] = [0; 4];\n" + lifecycle)
