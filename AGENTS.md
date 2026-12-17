@@ -16,8 +16,10 @@ fixtures together.
   Track excluded coverage explicitly. Fix the primary path before expanding
   features. A stock C-backed executable may serve as a separate oracle.
   Never substitute a C backend for a failing direct build.
-- **Next gate** exercise D10 restart, interrupted activation, clock
-  failure and key rotation through the pinned DD transfer pump. Preserve
+- **Next gate** exercise D11 activation on restored DD routes through
+  the shared Linux event loop and codec workers. Inject failed synchronization,
+  supervisor loss, disconnects and deadlines. Keep delivery bounded through
+  the same owner and queue, without an alternate production server. Preserve
   B8 and D9. Keep the serial publisher separate from worker file grants.
   Use independent initialization and an external commitment to test disk
   rollback. A second file on the same rollback domain cannot establish

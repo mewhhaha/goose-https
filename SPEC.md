@@ -867,3 +867,23 @@ partial POST, worker cancellation, response truncation, or a restart.
 A request already on the wire may have committed remotely. No exactly-once
 delivery or rollback of remote effects is implied. The system trust default
 and independent D8 oracle remain unchanged.
+
+### D11. Restored server activation
+
+Require the D10 restart command on Linux x64 with `strace` syscall
+injection available. Run the unmodified state writer with `EIO` on
+the first fsync and separately on the second. Assert the traced names,
+system call order, failure and no acknowledgement. A file sync failure
+must precede rename. A directory sync failure leaves a visible new
+record matching neither an old commitment nor a confirmed transaction.
+Require independent reconciliation and a new successful sync. Missing
+injection support fails the gate. This exercises kernel error returns,
+without simulating physical media or a power outage.
+
+The server checkpoint must compose the shared Linux restored-route
+fixture and codecs scheduler with D9 transfers. Require an admission
+barrier on supervisor loss as well as planned replacement. Stop ingress,
+retire or cancel old work, collect bounded messages and join all owners
+before opening the next generation. Test queued work, backpressure,
+disconnected clients, stalled peers and deadlines. A restored database
+is never authority for a new trust policy. No automatic replay.

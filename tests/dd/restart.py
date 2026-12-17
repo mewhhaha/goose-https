@@ -57,10 +57,15 @@ def exclusive(directory):
         os.close(fd)
 
 
-def transact(writer, state, lock, anchor, target, blob, *, cut=None, accept=True):
+def transact(writer, state, lock, anchor, target, blob, *, cut=None, accept=True, sync_error=None):
     assert len(anchor) == len(target) == 121
     request = anchor + target + struct.pack("<3q", 7, len(RULE), len(blob)) + RULE + blob
     cmd = [writer, "--allow-files", state, "--", state]
+    if sync_error is not None:
+        assert sync_error in (1, 2) and cut is None and accept is False
+        trace = state.parent / "fsync.log"
+        cmd = ["strace", "-o", trace, "-yy", "-e", "trace=fsync,renameat",
+               f"--inject=fsync:error=EIO:when={sync_error}", *cmd]
     # Keep the lock through the child even if the supervisor terminates.
     with subprocess.Popen(cmd, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
                           pass_fds=(lock,)) as proc:
@@ -68,6 +73,14 @@ def transact(writer, state, lock, anchor, target, blob, *, cut=None, accept=True
             if cut is None:
                 out, err = proc.communicate(request, timeout=8)
                 assert proc.returncode == 0 and not err and out in (b"Y", b"N"), (out, err)
+                if sync_error is not None:
+                    calls = trace.read_text().splitlines()
+                    syncs = [line for line in calls if line.startswith("fsync(")]
+                    assert len(syncs) == sync_error and str(state / "pending") in syncs[0], calls
+                    assert "EIO" in syncs[-1] and "(INJECTED)" in syncs[-1], calls
+                    assert sum(line.startswith("renameat(") for line in calls) == sync_error-1, calls
+                    if sync_error == 2:
+                        assert f"<{state}>" in syncs[-1] and "= 0" in syncs[0], calls
                 success = out == b"Y"
                 if accept is not None:
                     assert success == accept
@@ -122,6 +135,26 @@ def crash_cases(writer, cuts, root, first, second):
             assert (state / "current").read_bytes() == new
             transact(writer, state, lock, new, old, first.blob, accept=False)
         print("ok interrupted writer", chr(phase), "new" if renamed else "old", "restart and reconcile")
+
+
+def sync_cases(writer, root, first, second):
+    for step in (1, 2):
+        state = root / f"sync-{step}"
+        state.mkdir(mode=0o700)
+        now = int(time.time())
+        old, new = first.record(now-1), second.record(now)
+        durable(state, "current", old)
+        with exclusive(state) as lock:
+            transact(writer, state, lock, old, new, second.blob, sync_error=step, accept=False)
+            assert (state / "current").read_bytes() == (old if step == 1 else new)
+            if step == 2:
+                # The rename is visible but the directory was not synced.
+                # No local observation can resolve the uncertain commit.
+                transact(writer, state, lock, old, new, second.blob, accept=False)
+            approved = old if step == 1 else new
+            transact(writer, state, lock, approved, new, second.blob)
+            assert (state / "current").read_bytes() == new
+        print("ok injected fsync EIO", "file" if step == 1 else "directory", "no acknowledgement")
 
 
 def reject_cases(writer, root, first, second, key, replacement):
@@ -347,6 +380,7 @@ def run(profile):
         second = Policy(11, signer, sign(key, pem, 11))
         replacement = Policy(12, successor, sign(other, pem, 12, table=[(7, RULE), (8, RULE)]))
         crash_cases(writer, cuts, root, first, second)
+        sync_cases(writer, root, first, second)
         reject_cases(writer, root, first, second, key, replacement)
         live_cases(writer, managed, stock, root, first, second, replacement, key)
 

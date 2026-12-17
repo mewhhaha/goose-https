@@ -20,7 +20,7 @@ jobs:
       - name: Install test dependencies
         run: |
           apt-get update
-          apt-get install -y --no-install-recommends ca-certificates git curl openssl patch python3
+          apt-get install -y --no-install-recommends ca-certificates git curl openssl patch python3 strace
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
         with:
           persist-credentials: false

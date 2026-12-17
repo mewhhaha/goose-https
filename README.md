@@ -438,7 +438,8 @@ Keep system trust and production traffic on libcurl pending the
 
 ### Policy restart and crash tests
 
-Run `python3 -B tests/dd/restart.py --profile fast` and repeat with
+Install `strace` for Linux syscall injection. Run
+`python3 -B tests/dd/restart.py --profile fast` and repeat with
 `--profile release`. [D10](SPEC.md#d10-generation-transaction-and-threat-model)
 exercises a direct AOT state writer in a private temporary directory.
 The tests interrupt six write stages and distinguish restart recovery from
