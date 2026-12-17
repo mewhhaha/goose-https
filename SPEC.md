@@ -2073,3 +2073,16 @@ tags, unsupported tag sizes, excess work and invalid dimensions. Require
 no previous result after failure, isolation of caller buffers, rejection
 on signalled watch or deadline, and recovery on subsequent valid frames.
 Both direct profiles must pass. No approval for production key material.
+
+### D32 JS bridge and complete registration
+
+Use [the D32 reproduction](DD_ABI.md#d32-js-and-full-native-registration).
+Require exact DD JS digest, sign, verify, deriveBits, seal and open results
+including empty plaintext. Test input mutation after key import, nonextractable
+keys, incompatible usages, corrupt tags, unsupported tags and hashes,
+integer wrapping, excessive frame and work, rejected call 33 and next-turn
+recovery. Revoke a queued job and require no observer result, no socket and
+a joined isolate. Repeat all D29 checks on the same registered runtime.
+The private full-link gate requires all eleven calls bound, static server
+usage, and the existing SQL and encoder checks. Keep D27/D28 as negative
+controls. Private full linking is separate from the CI JS subset.

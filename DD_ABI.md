@@ -1,6 +1,6 @@
 # DD native HTTP and WebCrypto handoff
 
-**Full DD link blocked. Keep production on the existing providers.**
+**Disposable registration only. Keep production on the existing providers.**
 This boundary matches [goose-linux L51](https://github.com/mewhhaha/goose-linux/blob/15dd7e959f1723025763bd7c48659a99f1ec261c/HOST_ABI.md)
 and [DD ca6dff2](https://github.com/mewhhaha/dd/tree/ca6dff2f2a5a09cafd2ce8e27f53ab5fccdcbeae).
 L51 registers the three encoder imports when its pinned codecs checkout
@@ -246,3 +246,46 @@ The generator requires Node v24.22.3 with OpenSSL 3.5.9. Both direct
 profiles consume its digest-pinned public vectors offline. Generation
 is a separate local reference check. D30 tests only DD's stock C provider.
 D27 and D28 remain negative controls for builds omitting registration.
+
+## D32 JS and full native registration
+
+[The registration](tests/dd/register_evp.py) adds no general guest ABI.
+The trusted scheduler passes the generation watch at isolate startup.
+An unarmed scheduler passes −1, denying all op 13 calls. Inputs and
+outputs stay local to the synchronous isolate. No key is put on an
+HTTP or JS scheduler queue. A turn admits at most 32 bridge calls
+within one second of the turn start, including error attempts at the
+provider. Check the watch and absolute deadline before decoding, after
+the primitive and before releasing the encoded result. Discard raw
+buffers and the adapter's base64 copies after use. The ES VM still owns
+the original strings and CryptoKey bytes.
+
+The staged JS wrapper checks the 65,536-byte payload before encoding and
+rejects nonintegral or oversized iterations and non-byte-aligned or
+oversized bit lengths before DD's integer conversions. Excessive work or
+unsupported parameters fail without retry. DD maps a null bridge reply to
+OperationError. Key access and unsupported algorithms retain DD's own
+InvalidAccessError and NotSupportedError paths. This covers the named
+operations only. Random generation, all WebCrypto specification coercions,
+untrusted worker deployments and cumulative resource policy for a service
+remain outside the contract.
+
+Use the same sources as D28. The HTTP-only run must still return 77.
+With both providers selected, require zero unresolved DD imports and
+the actual full static ELF executing its usage path.
+
+```sh
+set -e
+for p in fast release; do
+  python3 -B tests/dd/js_fetch.py --profile "$p"
+  python3 -B tests/dd/full_http.py --webcrypto --profile "$p" \
+    --sources ../goose-linux ../goose-codecs ../goose-sqlite
+done
+```
+
+The first command uses the real DD JS runtime subset with fixture signal
+hooks. The second retains L51's compiler trace, Wasm signature checks,
+static ELF audit and separate registered SQL/KV/encoder probe. It launches
+the full server with an empty environment and `--help`. This exercises
+argument parsing only. It cannot demonstrate live server storage, deployed
+JS execution or an authorized production startup.

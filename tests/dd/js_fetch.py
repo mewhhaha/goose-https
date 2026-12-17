@@ -12,6 +12,7 @@ import subprocess
 import tempfile
 import time
 
+from evp import vectors
 from fencing import pause
 from js_build import build
 from managed import RULE, issuer, sign
@@ -202,6 +203,42 @@ def deadlines(js, root):
     print("DD JS fetch deadlines at dequeue, DNS, partial response and delayed delivery",flush=True)
 
 
+def webcrypto(js):
+    answers = {label:value.hex() for label,_,_,value,_ in vectors()}
+    hashes, kdfs, gcm = [], [], []
+    for name in ("SHA-1","SHA-256","SHA-384","SHA-512"):
+        hashes.extend([answers[name],answers["HMAC "+name+" 20"],True,False])
+        kdfs.extend([answers["PBKDF2 "+name+" 20"],
+                     "OperationError" if name=="SHA-1" else answers["HKDF "+name+" 42"]])
+    for n in ("16","32"):
+        gcm.extend([answers["GCM "+n+" 16 seal"],"00"*16,*["OperationError"]*3,
+                    answers["GCM "+n+" 0 seal"],""])
+    errors = ["InvalidAccessError","InvalidAccessError","NotSupportedError",
+              *["OperationError"]*7,answers["PBKDF2 SHA-256 20"]]
+    for seq,expected in enumerate((hashes,kdfs,gcm,errors,["ok"]*32+["OperationError"],
+                                   [answers["SHA-256"]]),1):
+        js.command(b"k",seq)
+        result = js.result()
+        assert result == dict(id=seq,results=expected), result
+        js.stats(0)
+    print("DD JS WebCrypto digest, sign/verify, deriveBits, GCM, key isolation, exceptions and turn limit",flush=True)
+
+
+def revoked_crypto(host, policy):
+    assert host.activate(policy)
+    js = host.running
+    js.children = [js.isolate]
+    with ExitStack() as hold:
+        pause(hold,[int(js.isolate)])
+        js.command(b"k",2)
+        js.command(b"s",0)
+        assert js.result() == [0,0,0,1]
+        host.guard.stdin.close()
+        assert host.guard.wait(timeout=2) == 0
+    host.drain()
+    print("DD JS revoked queued crypto work, no delivery or egress, isolate joined",flush=True)
+
+
 def cases(writer, binary):
     with tempfile.TemporaryDirectory() as tmp, ExitStack() as stack:
         root = Path(tmp)
@@ -215,6 +252,7 @@ def cases(writer, binary):
         host = Supervisor(stack,root,writer,binary,services,controller=launch)
         assert host.activate(policy)
         js = host.running
+        webcrypto(js)
         js.fetch(1)
         with js.request(root) as peer:
             peer.sendall(b"HTTP/1.1 103 Early Hints\r\nX-Result: hidden\r\n\r\n"
@@ -289,6 +327,7 @@ def cases(writer, binary):
             peer.sendall(PARTIAL)
             host.drain()
             closed(peer)
+        revoked_crypto(host,policy)
         print("DD JS fetch truncated body, return bound, revocation, join and no replay",flush=True)
 
 

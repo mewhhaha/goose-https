@@ -33,8 +33,10 @@ supports an independent review. It is not an approval.
   detection, full JS delivery and original-linker thread support remain open.
 - [D27 and D28](DD_ABI.md) separate the unregistered baseline from
   the six source bindings. CI runs the real JS fetch subset. Require
-  separate private L51 runs, inspect their five remaining EVP signatures,
-  and require independently reviewed providers before full server testing.
+  separate private L51 runs. Compare the five remaining EVP signatures
+  in the HTTP-only control with the D32 full registration and require
+  actual static ELF usage. Check the D31 caps, key handling and watch
+  cancellation. Require independent review before deployment.
 - [D30](DD_ABI.md#d30-stock-webcrypto-reference) checks only the old
   native provider. Require candidate comparisons through DD's wrapper
   and a successful full link separately. The standalone C oracle is

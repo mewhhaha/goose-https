@@ -27,7 +27,7 @@ fn main() {
     assert(!route::permit(ip,0,0) && !route::permit(ip,65536,65536));
     g_rt.str_buf.append(route::RULES);
     js_slots.push(JsSlot { realm:7, instance:7, rules_len:route::RULES.len, .. });
-    js_slots[0].thread = thread_spawn(js_thread,0,false,js_limit);
+    js_slots[0].thread = thread_spawn(js_thread,0,false,js_limit,crypto_watch());
     let watch_fd = ddhost::generation_watch();
     var set = linux::PollSet {};
     assert(linux::watch(set,fd,linux::READ) == 0);
@@ -49,6 +49,7 @@ fn main() {
             } else {
                 var msg = JsPacket { kind:JS_SIGNAL, id:cmd[1] as i64, .. };
                 if cmd[0] == 'c' { js_pack(msg,"__cancel","","",""); }
+                else if cmd[0] == 'k' { js_pack(msg,"__evp","","",""); }
                 else { js_pack(msg,"__probe","check?q=1","",""); }
                 js_post(0,msg);
             }

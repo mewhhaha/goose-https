@@ -1,9 +1,10 @@
-"""Select DD's real JS runtime, fetch bridge and worker queues. No WebCrypto."""
+"""Select DD's real JS runtime, fetch bridge and worker queues and WebCrypto."""
 from pathlib import Path
 import shutil
 import tempfile
 
 from register_http import install, replace
+import register_evp
 from server_build import BUILD, VENDOR, compile_server, packages
 
 HERE = Path(__file__).parent
@@ -11,6 +12,7 @@ HERE = Path(__file__).parent
 
 def select(src):
     install(src)
+    register_evp.bridge(src)
     path = src/"dd_worker.goose"
     s = path.read_text()
     def part(begin, end):
@@ -19,8 +21,10 @@ def select(src):
 
     wasm = (src/"dd_wasm.goose").read_text()
     js = src/"dd_web_runtime.js"
-    js.write_text(replace(js.read_text(),"\n})();\n","\n"+(HERE/"js_fetch.js").read_text()+"})();\n"))
+    js.write_text(replace(js.read_text(),"\n})();\n","\n"+(HERE/"js_fetch.js").read_text()+(HERE/"js_evp.js").read_text()+"})();\n"))
     code = (part("import std;", "import dd_common;") + """
+import platform.crypto;
+import dd_evp;
 import dd_isolates;
 import dd_outbound;
 import wtime.decode.reader;
@@ -32,7 +36,7 @@ var g_rt = TestRuntime {};
           + "\n" + part("const WEB_RUNTIME_JS:", "struct WorkerEntry")
           + part("fn host_leaf(", "fn rt_push_str(")
           + part("fn host_init(", "fn rt_schedule_expiry(")
-          + part("recursive fn native_host(", "    if op == 13 {")
+          + part("recursive fn native_host(", "    if op == 14 {")
           + """    if op != 19 && op != 11 && op != 29 && op != 90 { return v_undef(), false; }
 """ + part("    if op == 19 {\n        let realm = realm_now", "    let field2 = msg.data[msg.first..msg.second];")
           + """    if op == 90 {

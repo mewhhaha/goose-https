@@ -11,9 +11,9 @@ need independent review and interoperability testing before deployment.
 
 See the [review packet](REVIEW.md) for the evidence and open deployment gates.
 
-The [DD native handoff](DD_ABI.md) binds six HTTP calls in a disposable
-build and exercises DD JS fetch on a closed DNS and TLS fixture. Five
-unresolved WebCrypto imports still block the complete native server.
+The [DD native handoff](DD_ABI.md) binds six HTTP and five WebCrypto calls
+in a disposable build. It exercises a bounded crypto subset and DD JS
+fetch on a closed DNS and TLS fixture. Production use remains blocked.
 
 ## Run the tests
 

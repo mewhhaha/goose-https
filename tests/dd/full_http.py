@@ -13,7 +13,27 @@ from register_http import replace
 from stage import ROOT
 
 
-def run(profile, linux, codecs, sqlite):
+def require_link(code):
+    # The original L51 gate requires a specific failure. Replace just that
+    # expectation when both providers are selected. Keep its raw Wasm
+    # imports, static ELF, compiler trace and registered guest audit.
+    code = replace(code, '    with tempfile.TemporaryDirectory() as tmp:', '    missing = {}\n    with tempfile.TemporaryDirectory() as tmp:')
+    start = code.index('        if p.returncode != 4')
+    end = code.index('        tools = native_audit.check_compiler',start)
+    code = code[:start]+"""        if p.returncode != 0 or lines or not (stage/"native.elf").exists():
+            raise SystemExit(f"registered link failed {p.returncode} {p.stderr[-3500:]!r}")
+        native_audit.static_elf(stage/"native.elf")
+        server = subprocess.run([stage/"native.elf","--","--help"],cwd=work,env={},
+                                capture_output=True,timeout=15,check=True)
+        assert not server.stderr and server.stdout.startswith(b"Usage: dd_server "),server
+        print("Full static DD ELF, --help passed with empty environment",flush=True)
+"""+code[end:]
+    start = code.index('        print("::warning::BLOCKED')
+    end = code.index('if __name__ ==',start)
+    return code[:start]+'        print("All eleven DD HTTP and EVP call sites bound",flush=True)\n\n'+code[end:]
+
+
+def run(profile, linux, codecs, sqlite, *, webcrypto=False):
     compare_linux(linux)
     data = subprocess.check_output(["git", "-C", linux, "archive", LINUX])
     cache = ROOT/"build"/"l51-inputs"
@@ -31,13 +51,17 @@ def run(profile, linux, codecs, sqlite):
         code = replace(code, '        trace = work/"compile.trace"',
                        '        subprocess.run([sys.executable, "-B", os.environ["REGISTER_HTTP"], tree], check=True)\n'
                        '        trace = work/"compile.trace"')
+        if webcrypto:
+            code = require_link(code)
         path.write_text(code)
         env = dict(os.environ, GOOSE_OPT="-O0" if profile == "fast" else "-O2",
                    GOOSEW_DAEMON="0", TMPDIR=str(tree), BUILD_OUT=str(cache),
-                   REGISTER_HTTP=str(Path(__file__).with_name("register_http.py").resolve()))
+                   REGISTER_HTTP=str(Path(__file__).with_name("register_evp.py" if webcrypto else "register_http.py").resolve()))
         # Cache only verified downloads, on the same filesystem as TMPDIR.
         subprocess.run([sys.executable,"-B",path,"--check-blocker",sqlite.resolve(),codecs.resolve()],
                        cwd=tree, env=env, check=True, timeout=660)
+    if webcrypto:
+        return 0
     print("BLOCKED full DD after HTTP registration. Five WebCrypto imports remain.", flush=True)
     return 77
 
@@ -48,5 +72,6 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser()
     parser.add_argument("--profile", required=True, choices=["fast","release"])
     parser.add_argument("--sources", required=True, nargs=3, type=Path, metavar=("LINUX","CODECS","SQLITE"))
+    parser.add_argument("--webcrypto", action="store_true",help="Require the complete registered link")
     args = parser.parse_args()
-    sys.exit(run(args.profile, *args.sources))
+    sys.exit(run(args.profile, *args.sources, webcrypto=args.webcrypto))

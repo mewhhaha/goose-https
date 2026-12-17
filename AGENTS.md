@@ -13,8 +13,8 @@ fixtures together.
 
 - **DD providers** keep [D27](DD_ABI.md) aligned with the pinned Linux
   registration inventory. Preserve D28 and D29 queue and delivery
-  tests. Next exercise the D31 bounded provider through real DD JS and
-  the private full link. Retain D27 and D28 as negative controls. Long term
+  tests. Next run the same D32 JS cases inside the private full-link
+  fixture. Retain D27 and D28 as negative controls. Long term
   require a complete server, independent DNS and trust evidence, and
   JS delivery through the admitted production launcher.
   Never satisfy an import with a placeholder or substitute TLS primitive.
