@@ -1,9 +1,9 @@
 # DD native HTTP and WebCrypto handoff
 
 **Disposable registration only. Keep production on the existing providers.**
-This boundary matches [goose-linux L51](https://github.com/mewhhaha/goose-linux/blob/15dd7e959f1723025763bd7c48659a99f1ec261c/HOST_ABI.md)
+This boundary matches [goose-linux L56](https://github.com/mewhhaha/goose-linux/blob/e1707199e9fc56faf45a99bb80ef722e93554f70/HOST_ABI.md)
 and [DD ca6dff2](https://github.com/mewhhaha/dd/tree/ca6dff2f2a5a09cafd2ce8e27f53ab5fccdcbeae).
-L51 registers the three encoder imports when its pinned codecs checkout
+L56 registers the three encoder imports when its pinned codecs checkout
 is present. The baseline leaves eleven imports. This is an ABI
 reference pin only. [The restored server](tests/dd/combined.py) retains
 its own tested Linux, codecs and SQLite source pins.
@@ -81,7 +81,7 @@ The parser captures bounded raw status and header blocks on request so
 DD selects final headers itself. Queue payload, rules and return bytes
 are capped at 57,344, 4,096 and 61,440 respectively.
 
-The [private experiment](tests/dd/full_http.py) runs L51's SQL, encoder,
+The [private experiment](tests/dd/full_http.py) runs L56's SQL, encoder,
 guest, compiler trace and exact Wasm import checks. It inserts this
 registration after the encoder installation. Only the five EVP functions
 below may remain unresolved. A full ELF or any diagnostic drift fails.
@@ -94,10 +94,10 @@ are excluded. This exercises a real promise through the worker pool,
 without claiming a running full server or arbitrary worker support.
 
 Run from this repository with [the test toolchain](REVIEW.md#reproduction).
-Use local histories containing Linux L51 above, codecs
-`eebb064cd85299176fb1c410e9edee93063731c3` and SQLite
-`b7a3c7bb77750ef1b9fb60545cf27a4fcdf778b9`. The private experiment
-uses L51's own pinned tools. The required JS run uses the HTTPS pins.
+Use local histories containing Linux L56 above, codecs
+`95ad733dc568297299f85fda188fe53e69a72ba6` and SQLite
+`0febbd826e4d1073704b38f09e74f9db339af36f`. The private experiment
+uses L56's own pinned tools. The required JS run uses the HTTPS pins.
 
 ```sh
 set -e
@@ -154,7 +154,7 @@ helpers as a WebCrypto provider. No substitute or dummy provider is included.
 ## Reproduce D27
 
 Use [the pinned toolchain](REVIEW.md#reproduction). Run each command with
-the private Linux history containing the L51 commit.
+the private Linux history containing the L56 commit.
 
 ```sh
 python3 -B tests/dd/dd_abi.py --profile fast --linux ../goose-linux
@@ -284,7 +284,7 @@ done
 ```
 
 The first command uses the real DD JS runtime subset with fixture signal
-hooks. The second retains L51's compiler trace, Wasm signature checks,
+hooks. The second retains L56's compiler trace, Wasm signature checks,
 static ELF audit and separate registered SQL/KV/encoder probe. It launches
 the full server with an empty environment and `--help`. This exercises
 argument parsing only. It cannot demonstrate live server storage, deployed
@@ -316,7 +316,7 @@ D32 build omits the entry and observation hooks entirely.
 The test injects JS signals and reads results through fixture op 90.
 It does not load worker code from a production deployment, serve public
 traffic, open a live DD storage cluster or provision a production broker.
-L51's SQL/KV and encoder probe remains a separate executable. The
+L56's SQL/KV and encoder probe remains a separate executable. The
 private source comparison and both full builds are mandatory local
 evidence. CI uses the smaller public-source JS selection. Never ship
 the test entry, observer, fixture roots or resolver.

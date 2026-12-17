@@ -33,7 +33,7 @@ supports an independent review. It is not an approval.
   detection, full JS delivery and original-linker thread support remain open.
 - [D27 and D28](DD_ABI.md) separate the unregistered baseline from
   the six source bindings. CI runs the real JS fetch subset. Require
-  separate private L51 runs. Compare the five remaining EVP signatures
+  separate private L56 runs. Compare the five remaining EVP signatures
   in the HTTP-only control with the D32 full registration and require
   actual static ELF usage. Repeat with [D33](DD_ABI.md#d33-full-server-js-exercise)
   to exercise the full isolate and scheduler through test signals.

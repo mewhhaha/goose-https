@@ -13,8 +13,8 @@ from native import BUILD, GOOSEW, ROOT, linker
 from server_build import packages
 from stage import REV
 
-LINUX = "15dd7e959f1723025763bd7c48659a99f1ec261c"
-PROBE_SHA = "20ceb1f50978b87c2085f846e17f591ab28abae85dfd0313bc24ab85456f9d74"
+LINUX = "e1707199e9fc56faf45a99bb80ef722e93554f70"
+PROBE_SHA = "75f40b838598882b90cfbafa3012ae82120f783c8e0aca00a98f0d58be4239c1"
 EXPECTED = {
     "http_perform": (11, "I64"), "http_size": (1, "I64"), "http_take": (3, ""),
     "http_authority": (4, "I64"), "http_cancel_set": (2, ""), "http_close": (0, ""),

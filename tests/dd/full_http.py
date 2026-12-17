@@ -1,4 +1,4 @@
-"""D28. Apply the opt-in HTTP registration to the pinned private Linux L51 gate."""
+"""D28. Apply the opt-in HTTP registration to the pinned private Linux L56 gate."""
 import argparse
 import io
 import os
@@ -14,10 +14,10 @@ from stage import ROOT
 
 
 def require_link(code, exercise):
-    # The original L51 gate requires a specific failure. Replace just that
+    # The original L56 gate requires a specific failure. Replace just that
     # expectation when both providers are selected. Keep its raw Wasm
     # imports, static ELF, compiler trace and registered guest audit.
-    code = replace(code, '    with tempfile.TemporaryDirectory() as tmp:', '    missing = {}\n    with tempfile.TemporaryDirectory() as tmp:')
+    code = replace(code, '        trace = work/"compile.trace"', '        assert https is not None and len(missing) == 5\n        missing = {}\n        trace = work/"compile.trace"')
     start = code.index('        if p.returncode != 4')
     end = code.index('        tools = native_audit.check_compiler',start)
     code = code[:start]+"""        if p.returncode != 0 or lines or not (stage/"native.elf").exists():
@@ -50,13 +50,10 @@ def run(profile, linux, codecs, sqlite, *, webcrypto=False, exercise=False):
             archive.extractall(tree, filter="data")
         (tree/"build").symlink_to(cache)
         path = tree/"integration/full_dd_native.py"
-        code = replace(path.read_text(), "    with tempfile.TemporaryDirectory() as tmp:", """    assert codecs is not None
-    missing = {k:v for k,v in missing.items() if not k.startswith("http_")}
-    assert len(missing) == 5 and all(k.startswith("evp_") for k in missing)
-    with tempfile.TemporaryDirectory() as tmp:""")
-        code = replace(code, '        trace = work/"compile.trace"',
-                       '        subprocess.run([sys.executable, "-B", os.environ["REGISTER_HTTP"], tree], check=True)\n'
-                       '        trace = work/"compile.trace"')
+        # L56 owns the --https selector. Test this checkout at its registration
+        # point instead of staging its older HTTP-only archive a second time.
+        code = replace(path.read_text(), '            http_registration.install(work, https, tree)',
+                       '            subprocess.run([sys.executable, "-B", os.environ["REGISTER_HTTP"], tree], check=True)')
         if webcrypto:
             code = require_link(code, exercise)
         path.write_text(code)
@@ -67,7 +64,8 @@ def run(profile, linux, codecs, sqlite, *, webcrypto=False, exercise=False):
             env.update(REGISTER_HTTP=str(Path(__file__).with_name("full_js.py").resolve()),
                        JS_CASES=str(Path(__file__).with_name("js_fetch.py").resolve()),JS_PROFILE=profile)
         # Cache only verified downloads, on the same filesystem as TMPDIR.
-        subprocess.run([sys.executable,"-B",path,"--check-blocker",sqlite.resolve(),codecs.resolve()],
+        subprocess.run([sys.executable,"-B",path, *([] if webcrypto else ["--check-blocker"]),
+                        sqlite.resolve(),codecs.resolve(),"--https",ROOT],
                        cwd=tree, env=env, check=True, timeout=660)
     if webcrypto:
         return 0

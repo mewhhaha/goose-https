@@ -2096,3 +2096,12 @@ before the same server ELF runs test signals through its actual isolate
 and scheduler. Reject missing private inputs, compiler or import drift,
 an unsuccessful native link or partial JS output. Keep hosted CI and
 private evidence distinct. Live deployment remains out of scope.
+
+### D34 Shared native registration
+
+Run D28 and D33 through the pinned Linux L56 selector in [DD_ABI.md](DD_ABI.md).
+Preserve Linux's import and compiler audit, static server usage, fragmented
+encoder probe, 32 registered replies, batched KV resume and cancellation
+of proposal 43 followed by readback of 42. Require all child processes to
+exit. Test the HTTPS registration from this checkout. Linux's own HTTP-only
+pin and socket fixture remain separate controls.
