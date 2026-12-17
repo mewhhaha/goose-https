@@ -2127,3 +2127,11 @@ HKDF SHA-1 explicitly. Require fresh keys after cancellation, replacement
 and rollback, including a new instance of the same realm. Reject a
 pending result and a queued call on publication. No extra reply, network
 activity, surviving child or outstanding service lease is acceptable.
+
+### D37 Composed socket gate
+
+Require the [L56 socket variant](DD_ABI.md#d37-companion-socket-probe)
+in addition to D34's registered KV run. Run the same D36 executable
+checks and the unmodified sibling socket suite on both profiles.
+Keep the guest's disposable write permissions separate. An HTTP-only
+link, a partial socket suite or an absent JS result must fail.

@@ -392,3 +392,32 @@ The exercise does not call the storage-backed deploy or rollback API,
 transport a JS object reference across processes, or prove heap erasure.
 The service protocol carries bytes. There is no transferable native key
 handle. Read [the review checklist](REVIEW.md) before extending this scope.
+
+## D37 Companion socket probe
+
+Repeat D33 with the additional selector below. Keep the ordinary
+registered KV and encoder tests as a separate required run.
+
+```sh
+set -e
+for p in fast release; do
+  python3 -B tests/dd/full_http.py --webcrypto --exercise-js --sockets \
+    --profile "$p" --sources ../goose-linux ../goose-codecs ../goose-sqlite
+done
+```
+
+Use the same L56 source archive, full static link, compiler trace,
+Wasm import checks, JS module tests and supervisor gates. L56 restricts
+its writable socket probe to the disposable `--check-blocker` selector.
+The registered provider path still requires a successful native link
+and zero unresolved imports. The extra switch selects Linux's own
+socket and grouped Memory tests in the **separate** registered guest.
+Only the disposable guest receives writable fixture directories.
+DD's full CLI and JS runs retain their existing permissions.
+
+Linux drives normal, reset, half-close and worker-loss cases against
+real loopback sockets. Its independent reference checks SQLite state,
+restart, WAL and integrity, including grouped Memory delivery. No step
+routes JS WebCrypto through the storage guest. These results cannot
+prove persistent key isolation, live control-plane rollback, arbitrary
+concurrent storage access or whole-device crash safety.

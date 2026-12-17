@@ -14,9 +14,9 @@ fixtures together.
 - **DD providers** keep [D27](DD_ABI.md) aligned with the pinned Linux
   registration inventory. Preserve D28 and D29 queue and delivery
   tests and both full-link variants. Keep the D36 shared module and
-  two-epoch publication checks. Next combine the verified Linux socket
-  probe with the full provider gate, then exercise persisted deployment
-  and rollback through the original DD control plane. Avoid a second
+  two-epoch publication checks alongside the D37 Linux socket probe.
+  Next exercise persisted deployment and rollback through the original
+  DD control plane. Avoid a second
   key registry because DD already owns each key in its isolate.
   Retain D27 and D28 as negative controls. Long term
   require a complete server, independent DNS and trust evidence, and

@@ -39,7 +39,9 @@ def require_link(code, exercise):
     return code[:start]+checks+"\n"+code[end:]
 
 
-def run(profile, linux, codecs, sqlite, *, webcrypto=False, exercise=False):
+def run(profile, linux, codecs, sqlite, *, webcrypto=False, exercise=False, sockets=False):
+    if sockets and not exercise:
+        raise ValueError("the socket probe requires the full instrumented gate")
     compare_linux(linux)
     data = subprocess.check_output(["git", "-C", linux, "archive", LINUX])
     cache = ROOT/"build"/"l51-inputs"
@@ -64,7 +66,11 @@ def run(profile, linux, codecs, sqlite, *, webcrypto=False, exercise=False):
             env.update(REGISTER_HTTP=str(Path(__file__).with_name("full_js.py").resolve()),
                        JS_CASES=str(Path(__file__).with_name("js_fetch.py").resolve()),JS_PROFILE=profile)
         # Cache only verified downloads, on the same filesystem as TMPDIR.
-        subprocess.run([sys.executable,"-B",path, *([] if webcrypto else ["--check-blocker"]),
+        # L56 restricts its writable socket probe to the disposable selector.
+        # require_link above still enforces a complete native link and all
+        # audits when the registered providers are selected.
+        options = ["--check-blocker","--sockets"] if sockets else ([] if webcrypto else ["--check-blocker"])
+        subprocess.run([sys.executable,"-B",path,*options,
                         sqlite.resolve(),codecs.resolve(),"--https",ROOT],
                        cwd=tree, env=env, check=True, timeout=660)
     if webcrypto:
@@ -81,7 +87,10 @@ if __name__ == "__main__":
     parser.add_argument("--sources", required=True, nargs=3, type=Path, metavar=("LINUX","CODECS","SQLITE"))
     parser.add_argument("--webcrypto", action="store_true",help="Require the complete registered link")
     parser.add_argument("--exercise-js",action="store_true",help="Add test-only JS entry to the registered build")
+    parser.add_argument("--sockets", action="store_true",help="Run L56's disposable socket probe in place of the KV probe")
     args = parser.parse_args()
+    if args.sockets and not args.exercise_js:
+        parser.error("--sockets requires --exercise-js")
     if args.exercise_js and not args.webcrypto:
         parser.error("--exercise-js requires --webcrypto")
-    sys.exit(run(args.profile, *args.sources, webcrypto=args.webcrypto,exercise=args.exercise_js))
+    sys.exit(run(args.profile, *args.sources, webcrypto=args.webcrypto,exercise=args.exercise_js,sockets=args.sockets))
