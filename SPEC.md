@@ -579,8 +579,8 @@ one exchange per connection. Never share this owner between users or grants.
   or any previously live anchor expires, at 10 seconds monotonic age or
   after 64 requests. These are dispatch limits. Reap an idle socket on
   the next job or owner shutdown. The verifier provides leaf expiry only.
-  Restrict persistence to a single certificate issued directly by a root.
-  A valid intermediate chain gets a fresh connection on the next job.
+  B7 initially restricted persistence to a single certificate issued directly by a root.
+  B8 below supersedes that restriction for bounded intermediate chains.
 * Accept only a completed HTTP/1.1 fixed-length 200 response for reuse.
   Retire after HEAD, interim, chunked or encoded responses, explicit
   connection options, upgrade headers, closure, errors or cancellation.
@@ -597,3 +597,39 @@ one exchange per connection. Never share this owner between users or grants.
   socket counts and connection counts. Repeat with `--costs` and require
   one issuer and one CertificateVerify signature check per new connection.
   A subsequent request on that same connection has no new handshake.
+
+### B8. Certificate deadlines and owner identity
+
+Extend B7 only when every presented intermediate can be bounded. After a
+verified handshake compute the minimum expiry of the verified leaf and
+all additional peer certificates, including unused certificates. If any
+additional certificate is unsupported or outside its validity window,
+retire after this exchange. At dispatch intersect that bound with the
+earliest live root expiry, signed policy validity and existing ten-second
+monotonic age. Never renew the interval on use. Preserve the verified
+clock floor. A peer reaching its deadline must require a fresh handshake.
+An unrelated anchor or extra certificate may retire an otherwise usable
+connection early. No TLS, X.509 or primitive source changes.
+
+Require the actual serial DD host to reuse an intermediate chain while
+valid and retire it across a real intermediate expiry with the same leaf,
+key and root. OpenSSL must independently confirm the issuer failure at
+depth one. Stock DD must reject that chain too. Retain B7 cancellation,
+framing and shutdown tests. Keep the opt-in queue gate separate.
+
+### D9. Authenticated publication and queue ownership
+
+Require a supervisor-provisioned verification key outside the writable
+policy generation, authenticated current generation and content identity,
+bounded immutable publication, real-time checks, rollback rejection and
+no stale fallback. Bind every eligible lease to one worker, realm, exact
+origin, physical route, target and policy identity. Recheck the assignment
+and policy at dispatch, including queued requests. Require completion
+ownership, cancellation, shutdown and multi-realm tests on the staged DD
+queue before enabling this path even for loopback. The [Linux transport
+reference](https://github.com/mewhhaha/goose-linux/tree/7543abcd297d0093eff5662efeab771ab8558db4)
+uses generation-tagged handles and one outstanding packet per lane.
+Its tests do not establish any HTTPS behavior. Deployment requires a real
+trusted publisher, protected key provisioning, durable rollback protection,
+authenticated controller, operational revocation policy and independent
+review. Keep system trust on stock.

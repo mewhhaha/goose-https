@@ -1,5 +1,6 @@
 """Exercise one opt-in serial DD caller through the pinned transfer_one."""
 import argparse
+from datetime import datetime, timezone
 import json
 from pathlib import Path
 import select
@@ -96,10 +97,31 @@ def check(binary, directory):
                 publish(ca)
                 print("ok serial DD policy, authority isolation, removed and malformed trust, no replay")
 
-                # A chain with an intermediate is valid but outside the
-                # direct-issuer lease. Each connection retires immediately.
-                for _ in range(2):
-                    ended(success(cert="chain"))
+                # Shorten only the intermediate lifetime. The same leaf
+                # still verifies under the original intermediate afterwards.
+                expiry = int(time.time()) + 5
+                end = datetime.fromtimestamp(expiry, timezone.utc).strftime("%y%m%d%H%M%SZ")
+                subprocess.run(["openssl", "ca", "-batch", "-config", "ca.cnf",
+                                "-in", "issuer.csr", "-extensions", "issuing_ca",
+                                "-enddate", end, "-notext", "-out", "short.pem"],
+                               cwd=directory, capture_output=True, check=True)
+                (directory / "short-chain.pem").write_bytes((directory / "issued.pem").read_bytes()
+                                                            + (directory / "short.pem").read_bytes())
+                assert oracle(directory, FIXED, cert="short-chain").status == 200
+                chain = success(cert="short-chain")
+                success(chain)
+                time.sleep(max(0, expiry + 1.1 - time.time()))
+                send()
+                serve(sock, context(directory, "short-chain"), FIXED, reject=True)
+                assert receive() == tls_error
+                ended(chain)
+                verify = subprocess.run(["openssl", "verify", "-CAfile", "ca.pem",
+                                         "-untrusted", "short.pem", "issued.pem"],
+                                        cwd=directory, capture_output=True)
+                assert verify.returncode == 2 and b"error 10 at 1 depth" in verify.stderr, verify
+                assert oracle(directory, FIXED, cert="short-chain", reject=True).status == -1
+                assert oracle(directory, FIXED, cert="chain").status == 200
+                print("ok reused verified chain retired at issuer expiry before the 10s cutoff")
                 for kind in ("cancel", "timeout", "short", "conflict", "close"):
                     peer = success()
                     send()

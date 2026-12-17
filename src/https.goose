@@ -6,6 +6,8 @@ import http1;
 import handshake;
 import pool;
 import asn1;
+import x509;
+import os;
 import tls;
 
 let NEW: i64 = 0;
@@ -27,6 +29,7 @@ root struct Client {
     state: i64 = NEW,
     streaming: bool = false,
     persistent: bool = false,
+    peer_deadline: i64 = 0,
     port: i64 = 0,
     upload_left: i64 = 0,
     response: http1::Decoder = http1::Decoder {},
@@ -98,10 +101,29 @@ fn can_reuse(c: const Client&) -> bool {
        c.response.head || c.response.chunked || c.response.status != 200 ||
        !tls::connected(c.conn) || !tls::peer_verified(c.conn) || c.conn.wiped ||
        c.conn.inbuf.len != 0 || c.conn.hs.len != 0 { return false; }
-    // The pinned verifier exposes leaf expiry. Until it also exposes the
-    // path expiry, reuse only a single leaf issued directly by a trust root.
-    let leaf, ok = asn1::read(c.conn.chain, 0, c.conn.chain.len);
-    return ok && leaf.end == c.conn.chain.len;
+    return c.peer_deadline > 0;
+}
+
+// Called once after successful verification. The peer may supply certificates
+// outside the selected path. Bound all of them conservatively and leave the
+// verifier's chain choice and signature checks untouched.
+fn chain_deadline(c: const Client&) -> i64 {
+    let chain = c.conn.chain[..];
+    let leaf, valid = asn1::read(chain, 0, chain.len);
+    if !valid || !tls::peer_verified(c.conn) { return 0; }
+    var deadline = c.conn.peer_not_after;
+    let now = time_ns() / 1000000000;
+    var pos = leaf.end;
+    while pos < chain.len {
+        let tag, ok = asn1::read(chain, pos, chain.len);
+        if !ok || tag.end <= pos { return 0; }
+        let issuer, rc = x509::parse(chain[pos..tag.end]);
+        if rc != x509::OK || now < issuer.not_before { return 0; }
+        deadline = min(deadline, issuer.not_after);
+        pos = tag.end;
+    }
+    if now <= 0 || now > deadline { return 0; }
+    return deadline;
 }
 
 // Retire an idle connection or abandon an incomplete one. Only complete
@@ -110,6 +132,7 @@ fn retire(c: Client&, alert: u8[>..]&) {
     if c.state == COMPLETE { tls::close(c.conn, alert); }
     if c.state != NEW && !c.conn.wiped { tls::wipe(c.conn); }
     c.persistent = false;
+    c.peer_deadline = 0;
 }
 
 fn reset_retired(c: Client&) {
@@ -182,6 +205,7 @@ fn feed(c: Client&, input: const u8[:], out: u8[>..]&) -> i64 {
         if tls::connected(c.conn) {
             if !tls::peer_verified(c.conn) || (c.conn.alpn.len > 0 && c.conn.alpn[..] != "http/1.1") ||
                !tls::send(c.conn, c.pending[..], out) { return finish(c, TLS_ERROR, out); }
+            if c.persistent { c.peer_deadline = chain_deadline(c); }
             c.pending.clear();
             c.state = if c.upload_left > 0 { UPLOADING } else { READING };
         }

@@ -404,8 +404,10 @@ policy. Keep the preselected system backend on libcurl.
 
 [B7](SPEC.md#b7-single-owner-http-persistence) exercises a dedicated
 single-realm caller through DD's JSON boundary. It checks egress and
-the full active snapshot on each job. Only the direct-issuer, fixed-length
-subset may reuse a connection. The caller owns one socket for up to
+the full active snapshot on each job. [B8](SPEC.md#b8-certificate-deadlines-and-owner-identity) bounds
+fixed-length reuse at the earliest expiry across the verified leaf, every
+supplied intermediate and all live roots. A valid intermediate chain can
+reuse a connection within that window. The caller owns one socket for up to
 64 requests and 10 seconds of reuse eligibility. Any failed exchange
 retires it without replay. General pooling, multi-realm sharing and
 persistent production dispatch are outside this checkpoint.

@@ -43,7 +43,7 @@ fn prepare(lease: Lease&, c: https::Client&, host: const u8[:], port: i64, route
     if lease.fd >= 0 && lease.enabled && lease.uses < 64 &&
        generation == lease.generation && route == lease.route && c.port == port &&
        c.cfg.server_name[..] == host && https::can_reuse(c) &&
-       within_window(lease, now, clock_ns(), until, c.conn.peer_not_after) &&
+       within_window(lease, now, clock_ns(), until, c.peer_deadline) &&
        linux::wait_one(lease.fd, linux::READ, 0) == 0 { return true; }
     release(lease, c);
     https::reset_retired(c);
