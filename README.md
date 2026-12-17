@@ -468,3 +468,9 @@ The same test also requires [C34 wire interoperability](SPEC.md#d11-producer-and
 for all five codings. Use `--rounds 20` with the stock binary for the
 [matched public workload](SPEC.md#d11-matched-traffic). Outbound TLS
 comparisons remain separate.
+
+The same lifecycle command exercises [D12 live compression](SPEC.md#d12-live-compressed-relay).
+It streams the restored Scriptw producer over a verified loopback TLS
+fixture, checks bounded decoding and partial writes, and resets both
+sides under load. Only the staged `/relay-coded` route returns provisional
+chunks. The DD JSON adapter continues to require complete validation.

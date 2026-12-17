@@ -15,6 +15,7 @@ struct Relay {
     handle: i64 = -1,
     deadline: i64 = 0,
     credit: i64 = -1,
+    coded: bool = false,
     started: bool = false,
     stopped: bool = false,
 }
@@ -27,6 +28,9 @@ var full: i64 = 0;
 var stopped: i64 = 0;
 var finished: i64 = 0;
 var blocked: i64 = 0;
+var short_writes: i64 = 0;
+var coded_frames: i64 = 0;
+var coded_stopped: i64 = 0;
 
 fn start_generation() -> bool {
     if arg_count() != 25 { return false; }
@@ -47,7 +51,7 @@ fn start_generation() -> bool {
     return true;
 }
 
-fn relay_begin(conn: i64, req: const HttpRequest&) {
+fn relay_begin(conn: i64, req: const HttpRequest&, coded: bool) {
     if stopping || req.method[..] != "POST" || req.keep_alive ||
        req.body.len == 0 || req.body.len > 40960 ||
        g_pool.slots[g_pool.conns[conn].out_slot].len != 0 ||
@@ -59,6 +63,7 @@ fn relay_begin(conn: i64, req: const HttpRequest&) {
     pay.append("{\"method\":\"POST\",\"url\":\"https://fixture.test:8443/check?q=1\",\"headers\":[[\"X-Test\",\"goose\"]],\"body_b64\":\"");
     base64::encode(pay, req.body[..]);
     pay.append("\"}");
+    relay_coded = coded;
     relay_expiry = clock_ns()+g_srv.script_timeout_ms*1000000;
     let id = submit_transfer(7,"fixture.test:8443\n",pay[..]);
     if id == 0 {
@@ -69,7 +74,7 @@ fn relay_begin(conn: i64, req: const HttpRequest&) {
         if active.id == id {
             assert(links[slot].id == 0);
             links[slot] = Relay { id:id, conn:conn, handle:g_pool.conns[conn].handle,
-                deadline:relay_expiry, .. };
+                deadline:relay_expiry, coded:coded, .. };
             g_pool.conns[conn].fetch_pending = true;
             js_slots[7].instance = 7;
             js_slots[7].pins += 1;
@@ -91,6 +96,7 @@ fn revoke(slot: i64) {
     if link.stopped { return; }
     links[slot].stopped = true;
     stopped += 1;
+    if link.coded { coded_stopped += 1; }
     cancel_transfer(7,link.id);
     if live_link(link) { pool_close_conn(g_pool,link.conn); }
 }
@@ -133,6 +139,7 @@ fn relay_ready(h: i64, flags: i64) -> bool {
 }
 
 fn relay_pump() {
+    if !stopping && linux::wait_one(0,linux::READ,0) != 0 { begin_drain(); }
     check_links();
     for _ in 4 {
         let part, ok = qpoll<RelayPart>();
@@ -152,7 +159,12 @@ fn relay_pump() {
             parts_sent += 1;
             max_part = max(max_part,frame.len);
             pool_send_response(g_pool,link.conn,frame[..]);
-            if live_link(link) && g_pool.slots[g_pool.conns[link.conn].out_slot].len > 0 { blocked += 1; }
+            if link.coded { coded_frames += 1; }
+            if live_link(link) {
+                let pending = g_pool.slots[g_pool.conns[link.conn].out_slot].len;
+                if pending > 0 { blocked += 1; }
+                if link.coded && pending > 0 && pending < frame.len { short_writes += 1; }
+            }
         }
     }
     check_links();
@@ -163,6 +175,10 @@ fn relay_pump() {
         let slot = index as i64;
         let link = links[slot];
         assert(link.id > 0 && link.credit == -1 && delivery_id == 0);
+        // finish_transfer already released the slot. Recheck at commit
+        // without signalling a cancellation to the next owner.
+        if live_link(link) && (clock_ns() >= link.deadline ||
+           linux::wait_one(0,linux::READ,0) != 0) { pool_close_conn(g_pool,link.conn); }
         if live_link(link) {
             let cidx = link.conn;
             g_pool.conns[cidx].fetch_pending = false;

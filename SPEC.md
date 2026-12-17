@@ -1004,3 +1004,41 @@ complete responses. Require an incomplete-response error on every broken
 stream, without releasing a prefix. These are bounded offline captures.
 The live D11 relay only accepts identity. No simultaneous compressed
 cross-socket flow control or production proxy claim follows.
+
+### D12 live compressed relay
+
+Run `python3 -B tests/dd/lifecycle.py --profile fast` and repeat with
+`--profile release`. D11 still checks the atomic DD JSON result and its
+independent libcurl comparator. [D12](tests/dd/live.py) connects the
+restored Scriptw producer to the same DD server's four HTTPS workers
+through a local TLS 1.3 fixture. The fixture terminates TLS and selects
+one fixed route and one offered encoding per case. For bulk it forwards
+the actual 32 KiB POST data. For the GET routes it consumes the checked
+three-byte POST and sends a GET. This translation is test-only. The
+producer's original HTTP response, including the chunk framing, goes
+straight into TLS. No manifest body, capture file or decoded substitute
+is used as input.
+
+The test-only `POST /relay-coded` requires D11's realm, signed grant,
+route, trust and policy. It offers DD's `deflate, gzip, br, zstd` and
+permits identity. It sends only a 200 chunked binary body downstream.
+No response fields are proxied. These chunks are **provisional** until
+the final zero chunk. A caller needing atomic output must use the DD
+JSON path. A late error closes the stream and cannot recall a prefix.
+No retry, keep-alive, redirect, stacked decoding or fallback after
+dispatch is allowed. The original identity endpoint rejects gzip.
+
+| Requirement | Required observation |
+| --- | --- |
+| Interoperability | All 15 live wires hash to the pinned C34 manifest, each at most 320 KiB. Ten complete decoded bodies match C34. Five broken streams expose at most the exact expected prefix and fail without a terminator. D11 compares the same ten digests and full JSON against native libcurl |
+| Backpressure | During normal forwarding the TLS fixture reads at most 8,192 bytes before completing its write. Stop the origin mid-frame after 16 KiB and require decoded data before continuing. Constrain both client receive windows and the server send buffer. Require actual positive short writes, producer write waits and correct slow reads |
+| Receiver credit | A decoder yields after reaching 28 KiB with at most 4 KiB more output per call. Retain its compressed input cursor and cumulative output count across credits. No more TLS reads or decoding until the owner drains or cancels the single outstanding part. Check the 32 KiB plaintext, 64 KiB packet and separate 8 MiB wire and decoded limits |
+| Failure | Reject unknown, duplicate and stacked codings. Fail a bad gzip checksum after several credits. Require exactly 8 MiB to succeed and 8 MiB plus one byte to truncate. Fail both simultaneous gzip and deflate consumers by reset. Observe TLS closure before cancelling the associated producer sockets. Also reset the upstream mid-frame and require downstream truncation. Check producer cancellation counts and continued public service |
+| Generation barrier | Kill the control owner with one live coded pair, three identity peers and twelve queued requests including six coded. Require all seven coded slots revoked, both blocked producers cancelled, no terminal success, joined owners, no extra connection or queued replay. Check the deployed value through the coded endpoint before and after signed replacement |
+
+The trusted time sample is refreshed only by reactivation through the
+existing supervisor between groups of cases. The private fixture owns
+the TLS endpoint and its paired producer socket. A general reverse proxy,
+guest-visible streaming fetch API, live SQL, production authority, real
+power-loss recovery and [independent review](SECURITY_REVIEW.md) remain
+open. No production behavior or crypto implementation changes here.

@@ -94,10 +94,11 @@ def integrate(entry):
     startup = block(text, "    if transfer_threads.len == 0 {", "    var slot = 0;")
     text = replace(text, startup, "    assert(transfer_threads.len == 4);\n")
     text += "\nfn start_transfers() {\n    qlimit<RelayPart>(4);\n" + startup + "}\n"
-    text = replace(text, "struct Transfer {", "struct Transfer {\n    expires: i64 = 0,")
-    text = replace(text, "var task = Transfer { realm:", "var task = Transfer { expires:relay_expiry, realm:")
+    text = replace(text, "struct Transfer {", "struct Transfer {\n    coded: bool = false,\n    expires: i64 = 0,")
+    text = replace(text, "var task = Transfer { realm:", "var task = Transfer { coded:relay_coded, expires:relay_expiry, realm:")
     text = replace(text, "        let rules = task.bytes", """        relay_owner = RelayPart { slot:task.slot, serial:task.serial, lane:lane, .. };
         relay_expiry = task.expires;
+        relay_coded = task.coded;
         relay_wake = ddhost::option(8,2147483647);
         let rules = task.bytes""")
     text = replace(text, "        previous = task.serial;", """        assert(lease.fd < 0);
@@ -105,6 +106,10 @@ def integrate(entry):
         previous = task.serial;""")
     slots.write_text("import relay_queue;\n"+text)
 
+    http = src / "worker_http.goose"
+    http.write_text("import relay_queue;\n" + replace(http.read_text(),
+        'let advertise = mode[..] == "goose-coded";',
+        'let advertise = relay_coded && mode[..] == "goose-managed";'))
     tcp = src / "worker_tcp.goose"
     text = replace(tcp.read_text(), "    let ok = pump(", "    c.streaming = true;\n    let ok = pump(")
     text = replace(text, "    let deadline = clock_ns() + budget * 1000000;",
@@ -118,14 +123,18 @@ def integrate(entry):
                    """            if linux::wait_one(0,linux::READ,0) != 0 { error.append("cancelled"); return false; }
             let n = linux::write(fd, out[sent..]);""")
     text = replace(text, "        if c.state >= 0 && !coding::drain_content(body, br, zs, c, cancel, deadline, error) {",
-                   """        if c.state >= 0 && (!coding::drain_content(body, br, zs, c, cancel, deadline, error) ||
-            body.kind != 0 || !offer_part(c,cancel)) {""")
+                   """        while c.state >= 0 {
+            if coding::drain_content(body, br, zs, c, cancel, deadline, error) &&
+               offer_part(c,body,cancel) {
+                if body.progress.more { continue; }
+                break;
+            }""")
     tcp.write_text("import relay_queue;\n"+text)
     text = entry.read_text()
     for old, new in [
         ("fn dd_notify() { assert(linux::notify(wake) == 0); }", ""),
-        ("    // Direct Scriptw responses", """    if req_path == "/relay" && worker_idx == rt_find_worker("fixture") {
-        relay_begin(cidx,req);
+        ("    // Direct Scriptw responses", """    if (req_path == "/relay" || req_path == "/relay-coded") && worker_idx == rt_find_worker("fixture") {
+        relay_begin(cidx,req,req_path == "/relay-coded");
         return;
     }
     // Direct Scriptw responses"""),
@@ -165,7 +174,7 @@ def integrate(entry):
     for c, idx in g_pool.conns { if c.active { pool_close_conn(g_pool,idx); } }
     stop_transfers();
     assert(pool_active_count(g_pool) == 0);"""),
-        ('cancelled," ",peak,"\\n");', '''cancelled," ",peak," ",parts_sent," ",max_part," ",full," ",stopped," ",finished," ",blocked,"\\n");'''),
+        ('cancelled," ",peak,"\\n");', '''cancelled," ",peak," ",parts_sent," ",max_part," ",full," ",stopped," ",finished," ",blocked," ",short_writes," ",coded_frames," ",coded_stopped,"\\n");'''),
     ]:
         text = replace(text, old, new)
     entry.write_text(text + (here / "relay.goose").read_text())

@@ -19,11 +19,13 @@ import zlib
 
 from managed import connect, context, issuer, post, retired, sign
 from peer import listener
-from reference import certificates, build_reference, FIXED
+from reference import certificates, build_reference, FIXED, GZIP
 from wire import capture, receive
 from restart import Policy, Supervisor, durable
 from server_build import BUILD, shared, outbound, integrate, compile_server
 from native import build
+import live
+from live import reset
 
 
 @dataclass
@@ -42,6 +44,9 @@ class Stats:
     stopped: int
     finished: int
     blocked: int
+    short_writes: int
+    coded_frames: int
+    coded_stopped: int
 
 
 def terminate(proc):
@@ -128,11 +133,6 @@ def incomplete(reply):
     raise AssertionError("unexpected successful terminator")
 
 
-def reset(sock):
-    sock.setsockopt(socket.SOL_SOCKET, socket.SO_LINGER, struct.pack("ii", 1, 0))
-    sock.close()
-
-
 def chunks(data):
     return f"{len(data):x}\r\n".encode() + data + b"\r\n"
 
@@ -170,6 +170,11 @@ def streams(ev, server, root):
         peer.sendall(b"HTTP/1.1 200 OK\r\nContent-Length: 8388609\r\n\r\n")
         with ev.response(sock, 500) as reply:
             assert b"upstream failed" in reply.read()
+    sock, peer = relay(ev, server, root)
+    with sock, peer:
+        peer.sendall(GZIP)
+        with ev.response(sock, 500) as reply:
+            assert b"upstream failed" in reply.read()
     print("ok restored route, concurrent gzip guest, incremental 384 KiB HTTPS, malformed tail, bound")
 
 
@@ -194,18 +199,22 @@ def stop_cases(ev, server, root):
 
 
 def saturation(ev, server, root, stack):
-    old = []
-    for _ in range(4):
+    # Park an actual compressed producer and its receiver across control
+    # loss. The remaining Scriptw lane can still serve a direct gzip stream.
+    _, reply, peer, origin = live.prefix(stack, ev, server, root, "gzip")
+    old = [(peer, reply)]
+    for _ in range(3):
         sock, peer = relay(ev, server, root)
         stack.enter_context(sock)
         peer.sendall(CHUNKED + chunks(b"a"))
         resp = stack.enter_context(ev.response(sock))
         assert resp.read(1) == b"a"
         old.append((peer, resp))
-    for _ in range(12):
-        stack.enter_context(ev.request(server.port, "relay", body=b"a\0b"))
+    for i in range(12):
+        path = "relay-coded" if i % 2 else "relay"
+        stack.enter_context(ev.request(server.port, path, body=b"a\0b"))
     ev.read(server.port, "relay", 503, body=b"a\0b")
-    return old
+    return old, origin
 
 
 def cases(ev, binary, writer, receiver, root, benchmark=None):
@@ -230,9 +239,19 @@ def cases(ev, binary, writer, receiver, root, benchmark=None):
         print("ok unapproved backup and interrupted startup before public readiness")
         assert host.activate(current)
         server = host.running
+        live.version(ev, server, root, b"second-version")
+        live.complete(ev, server, root)
+        live.cancellation(ev, server, root)
+        live.invalid(ev, server, root)
+        host.drain()
+        assert server.stats.finished == 25 and server.stats.coded_stopped == 2
+        assert server.stats.short_writes > 0 and server.stats.coded_frames > 32
+        assert server.stats.cancelled >= 3 and server.stats.waits > 0
+        assert host.activate(current)
+        server = host.running
         streams(ev, server, root)
         stop_cases(ev, server, root)
-        old = saturation(ev, server, root, stack)
+        old, origin = saturation(ev, server, root, stack)
         slow = stack.enter_context(ev.request(server.port, "bulk", "gzip", ev.BLOCK, slow=True))
         parked = stack.enter_context(ev.response(slow))
         assert parked.read(1)
@@ -245,12 +264,14 @@ def cases(ev, binary, writer, receiver, root, benchmark=None):
         for peer, reply in old:
             retired(peer)
             incomplete(reply)
+        assert live.remaining(origin) < len(ev.BLOCK)*8
         assert not host.activate(rollback, confirm=False)
         assert host.running is None
         assert server.stats.full == 16 and server.stats.stopped >= 16
         assert server.stats.parts >= 13 and server.stats.blocked > 0
         assert server.stats.started >= 2 and server.stats.timers and server.stats.emitted
-        assert server.stats.waits and server.stats.cancelled
+        assert server.stats.waits and server.stats.cancelled >= 2
+        assert server.stats.coded_stopped == 7 and server.stats.coded_frames > 0
         incomplete(parked)
         assert not host.activate(current)
         assert host.proposal[:113] == rollback.record(1)[:113]
@@ -264,11 +285,13 @@ def cases(ev, binary, writer, receiver, root, benchmark=None):
             peer.sendall(FIXED)
             with ev.response(sock) as reply:
                 assert reply.read() == b"x\0y"
+        # A new explicit coded POST must produce the newly deployed value.
+        live.version(ev, server, root, b"first-version")
         records = capture(ev, server.port)
         if benchmark:
             benchmark(server)
         host.drain()
-        assert server.stats.finished == 1
+        assert server.stats.finished == 2
         receive(receiver, root, records)
         print("ok supervisor SIGKILL with 16 transfers, confirmed restart and route rollback without replay")
 

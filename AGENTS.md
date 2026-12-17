@@ -16,7 +16,15 @@ fixtures together.
   Track excluded coverage explicitly. Fix the primary path before expanding
   features. A stock C-backed executable may serve as a separate oracle.
   Never substitute a C backend for a failing direct build.
-- **Next gate** exercise D11 activation on restored DD routes through
+- **Next gate** prove D12 live coded response delivery across the D11
+  barrier. Reuse the pinned Scriptw producer and the existing bounded
+  decoders. Pause decoding on the same per-lane credit as identity and
+  propagate cancellation in both directions. A full-body spool would
+  hide pressure and duplicate the atomic JSON path. Keep that path atomic
+  and reserve provisional chunks for an explicit streaming endpoint.
+  Long term require the same ownership and verified completion in the
+  guest fetch API, plus matched stock workloads and independent review.
+- **Activation** preserve D11 activation on restored DD routes through
   the shared Linux event loop and codec workers. Inject failed synchronization,
   supervisor loss, disconnects and deadlines. Keep delivery bounded through
   the same owner and queue, without an alternate production server. Preserve

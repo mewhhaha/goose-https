@@ -15,8 +15,18 @@ import codecs.zs_read;
 const BROTLI: i64 = 1;
 const ZSTD: i64 = 2;
 
-// DD publishes a complete JSON response, so keep provisional plaintext private until checksum and EOF.
+// A streaming owner can yield between decoder calls without discarding
+// unconsumed wire input. The total survives every acknowledgement.
+struct Progress {
+    offset: i64 = 0,
+    total: i64 = 0,
+    more: bool = false,
+}
+
+// DD JSON stays private until checksum and EOF. A streaming host must
+// consume each provisional part and resume while progress.more is set.
 root struct Content {
+    progress: Progress = Progress {},
     selected: bool = false,
     kind: i64 = 0,
     decoder: codecs::Decoder = codecs::decoder(codecs::GZIP, http1::MAX_BODY, http1::MAX_BODY),
@@ -60,9 +70,9 @@ fn drain_content(state: Content&, br: brread::Reader&, zs: zsread::Reader&, c: h
         state.selected = true;
     }
     if state.kind == 0 { return true; }
-    if state.kind == BROTLI { return drain(br, state.plain, c, cancel, deadline, error); }
-    if state.kind == ZSTD { return drain(zs, state.plain, c, cancel, deadline, error); }
-    return drain(state.decoder, state.plain, c, cancel, deadline, error);
+    if state.kind == BROTLI { return drain(br, state.plain, state.progress, c, cancel, deadline, error); }
+    if state.kind == ZSTD { return drain(zs, state.plain, state.progress, c, cancel, deadline, error); }
+    return drain(state.decoder, state.plain, state.progress, c, cancel, deadline, error);
 }
 
 fn active(cancel: i64, deadline: i64, error: u8[>..]&) -> bool {
@@ -81,18 +91,28 @@ fn active(cancel: i64, deadline: i64, error: u8[>..]&) -> bool {
     }
 }
 
-fn drain<T>(reader: T&, plain: u8[>..]&, c: https::Client&, cancel: i64, deadline: i64, error: u8[>..]&) -> bool {
+fn drain<T>(reader: T&, plain: u8[>..]&, progress: Progress&, c: https::Client&, cancel: i64, deadline: i64, error: u8[>..]&) -> bool {
     var scratch: u8[4096] = [0; 4096];
-    var at: i64 = 0;
+    // Never let an unacknowledged part accumulate across calls.
+    if c.streaming && plain.len != 0 { return false; }
+    var at = progress.offset;
+    progress.more = false;
     loop {
         if !active(cancel, deadline, error) { return false; }
         let used, made, rc = codecs::decode(reader, c.response.body[at..], scratch);
-        if rc < 0 || made > http1::MAX_BODY - plain.len || (rc == codecs::DRAIN && made == 0 && used == 0) { return false; }
+        if rc < 0 || made > http1::MAX_BODY - progress.total || (rc == codecs::DRAIN && made == 0 && used == 0) { return false; }
         plain.append(scratch[..made]);
+        progress.total += made;
         at += used;
         if rc != codecs::DRAIN { break; }
+        if c.streaming && plain.len >= 32768 - scratch.len {
+            progress.offset = at;
+            progress.more = true;
+            return true;
+        }
     }
     if at != c.response.body.len { return false; }
+    progress.offset = 0;
     c.response.body.clear();
     return c.state != https::COMPLETE || (codecs::finish(reader) == 0 && active(cancel, deadline, error));
 }
