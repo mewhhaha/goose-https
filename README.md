@@ -20,7 +20,11 @@ compare that server with stock Node WebCrypto and check key isolation
 when DD cancels work, reuses a slot or replaces a deployment in memory.
 The [persistent gate](DD_ABI.md#d39-persistent-js-worker) exercises
 verified HTTPS and WebCrypto through a deployed JS worker across
-replacement, restart and storage-backed rollback. Production use remains blocked.
+replacement, restart and storage-backed rollback. The
+[concurrent publication tests](DD_ABI.md#d43-concurrent-persistent-publications)
+bind two permanent workers to signed releases and check retained traffic,
+key isolation, partition expiry and revocation. This covers small local
+deployments only. Production use remains blocked.
 
 ## Run the tests
 

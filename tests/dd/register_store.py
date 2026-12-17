@@ -48,6 +48,16 @@ def install(src):
                    "thread_fn transfer_worker() {\n    tcp::detach_server_sockets();")
     code = replace(code,"fn submit_transfer(realm: i64,", "fn submit_transfer(realm: i64, policy: i64,")
     code = replace(code,"var task = Transfer { realm:realm,", "var task = Transfer { realm:policy,")
+    # Observe a successful submission on this disposable server only. No
+    # release material, JS data or network contents enter the observation.
+    code = replace(code,"    transfer_count += 1;",r"""    transfer_count += 1;
+    if ddhttp::persistent {
+        var audit: u8[>..] = [];
+        for n in [task.head.epoch, task.realm, realm, transfer_count, transfer_seq] {
+            format_int(audit,n); audit.push(' ');
+        }
+        audit.push('\n'); write_stdout(audit[..]); flush_stdout();
+    }""")
     outbound.write_text("import platform.tcp;\n"+code)
     worker = src/"dd_worker.goose"
     code = replace(worker.read_text(),"struct WorkerEntry {","struct WorkerEntry {\n    policy: i64 = 0,")
@@ -85,16 +95,16 @@ fn rt_prepare_worker(""")
     code = replace(code,"        let ticket = submit_transfer(lane.instance,", """        let policy = current_assignment(msg.slot,lane.realm,lane.instance);
         if policy <= 0 { reply.kind = VK_NUM; reply.id = 0; return; }
         let ticket = submit_transfer(lane.instance, policy,""")
-    code = replace(code,"    retire_worker(prev);", """    if ddhttp::persistent {
-        let old = js_find(prev.realm);
+    code = replace(code,"fn retire_worker(w: WorkerEntry) {", """fn retire_worker(w: WorkerEntry) {
+    if ddhttp::persistent {
+        let old = js_find(w.realm);
         if old >= 0 {
             for job in transfer_slots {
                 if job.id != 0 { cancel_transfer(js_slots[old].instance,job.id); }
             }
             js_abort(old,"deployment replaced");
         }
-    }
-    retire_worker(prev);""")
+    }""")
     worker.write_text("import http_owner;\nimport worker_host;\nimport fixture_dns;\nimport publication;\n"+code)
 
 

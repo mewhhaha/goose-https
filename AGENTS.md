@@ -16,9 +16,13 @@ fixtures together.
   tests and both full-link variants. Keep the D36 shared module and
   two-epoch publication checks alongside the D37 Linux socket probe.
   Preserve D39's real DD control plane and persistent JS lifecycle.
-  Keep DNS answer parsing independent of sockets. Next bind policy
-  identity to authenticated deployment metadata for multiple workers,
-  then race queued transfers across concurrent publications. Keep the
+  Keep DNS answer parsing independent of sockets. Preserve D41–43
+  signed assignments, concurrent publications, retained traffic and
+  authority withdrawal. Next interrupt DD between persistent selection
+  and publication. Reconcile the signed head and active row on restart
+  using the existing control provider. Test larger releases when the
+  shared storage gate covers page splits and overflow. Do not split or
+  re-encode application records in the transport to hide these limits. Keep the
   explicit pin set and physical route on the trusted side. Avoid a second
   key registry because DD already owns each key in its isolate.
   Retain D27 and D28 as negative controls. Long term

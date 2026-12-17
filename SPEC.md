@@ -2192,3 +2192,17 @@ and key survive, including on authorized SQL overflow failure. Check
 the current assignment at WebCrypto ownership confirmation, HTTP
 submission and the generation watch at delivery. Keep cancellation and
 delivery bound to DD's isolate instance. See [the persistent gate](DD_ABI.md#d39-persistent-js-worker).
+
+### D43 Concurrent publication, authority and ownership
+
+Run [the D43 lifecycle](DD_ABI.md#d43-concurrent-persistent-publications)
+with D38 in both profiles. Authenticate both clients at DD. Race two
+names and two rollbacks of the same name. Require isolation of retained
+POSTs and keys, cancellation of replaced queued and active jobs, and
+agreement across live responses, stock SQL and restart. Test denial of a
+signed release for a different worker, a signed storage failure, a
+withdrawn active worker, a stale receipt, a stale signer and superseded
+release digests. Require expiry through a partition, explicit revocation
+and joined shutdown with no extra submission, DNS, TLS, client delivery
+or fallback. Report the storage size restriction separately. Only
+concurrent clients against DD's existing serialized writer are covered.

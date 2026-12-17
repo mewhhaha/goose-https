@@ -577,3 +577,72 @@ only after the complete signature, time and CA checks. Version 1
 continues to support the earlier transport tests without granting
 persistent JS authority. This wire format is experimental. Real signer
 provisioning, metadata provenance and key rotation need separate review.
+
+## D43 Concurrent persistent publications
+
+Run [D38](#d38-shared-persistent-native-gate) in both profiles.
+[The lifecycle driver](tests/dd/deployed.py) runs D39 and then D43 in
+fresh disposable directories against the same complete native executable.
+No separate control writer participates. L59 installs its normal server
+and storage initialization and the private listener still checks DD's
+bearer token. Send two authenticated requests with their last body bytes
+held behind a barrier. Both clients can be outstanding together. The
+event loop serializes publication, with no promise about the winner.
+
+The disposable registration reports each successful queue submission on
+stdout as five integers (policy epoch, policy ID, isolate instance, active
+count and transfer sequence). This observes insertion into DD's existing
+bounded queue. It never drives submission or unlocks a worker. Require
+every observation in order and no extra bytes at shutdown. Count open
+posts at a loopback TLS peer, check the body and headers, and check the
+DNS and TLS listeners for unexpected connections through join. The two
+signed workers have distinct IDs and release sets. Both are restricted
+to the same approved endpoint. Swapping IDs is observable even with
+identical allowed rules.
+
+1. Deploy alpha and beta simultaneously. Start with empty key state,
+   import different nonextractable HMAC keys and compare signatures over
+   test and decoded gzip bytes with Node running the same
+   [small handler](tests/dd/retained.mjs). Deny a valid release presented
+   under the other worker's name and a cross-worker historical ID.
+2. Hold four beta POSTs after dispatch. Require a fifth queued alpha job.
+   Replace alpha. Require its old HTTP stream to fail, no fifth DNS or TLS
+   connection, and all four beta replies with the original beta key.
+3. Interrupt both workers during partial responses with overlapping alpha
+   rollback and beta deployment. Require both sockets closed, both streams
+   failed, distinct replacement instances, fresh key slots, correct
+   signatures and stock SQLite agreement on every active and historical
+   ID, worker, source and exact configuration. Race two alpha rollbacks
+   with both workers busy. Accept either serial outcome only if the
+   public version, independent stopped database and restart agree.
+4. Rotate the signer while suppressing the authority notification.
+   Require the old guard and all observed children to exit by the
+   three-second lease plus two seconds for join. Deny competing admission
+   before explicit retirement, the spent receipt and the old generation.
+   Restore only beta from the same database under a beta-only policy.
+   Require alpha HTTP 404 and denied publication, with its SQL row intact.
+5. Authorize both again with swapped policy IDs and a narrower release
+   set. Deny old releases on deploy and rollback. Check both current
+   keys and HTTPS responses. Revoke with four active and one queued job.
+   Require join within two seconds, no client completion, no replay and
+   denial of reactivation. Reopen stopped database copies without the
+   shared index and recheck history.
+
+### Limits of this gate
+
+The larger D39 module still runs with two stored releases. A third
+similarly sized release failed with HTTP 503 on this SQLite pin. D43
+uses a 715-byte handler plus one version declaration per release so
+four rows fit. It also submits a signed larger release after two small
+rows, requires HTTP 503 and verifies both original keys and unchanged
+history. D39 separately requires an oversized individual record to fail.
+The staged provider does not establish general page splits, overflow
+payloads, cross-process concurrent writers or an unlimited history.
+
+The fixtures use public input bytes and private temporary files, a
+disposable signing authority and local time peer. Queue observations,
+process exits and stopped-copy checks are local evidence only. The
+isolates run trusted test modules. Cross-tenant security, hostile code
+containment, crash atomicity across the broker and DD database, whole-host
+suspension, physical durability, external fencing, real resolver and
+trust policy, production performance and independent review remain open.

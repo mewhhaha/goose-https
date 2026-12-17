@@ -36,10 +36,12 @@ supports an independent review. It is not an approval.
   require the pinned private histories and D38 command. Inspect DD's
   publication order, active heap identity, old transfer cancellation,
   inherited file capabilities and the stock SQLite reopen. Confirm both
-  listeners require the intended access and only the trusted permanent
-  worker can obtain signed policy 7. Review the fixed assignment and
-  the resolver's exact pins independently before considering any wider
-  authority. Inspect [D40](DD_ABI.md#d40-dns-answer-policy) for what the
+  listeners enforce their intended access. Verify the [assignment
+  format](DD_ABI.md#d41-authenticated-worker-assignments) and
+  [concurrent publication cases](DD_ABI.md#d43-concurrent-persistent-publications).
+  Check that membership follows the signed worker and release, including
+  across policy ID changes. Review the issuer and the resolver's exact
+  pins independently before considering any wider authority. Inspect [D40](DD_ABI.md#d40-dns-answer-policy) for what the
   local DNS tests can establish.
 - [D27 and D28](DD_ABI.md) separate the unregistered baseline from
   the six source bindings. CI runs the real JS fetch subset. Require

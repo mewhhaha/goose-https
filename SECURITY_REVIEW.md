@@ -183,3 +183,21 @@ the [bounded provider cases](DD_ABI.md#d31-bounded-webcrypto-provider).
 - [ ] Exclude fixture op 90, review entry, test roots and local resolver
   from deployment. Verify authenticated startup, fail-closed operation,
   independent trust and rollback controls in the actual service.
+
+## Persistent assignment review
+
+- [ ] Independently check D41 signed bytes, domain separation, integer
+  bounds, duplicate names and policy IDs, DD name normalization, exact
+  source and configuration bytes and the scope of all excluded inputs.
+  Audit signer issuance, authorization, rotation and recovery separately
+  from access to the private deployment API.
+- [ ] Check assignments at restore, rollback, initialization, key creation,
+  each crypto operation and HTTP transfer, including cancellation during
+  publication and shutdown. Confirm stale jobs cannot reach recycled heaps.
+  Inspect inherited memory, descriptor ownership and isolation under
+  untrusted JS. Remove the fixture queue observer before deployment.
+- [ ] Establish behavior when the broker changes during a storage commit.
+  Require independent fencing and time, a power-loss and recovery campaign
+  on the intended filesystem, safe size limits, and consistency between
+  durable deployment selection and authority after recovery. The D43
+  stopped-copy checks cover ordinary restart only.
