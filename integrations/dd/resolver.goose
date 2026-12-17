@@ -3,6 +3,8 @@
 namespace resolver;
 import std;
 
+const A: i64 = 1;
+const AAAA: i64 = 28;
 const MAX_PACKET: i64 = 65535;
 const MAX_RECORDS: i64 = 128;
 
@@ -17,7 +19,8 @@ fn fold(c: u8) -> u8 {
 
 // The caller has validated the DNS hostname for SNI. Return a complete
 // wire query without the TCP length word.
-fn question(host: const u8[:], id: const u8[:], out: u8[>..]&) -> bool {
+fn question(host: const u8[:], id: const u8[:], out: u8[>..]&, kind: i64 = A) -> bool {
+    if kind != A && kind != AAAA { return false; }
     if host.len == 0 || host.len > 253 || id.len != 2 || out.len != 0 { return false; }
     out.append(id);
     out.append("\x01\x00\x00\x01\x00\x00\x00\x00\x00\x00");
@@ -29,7 +32,9 @@ fn question(host: const u8[:], id: const u8[:], out: u8[>..]&) -> bool {
         for c in host[start..pos] { out.push(fold(c)); }
         start = pos+1;
     }
-    out.append("\x00\x00\x01\x00\x01");
+    out.append("\x00\x00");
+    out.push(kind as u8);
+    out.append("\x00\x01");
     return true;
 }
 
@@ -75,6 +80,9 @@ fn addresses(packet: const u8[:], query: const u8[:], out: u8[>..]&) -> bool {
     if packet.len < query.len || packet.len > MAX_PACKET || query.len < 19 ||
        packet[..2] != query[..2] || (u16be(packet,2) & 0xfa4f) != 0x8000 ||
        u16be(packet,4) != 1 || packet[12..query.len] != query[12..] || out.len != 0 { return false; }
+    let requested = u16be(query,query.len-4);
+    if (requested != A && requested != AAAA) || u16be(query,query.len-2) != 1 { return false; }
+    let width: i64 = if requested == AAAA { 16 } else { 4 };
     let count = u16be(packet,6);
     let total = count+u16be(packet,8)+u16be(packet,10);
     if count == 0 || total > MAX_RECORDS { return false; }
@@ -90,8 +98,8 @@ fn addresses(packet: const u8[:], query: const u8[:], out: u8[>..]&) -> bool {
         let size = u16be(packet,pos+8);
         pos += 10;
         if pos+size > packet.len { return false; }
-        if i < count && class_id == 1 && (kind == 1 || kind == 5) {
-            if kind == 1 && size != 4 { return false; }
+        if i < count && class_id == 1 && (kind == requested || kind == 5) {
+            if kind == requested && size != width { return false; }
             if kind == 5 && name(packet,pos,owner) != pos+size { return false; }
             entries.push(Answer { start,pos,kind });
         }
@@ -109,7 +117,7 @@ fn addresses(packet: const u8[:], query: const u8[:], out: u8[>..]&) -> bool {
             if entry.kind == 5 {
                 if alias != 0 { return false; }
                 alias = entry.data;
-            } else { found.append(packet[entry.data..entry.data+4]); }
+            } else { found.append(packet[entry.data..entry.data+width]); }
         }
         if found.len != 0 {
             if alias != 0 { return false; }

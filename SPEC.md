@@ -2348,7 +2348,7 @@ request-level improvements and no fresh regression. See
 ### Recursive DNS answers for the standalone DD host
 
 The independent `integrations/dd/resolver.goose` parser handles a single
-recursive IPv4 question on a trusted TCP connection. It checks the ID,
+recursive A or AAAA question on a trusted TCP connection. It checks the ID,
 question, opcode, status, truncation and message boundaries, follows at
 most 16 aliases and returns only matching answer records. Compressed names
 use backward references with bounded expansion. The host enforces egress,
@@ -2384,3 +2384,9 @@ policy databases.
 compares the retained DER bytes with OpenSSL's generated P-521 certificate
 and checks both malformed bundles. A DD startup probe admitted all 113
 anchors in the tested Linux PEM export, including the P-521 root.
+
+The recursive parser now matches A and AAAA separately. It checks the
+returned question type and class and the family-specific record length
+before collecting addresses. The direct parser tests above also pass for
+a compressed CNAME to AAAA, an unrelated A record, a mismatched question,
+and a short AAAA value in both profiles.
