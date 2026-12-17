@@ -97,6 +97,15 @@ def cases(binary, managed, directory, first, second, rotated):
         services = provision(stack, one, first)
         a = Supervisor(stack, one, binary, managed, services)
         b = replica(stack, directory/"two", binary, managed, services)
+        held = a.confirm(first)
+        assert held
+        recover(b)
+        assert not b.activate(first, policy="uncertain")
+        assert not a.launch(first, held)
+        assert services.reconcile() == (b.state/"current").read_bytes()
+        assert not a.launch(first, held)
+        recover(a)
+        print("ok same-epoch preparation invalidates prior ticket across uncertain commit and recovery")
         latest = race(a, b, first)
         peers = saturate(b.running, directory)
         previous = b.owner

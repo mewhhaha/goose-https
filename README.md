@@ -456,6 +456,11 @@ drain, key rotation, missing time and a lost external acknowledgement.
 Only a separately preselected legacy request may use libcurl. Full JS delivery,
 live SQL and production control remain open.
 
+The same restart command races [D22 exclusive supervisors](SPEC.md#d22-exclusive-ownership-and-bounded-retirement).
+Each launch uses a single-use ticket and a direct Goose watchdog.
+Expiry stops the current generation. Only authenticated evidence of
+completed retirement can release it. See the [deployment requirements](SECURITY_REVIEW.md#d22-and-d23-release-responsibilities).
+
 ### Restored DD public server
 
 Run `python3 -B tests/dd/lifecycle.py --profile fast` and repeat with

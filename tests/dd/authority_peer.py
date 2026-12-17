@@ -144,6 +144,10 @@ def service(admin, role):
                         if (fence.owner or pending or body[:113] != approved or number(body, 113) < number(current, 113)
                                 or number(body, 8) < number(current, 8)):
                             break
+                        # P is a barrier for unclaimed tickets. No old
+                        # confirmation may escape a later uncertain commit,
+                        # even for identical bytes in the same second.
+                        fence.ticket = None
                         challenge = header[40:]
                         proposal = body
                         reply = current + proposal

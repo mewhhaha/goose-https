@@ -101,3 +101,54 @@ deployment require independently reviewed evidence for every item.
   on the target filesystem and actual DD deployment. Verify worker joins,
   power interruption, independent recovery, operator-only stock selection
   and absence of replay. Record residual risk and explicit approval.
+
+## D22 and D23 release responsibilities
+
+The disposable broker serializes one scope in volatile memory. Both
+launchers use private test controls. They share a kernel, clock and test
+administrator. The administrator's D command models trusted proof of
+join. The D22 ownership number alone is neither an authenticator nor a
+fence that an arbitrary HTTPS origin can enforce.
+
+### Decisions and evidence needed from deployment owners
+
+- **Identity and access.** Select the provisioning authority and decide
+  which identities may approve, claim, revoke, attest shutdown or recover.
+  Require mutual authentication, channel integrity and confidentiality,
+  deployment and role binding, and replay-resistant sessions. Bind each
+  ticket, watch and join proof to a workload identity, launch instance,
+  exact policy and fence number. Isolate writer, watchdog, worker and
+  administrative grants. Test credential revocation and prevent stale
+  hosts or another launcher from releasing a live grant.
+- **Durability.** Choose an independent linearizable store or hardware
+  service with rollback-resistant state. Persist the current head and
+  time floor, highest approval including withdrawals, consumed tickets,
+  next non-recycled fence, active owner and release state before success.
+  Test leader changes, split commits, backup restore, key retirement,
+  power interruption and lost replies. Require independent reconciliation
+  of unknown outcomes. Neither a failed watch nor a timeout authorizes
+  takeover.
+- **Availability.** Set the allowed outage, maximum stale time, lease
+  duration and stop budget for the deployment. Size capacity for full
+  drain and fresh admission. D22 has no renewal. On loss of approval
+  or trusted time, signal every current owner and cease grants. Require
+  local deadlines across suspend or a fail-closed resume barrier. Test
+  host pauses, partitions, overload, delayed signals and clock failure.
+  To resume when authenticated join proof is impossible, independently
+  fence the old host from egress and verify this before releasing its
+  owner record. Otherwise remain unavailable. Rehearse an operator's
+  separate pre-dispatch stock choice without replay.
+
+### Independent reviewers and local follow-up
+
+- Commission independent review of the TLS and certificate implementation,
+  native compiler/runtime isolation, broker protocol and deployment fencing.
+  Obtain an explicit switch decision only after review and fallback tests.
+  No production credential or infrastructure is needed for the local suite.
+- Local follow-up can exercise broker crash recovery with durable disposable
+  state and a simulated host pause, then repeat on live SQL and the full JS
+  delivery queue when their direct integrations are available. Preserve
+  strict clock checks, the existing negative certificate cases and resource
+  limits. Original-linker thread support and representative throughput
+  remain separate gates. Upstream cryptography or native code generation
+  work needs separate authorization and review.

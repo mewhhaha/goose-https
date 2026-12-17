@@ -1802,9 +1802,11 @@ fence number and a positive i64 lifetime in milliseconds, both little
 endian. Require an exact response and the fresh D21 time check. A single
 authority serializes the following decisions for each deployment.
 
-- Only the latest confirmed ticket can win. A later confirmation cancels
-  the prior one, even for byte-identical heads. Atomically consume the
-  winner, record the exclusive owner before replying and refuse any
+- Only the latest confirmed ticket can win. Accepting P cancels any
+  prior unused ticket **before** returning the prepared record, even
+  for byte-identical heads. Interruption or reconciliation never
+  resurrects it. Require fresh confirmation after recovery. Atomically
+  consume the winner, record ownership before replying and refuse any
   P, C or F that could create overlap. No implicit renewal.
 - A new approval must advance the highest approved epoch. Rotation or
   revocation invalidates unused tickets and closes the live watch.
@@ -1849,3 +1851,28 @@ rotation, silent partition, natural expiration, explicit withdrawal,
 stale replica refusal and recovery from a separately confirmed head.
 Reject malformed, replayed, zero and excessive grants without admitting
 another claimant. Preserve D21 negative certificates and stock selection.
+
+### D23 two restored DD supervisors
+
+Run both direct profiles through D16 with private source comparison.
+[The public race](tests/dd/lifecycle.py) uses D22 on both actual DD
+poll loops, interpreted and native. They run in succession under an
+exclusive owner. Contending launchers have distinct generation directories
+and locks. Only the successful F claimant can start a listener. The
+test synchronizes both claims at a barrier. It requires the older
+confirmation to lose independently of request arrival order.
+
+| Event | Required observation |
+| --- | --- |
+| Rotation while saturated | Four partial upstream responses, including compressed Scriptw, and twelve queued requests. Require 16 finished and stopped slots, no complete prefix, no queued upstream, zero stale delivery and a joined old pool before release. |
+| Silent partition | Drop the revocation signal on the live capability while a new signer is approved. Require the old watchdog to stay live until expiry and reject the competitor until explicit release. |
+| Expiry | Require a fresh direct AOT owner at the new head and autonomous shutdown of its partial POST without a revoke message. |
+| Restart and withdrawal | Deny a stale replica. After independent reconciliation launch a new owner, withdraw while streaming, require an incomplete response, and deny the withdrawn epoch after retirement. |
+
+Apply D22's 2-second join allowance and 3-second short leases. Check
+the upstream closes, a partial downstream stream never terminates
+successfully and no extra connection remains after exit. The fixture
+also preserves D11 supervisor SIGKILL and D12 live codec checks.
+Neither these cases nor the timer gives an end-to-end delivery guarantee
+for bytes already on the wire. Keep DD's pre-dispatch stock option
+separate. Never replay a cancelled or interrupted operation.

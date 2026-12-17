@@ -16,6 +16,12 @@ supports an independent review. It is not an approval.
   rollback of local files, revocation, cold denial and the negative
   control that restores **both** trust domains. The shared machine clock
   and process cuts cannot prove trusted time or power-loss durability.
+- [D22](SPEC.md#d22-exclusive-ownership-and-bounded-retirement) checks the
+  competing launchers, saturated worker queues, finite leases, stale tickets
+  and release after join. [D23](SPEC.md#d23-two-restored-dd-supervisors)
+  repeats the handoff in the restored public server. Require the logs to
+  report join times and budgets in both profiles. Check [who must supply
+  the remaining evidence](SECURITY_REVIEW.md#d22-and-d23-release-responsibilities).
 - [DD lifecycle](tests/dd/lifecycle.py) runs restored routes, real workers,
   cancellation and interrupted POSTs. Check no launch or replay after
   admission failure. Live SQL, deployment fencing, autonomous loss

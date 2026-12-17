@@ -9,7 +9,6 @@ import os
 from pathlib import Path
 import select
 import signal
-import socket
 import struct
 import subprocess
 import sys
@@ -264,6 +263,80 @@ def saturation(ev, server, root, stack):
     return old, origin
 
 
+def fenced_servers(ev, binary, writer, root, launch, current, rotated):
+    """Same public DD lifecycle on two independent supervisor directories."""
+    from fencing import PARTITION_MS, joined, race, recover, replica
+
+    key, public = issuer(root, "third.key")
+    next_policy = Policy(12, public, sign(key, (root/"ca.pem").read_bytes(), 12))
+    with ExitStack() as stack:
+        one = root/"one"
+        one.mkdir()
+        services = provision(stack, one, current)
+        a = Supervisor(stack, one, writer, binary, services, controller=launch)
+        b = replica(stack, root/"two", writer, binary, services, controller=launch)
+        ticket = race(a, b, current)
+        server = b.running
+        assert ev.read(server.port, "ok") == b"second-version"
+        old, origin = saturation(ev, server, root, stack)
+        recover(a)
+        start = time.monotonic()
+        services.approve(rotated)
+        joined(b, start, "public rotation")
+        for peer, partial in old:
+            retired(peer)
+            incomplete(partial)
+        assert live.remaining(origin) < len(ev.BLOCK)*8
+        assert not a.activate(rotated)
+        b.drain()
+        assert server.stats.full == 16 and server.stats.finished == 16
+        assert server.stats.stopped >= 16
+        assert not b.launch(current, ticket)
+        print("ok stale public claimant, saturated rotation and joined release")
+
+        def partial_turn(host, policy, label, duration, revoke):
+            receipt = host.confirm(policy)
+            assert receipt
+            start = time.monotonic()
+            assert host.launch(policy, receipt, lease=duration or 25000)
+            server = host.running
+            assert ev.read(server.port, "ok") == b"first-version"
+            client, peer = relay(ev, server, root)
+            with client, peer:
+                peer.sendall(CHUNKED + chunks(b"x"))
+                with ev.response(client) as partial:
+                    assert partial.read(1) == b"x"
+                    if not duration:
+                        start = time.monotonic()
+                    revoke()
+                    if duration:
+                        assert host.guard.poll() is None and server.proc.poll() is None
+                    joined(host, start, "public "+label, duration)
+                    retired(peer)
+                    incomplete(partial)
+            host.drain()
+            assert server.stats.finished == 1 and server.stats.stopped == 1
+
+        def partition():
+            assert services.policy.command(b"B") == b"Y"
+            services.approve(next_policy)
+            recover(b)
+            assert not b.activate(next_policy)
+
+        partial_turn(a, rotated, "partition", PARTITION_MS, partition)
+        partial_turn(b, next_policy, "expiry", PARTITION_MS, lambda: None)
+        assert not a.activate(next_policy)  # stale disk after losing the partition
+        recover(a)
+
+        def withdraw():
+            assert services.policy.command(b"V") == b"Y"
+
+        partial_turn(a, next_policy, "withdrawal", 0, withdraw)
+        recover(b)
+        assert not b.activate(next_policy)
+        print("ok public partition, expiry, reconciled restart and withdrawal without replay")
+
+
 def cases(ev, binary, writer, receiver, root, benchmark=None, mixed=None, *, native, detailed=False):
     certificates(root)
     keys = [issuer(root, name+".key") for name in ("first", "second")]
@@ -280,6 +353,7 @@ def cases(ev, binary, writer, receiver, root, benchmark=None, mixed=None, *, nat
             instance.trace = trace
             return instance
 
+        fenced_servers(ev, binary, writer, root, launch, current, rollback)
         services = provision(stack, root, current)
         host = Supervisor(stack, root, writer, binary, services, controller=launch)
         durable(host.grant, "managed.bin", current.blob)

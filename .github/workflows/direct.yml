@@ -63,12 +63,12 @@ jobs:
         run: |
           export PATH="$PWD/build/tools/goose-to-wasm-v2026.6-5-linux-x64/bin:$PWD/build/tools:$PATH"
           python3 -B tests/dd/restart.py --profile "${{ matrix.profile }}"
-          echo 'Disposable policy and time peers passed. Production authority, reliable time, power loss and independent review remain open.' >> "$GITHUB_STEP_SUMMARY"
+          echo 'Disposable policy, time and D22 fenced queues passed. Production authority, reliable time, power loss and independent review remain open.' >> "$GITHUB_STEP_SUMMARY"
       - name: Require combined DD isolation and live HTTPS on both guest modes
         run: |
           export PATH="$PWD/build/tools/goose-to-wasm-v2026.6-5-linux-x64/bin:$PWD/build/tools:$PATH"
           python3 -B tests/dd/combined.py --profile "${{ matrix.profile }}" --vendored
-          echo 'Vendored manifests only. Private Git comparison, stock admin, public timing and live SQL require separate evidence.' >> "$GITHUB_STEP_SUMMARY"
+          echo 'D23 staged supervisor races passed with vendored manifests. Private Git comparison, stock admin, public timing and live SQL require separate evidence.' >> "$GITHUB_STEP_SUMMARY"
       - name: Record DD thread queue capability separately
         run: |
           export PATH="$PWD/build/tools/goose-to-wasm-v2026.6-5-linux-x64/bin:$PWD/build/tools:$PATH"
