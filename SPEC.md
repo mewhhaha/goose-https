@@ -1580,3 +1580,15 @@ Keep the full byte comparison, reauthorization, immutable file contract
 and fail-closed invalidation. Distro tests use real descriptors with
 short and long announced extents around 4096-byte boundaries and at
 the 1 MiB ceiling. In-place concurrent mutation remains unsupported.
+
+### D18 shared native interrupts and producer selection
+
+Require D17 with the [shared server pins](vendor/server/README.md)
+at Linux b89d44f and codecs cdcdd56. Verify the shared Linux runner
+and executor bindings with the native guest interrupt wired to its
+lane epoch, as well as the interpreted path. Run both combined
+profiles with the same D11 restored read-only routes. Keep D12 terminal
+and cancellation checks, isolation, saturation and B10 mixed traces.
+The C43 selector is available in the staged source. This gate exercises
+the restored stream workers only. It does not verify live SQL, affinity,
+a different queue format or a production native interrupt authority.
