@@ -320,3 +320,23 @@ L56's SQL/KV and encoder probe remains a separate executable. The
 private source comparison and both full builds are mandatory local
 evidence. CI uses the smaller public-source JS selection. Never ship
 the test entry, observer, fixture roots or resolver.
+
+## D35 Owner checks
+
+The D32 and D33 selectors include [crypto_owner.goose](integrations/dd/crypto_owner.goose)
+in DD's isolate scheduler. DD supplies the slot, realm and instance at spawn.
+An internal request on the existing queue carries only those integers.
+The native JS bridge rejects JS attempts to select the reserved operation.
+An armed scheduler must confirm the exact live tuple twice for a successful
+result. An aborted slot gets DD's empty reply. A retired slot cannot pass
+the second check even if computation started while active. Keep checking
+the generation watch and deadline locally, including after the second wait.
+DD serializes host calls per isolate. Do not multiplex this answer queue or
+reuse a slot without its completion drain and join.
+
+These checks authorize the one-shot operation at the scheduler decision
+point. They do not interrupt running primitives, erase JS heap copies or
+retract previously delivered data. They add two scheduler calls. Review
+starvation, queue failure, cancellation and call cost before broader use.
+The D32 launch also checks slot bounds, mismatched identities, retirement
+and shutdown. D27's unregistered imports still have to fail.

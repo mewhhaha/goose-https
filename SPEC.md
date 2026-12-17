@@ -2105,3 +2105,12 @@ encoder probe, 32 registered replies, batched KV resume and cancellation
 of proposal 43 followed by readback of 42. Require all child processes to
 exit. Test the HTTPS registration from this checkout. Linux's own HTTP-only
 pin and socket fixture remain separate controls.
+
+### D35 WebCrypto operation ownership
+
+Before entering a provider and again before releasing a successful value
+require scheduler confirmation of the same positive deployment realm and
+isolate instance in a live slot. Reject invalid indexes, retirement, abort
+and shutdown. The launcher watch and turn deadline remain independently
+mandatory. Reproduce with D32 and D33 in [DD_ABI.md](DD_ABI.md). Keep the
+provider synchronous, with no exported native key handle.

@@ -27,7 +27,13 @@ fn main() {
     assert(!route::permit(ip,0,0) && !route::permit(ip,65536,65536));
     g_rt.str_buf.append(route::RULES);
     js_slots.push(JsSlot { realm:7, instance:7, rules_len:route::RULES.len, .. });
-    js_slots[0].thread = thread_spawn(js_thread,0,false,js_limit,crypto_watch());
+    js_slots[0].thread = thread_spawn(js_thread,0,false,js_limit,crypto_watch(),7,7);
+    assert(crypto_current(0,7,7));
+    assert(!crypto_current(-1,7,7) && !crypto_current(1,7,7));
+    assert(!crypto_current(0,8,7) && !crypto_current(0,7,8));
+    js_slots[0].retiring = true;
+    assert(!crypto_current(0,7,7));
+    js_slots[0].retiring = false;
     let watch_fd = ddhost::generation_watch();
     var set = linux::PollSet {};
     assert(linux::watch(set,fd,linux::READ) == 0);
@@ -58,6 +64,7 @@ fn main() {
         js_pump();
     }
     js_stopping = true;
+    assert(!crypto_current(0,7,7));
     js_slots[0].aborted = true;
     for active in transfer_slots {
         if active.id != 0 { cancel_transfer(active.realm,active.id); }

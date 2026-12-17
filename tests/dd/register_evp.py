@@ -61,13 +61,15 @@ def bridge(src):
 var js_crypto_until: i64 = 0;
 var js_crypto_left: i64 = 0;
 
-thread_fn js_thread(slot: i64, dev: bool, limit: i64, watch: i64) {
+thread_fn js_thread(slot: i64, dev: bool, limit: i64, watch: i64, realm: i64, instance: i64) {
+    js_crypto_realm = realm;
+    js_crypto_instance = instance;
     js_crypto_watch = watch;""")
     code = replace(code,"        begin_turn(vm, 1);","""        begin_turn(vm, 1);
         js_crypto_until = clock_ns()+1000000000;
         js_crypto_left = 32;""")
     code = replace(code,"thread_spawn(js_thread, slot, g_rt.dev_mode, js_limit)",
-                   "thread_spawn(js_thread, slot, g_rt.dev_mode, js_limit, crypto_watch())")
+                   "thread_spawn(js_thread, slot, g_rt.dev_mode, js_limit, crypto_watch(), w.realm, js_instance)")
     # Keep this helper in the shared scheduler prefix selected for JS tests.
     code = replace(code,"import worker_host;","""import worker_host;
 import http_owner;""")
@@ -77,12 +79,19 @@ import http_owner;""")
 }
 
 var js_crypto_watch:""")
-    path.write_text(code)
+    owner = (ROOT/"integrations/dd/crypto_owner.goose").read_text()
+    path.write_text(replace(code, "var js_crypto_watch:", owner+"\nvar js_crypto_watch:"))
     path = src/"dd_worker.goose"
     code = replace(path.read_text(),"import platform.crypto;", "import platform.crypto;\nimport dd_evp;")
+    code = replace(code,"    let op = msg.op;", """    let op = msg.op;
+    if op == JS_CRYPTO_OWNER {
+        if crypto_current(msg.slot,msg.num,msg.id) { reply.kind = VK_BOOL; reply.id = 1; }
+        return;
+    }""")
     start = code.index("    if op == 13 {")
     end = code.index("    if op == 14 {",start)
-    code = code[:start]+"""    if op == 13 {
+    code = code[:start]+"""    if op == JS_CRYPTO_OWNER { return v_null(), true; }
+    if op == 13 {
         if a1.k != VK_NUM || a2.k != VK_STR || str_len(es,a2.r) > 87384 ||
            js_crypto_left <= 0 || !ddevp::allowed(js_crypto_watch,js_crypto_until) {
             return v_null(), true;
@@ -95,13 +104,13 @@ var js_crypto_watch:""")
         let decoded = pb64.len <= 87384 && base64::decode(payload,pb64[..]);
         ddevp::discard(pb64);
         var raw_out: u8[>..] = [];
-        let ok = decoded && webcrypto::run(sub,payload[..],raw_out,js_crypto_watch,js_crypto_until);
+        let ok = decoded && crypto_confirm() && webcrypto::run(sub,payload[..],raw_out,js_crypto_watch,js_crypto_until);
         ddevp::discard(payload);
         if !ok { return v_null(), true; }
         var b64: u8[>..] = [];
         base64::encode(b64,raw_out[..]);
         ddevp::discard(raw_out);
-        if !ddevp::allowed(js_crypto_watch,js_crypto_until) {
+        if !crypto_confirm() || !ddevp::allowed(js_crypto_watch,js_crypto_until) {
             ddevp::discard(b64);
             return v_null(), true;
         }
