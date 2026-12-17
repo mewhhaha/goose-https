@@ -166,3 +166,34 @@ def stage_pump(build):
     template = (ROOT / "tests/dd/pump.goose").read_text()
     (build / "pump.goose").write_text(template.replace("// STAGE_PUMP", branch)
                                       .replace("// STAGE_ABORT", abort))
+
+
+def stage_generation(cuts):
+    """Pause a real state writer after partial I/O and before each commit boundary."""
+    source = (ROOT / "integrations/dd/generation.goose").read_text()
+    # Put the test hooks in the same namespace. No test branch or fault
+    # controls in the source used outside this harness.
+    if not cuts:
+        (DD.parent / "generation.goose").write_text(source)
+        return
+    source += "\n" + (ROOT / "tests/dd/state_checkpoint.inc").read_text()
+    hooks = [
+        ("    let n, rc = linux::write_at(file, 0, record);",
+         """    checkpoint("C");
+    let first, err = linux::write_at(file, 0, record[..48]);
+    if first != 48 || err != 0 { let _ = linux::close(file); return false; }
+    checkpoint("P");
+    let rest, rc = linux::write_at(file, 48, record[48..]);
+    let n = first + rest;
+    checkpoint("W");"""),
+        ("    // wt_mutate", '    checkpoint("F");\n    // wt_mutate'),
+        ("    return linux::sync(dir) == 0;", """    checkpoint("R");
+    let synced = linux::sync(dir) == 0;
+    checkpoint("D");
+    return synced;"""),
+    ]
+    for before, after in hooks:
+        if source.count(before) != 1:
+            raise ValueError("generation checkpoint changed")
+        source = source.replace(before, after)
+    (DD.parent / "generation.goose").write_text(source)

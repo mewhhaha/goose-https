@@ -62,7 +62,7 @@ def publish(grant, data):
 
 
 class Controller:
-    def __init__(self, stack, binary, grant, key, floor=10):
+    def __init__(self, stack, binary, grant, key, floor=10, observed=None):
         self.events = []
         for _ in range(17):
             fd = os.eventfd(0, os.EFD_NONBLOCK | os.EFD_CLOEXEC)
@@ -73,8 +73,9 @@ class Controller:
         self.pipe = stack.enter_context(pipe)
         stack.enter_context(child)
         self.pipe.settimeout(9)
+        observed = int(time.time()) if observed is None else observed
         command = [binary, "--allow-files", grant, "--", grant, str(floor), key,
-                   str(self.sock.getsockname()[1]), "25000", "-", "goose-managed",
+                   str(self.sock.getsockname()[1]), "25000", str(observed), "goose-managed",
                    *map(str, self.events)]
         self.proc = stack.enter_context(subprocess.Popen(
             command, pass_fds=self.events, stdin=child, stdout=child, stderr=subprocess.PIPE))
@@ -90,9 +91,11 @@ class Controller:
         got = words(self.pipe, 2)
         assert got == (int(accept), len(self.pending)), got
 
-    def submit(self, realm=7, rules=RULE, url=URL, accept=True):
+    def submit(self, realm=7, rules=RULE, url=URL, accept=True, sample=None):
         pay = payload(url).encode()
-        self.pipe.sendall(bytes([ord("s"), realm, 0]) + struct.pack("<II", len(rules), len(pay)) + rules + pay)
+        sample = int(time.time()) if sample is None else sample
+        self.pipe.sendall(bytes([ord("s"), realm, 0]) +
+                          struct.pack("<IIq", len(rules), len(pay), sample) + rules + pay)
         seq, count = words(self.pipe, 2)
         if accept:
             self.serial += 1

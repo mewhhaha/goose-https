@@ -15,7 +15,7 @@ fn advance(floor: i64) -> bool {
     var command: u8[>..] = [];
     assert(ddhost::exact(command, 40));
     let epoch, ok = binary::read_i64le(command[..], 0);
-    if !ok || floor <= 0 || epoch < floor || epoch <= policy_head.epoch || transfer_count != 0 {
+    if !ok || policy_head.sample <= 0 || floor <= 0 || epoch < floor || epoch <= policy_head.epoch || transfer_count != 0 {
         return false;
     }
     // A successful publication is a barrier. No old worker may retain
@@ -32,7 +32,7 @@ fn advance(floor: i64) -> bool {
 
 fn submit(realm: i64) -> i64 {
     var header: u8[>..] = [];
-    assert(ddhost::exact(header, 8));
+    assert(ddhost::exact(header, 16));
     let nr, ok = binary::read_u32le(header[..], 0);
     let nb, valid = binary::read_u32le(header[..], 4);
     assert(ok && valid && nr <= 4096 && nb <= 57344);
@@ -40,6 +40,9 @@ fn submit(realm: i64) -> i64 {
     var pay: u8[>..] = [];
     assert(ddhost::exact(rules, nr as i64) && ddhost::exact(pay, nb as i64));
     if policy_head.epoch <= 0 || realm <= 0 { return 0; }
+    let sample, _ = binary::read_i64le(header[..], 8);
+    if sample < policy_head.sample || !publication::timely(sample, time_ns()/1000000000) { return 0; }
+    policy_head.sample = sample;
     if js_slots[realm].aborted { return 0; }
     let id = submit_transfer(realm, rules[..], pay[..]);
     if id > 0 {
@@ -67,6 +70,7 @@ fn main() {
     ddhost::mode(mode);
     assert(mode[..] == "goose-managed" && arg_count() == 25);
     let floor = ddhost::option(2, 9223372036854775807);
+    policy_head.sample = ddhost::option(6, 9223372036854775807);
     loop {
         var cmd: u8[>..] = [];
         if !ddhost::exact(cmd, 3) { break; }

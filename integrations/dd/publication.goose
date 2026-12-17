@@ -2,6 +2,7 @@
 // controller can provide the key, publication head and realm assignment.
 namespace publication;
 import std;
+import ascii;
 import os;
 import binary;
 import http1;
@@ -9,7 +10,14 @@ import ec;
 import sha256;
 import trust;
 
+// Trusted UTC sample from the admission controller. Never substitute
+// the sample for the TLS verifier's clock. Require both to agree.
+fn timely(sample: i64, now: i64) -> bool {
+    return sample > 0 && now >= sample && now - sample <= 30;
+}
+
 struct Head {
+    sample: i64 = 0,
     epoch: i64 = 0,
     pin: u8[32] = [0; 32],
 }
@@ -80,6 +88,13 @@ fn load(s: trustsource::Snapshot&, key: u8[>..]&, verified: Verified&,
        owner.realm <= 0 || owner.head.epoch <= 0 { return false; }
     var bytes: u8[>..] = [];
     if !trustsource::read_source(dir, "managed.bin", bytes) || bytes.len < 2 { return false; }
+    return validate(s, key, verified, bytes[..], signer, owner);
+}
+
+fn validate(s: trustsource::Snapshot&, key: u8[>..]&, verified: Verified&,
+            bytes: const u8[:], signer: const u8[:], owner: const Owner&) -> bool {
+    if bytes.len < 2 || bytes.len > trustsource::MAX_PEM || signer.len != 65 || signer[0] != 4 ||
+       !timely(owner.head.sample, time_ns()/1000000000) { return false; }
     let split = 1 + (bytes[0] as i64);
     if split < 9 || split > 73 || split >= bytes.len { return false; }
     let body = bytes[split..];
@@ -102,11 +117,12 @@ fn load(s: trustsource::Snapshot&, key: u8[>..]&, verified: Verified&,
                                        reuse_until: last, valid_from: first, valid_until: last, .. };
     if !trustsource::parse_bundle(body[pos..], now, next) { return false; }
     let ready = time_ns() / 1000000000;
-    if ready < now || !trustsource::current(next, ready) { return false; }
+    if ready < now || !timely(owner.head.sample, ready) || !trustsource::current(next, ready) { return false; }
     verified.signer.clear();
     verified.signer.append(signer);
     verified.head = owner.head;
-    key = copy(bytes);
+    key.clear();
+    key.append(bytes);
     s = copy(next);
     return true;
 }

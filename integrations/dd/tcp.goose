@@ -51,7 +51,8 @@ fn assign(lease: Lease&, c: https::Client&, realm: i64, head: const publication:
 }
 
 fn within_window(lease: const Lease&, now: i64, ticks: i64, anchor_end: i64, peer_end: i64) -> bool {
-    return now > 0 && now >= lease.observed && now <= anchor_end &&
+    return (lease.owner.realm == 0 || publication::timely(lease.owner.head.sample, now)) &&
+           now > 0 && now >= lease.observed && now <= anchor_end &&
            now <= peer_end && ticks < lease.cutoff;
 }
 

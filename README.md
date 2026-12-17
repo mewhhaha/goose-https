@@ -435,3 +435,12 @@ signer provisioning, authentication of the controller and durable rollback
 protection remain open. There is no trusted live publisher installed.
 Keep system trust and production traffic on libcurl pending the
 [independent review](SECURITY_REVIEW.md) and consumer release gates.
+
+### Policy restart and crash tests
+
+Run `python3 -B tests/dd/restart.py --profile fast` and repeat with
+`--profile release`. [D10](SPEC.md#d10-generation-transaction-and-threat-model)
+exercises a direct AOT state writer in a private temporary directory.
+The tests interrupt six write stages and distinguish restart recovery from
+replay of an entire disk image. The independent commitment is simulated.
+Production rollback protection and reliable time remain open.

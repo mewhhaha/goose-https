@@ -47,7 +47,7 @@ def linker(stage, opt, *, probe=False, bindings=None):
     return driver
 
 
-def build(profile, name="worker", *, costs=False, control=None):
+def build(profile, name="worker", *, costs=False, control=None, cuts=False):
     subprocess.run([sys.executable, ROOT / "tests/check-tools.py"], check=True)
     subprocess.run([sys.executable, ROOT / "scripts/prepare.py"], check=True)
     stage_worker(session=name in ("dd_serial", "dd_managed"), managed=name == "dd_managed")
@@ -58,6 +58,9 @@ def build(profile, name="worker", *, costs=False, control=None):
             path = line.split()[1]
             (BUILD / path).parent.mkdir(parents=True, exist_ok=True)
             shutil.copyfile(vendor / path, BUILD / path)
+    if name == "state":
+        from stage import stage_generation
+        stage_generation(cuts)
     probe = name == "bench_worker"
     if probe:
         shutil.copyfile(ROOT / "tests/dd/nodelay.goose", BUILD / "nodelay.goose")
@@ -71,6 +74,9 @@ def build(profile, name="worker", *, costs=False, control=None):
     source = BUILD / (name + ".goose")
     shutil.copyfile(ROOT / "tests/dd" / source.name, source)
     binary = BUILD / f"{name}-tcp-{profile}"
+    if cuts:
+        assert name == "state"
+        binary = binary.with_name(binary.name + "-cuts")
     if control is not None:
         # Compare each change independently. All arms retain explicit trust.
         changes = {

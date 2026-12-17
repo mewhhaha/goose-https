@@ -763,3 +763,67 @@ stop admission, keep servicing completion notifications through both
 pumps until transfers and fetches drain, then join and switch the head.
 A restored route cannot authorize a trust generation. Combined server
 routing, live SQL and this outbound path are unverified together.
+
+#### D10 generation transaction and threat model
+
+Run `python3 -B tests/dd/restart.py --profile fast` and repeat with
+`--profile release`. CI requires both. The [Goose authority](integrations/dd/generation.goose)
+runs as a separate direct AOT process. Its only directory grant is an
+independently initialized disposable generation directory. Never bootstrap
+from a missing state file or the policy being activated. The serialized
+supervisor supplies an exclusive local directory lock, the independent
+current commitment, authorized next signer, epoch and exact signed digest,
+an admission realm and ACL, a reliable time sample and the candidate bytes.
+These are public values. Signing keys stay outside both grants. No key
+change may be authorized solely by a candidate file.
+
+The exact 121-byte `current` record is `DDSTv01\n`, a positive little-endian
+i64 epoch, 32-byte SHA-256 of the signed artifact, 65-byte uncompressed
+P-256 public key and positive little-endian i64 UTC seconds floor. Require
+equality with the independently supplied current commitment. Permit higher
+epochs or restart of the identical epoch, key and digest, always with a
+nondecreasing time floor. Independently check signature, window, rules,
+realm and complete PEM admission through the D9 verifier before replacement.
+Changing the signer requires a higher epoch and fresh process startup.
+The fixture uses a 30-second sample freshness bound. The sample must be
+positive, no later than local UTC, and no earlier than the committed floor
+or previous submission in that controller. Recheck in each worker and
+before HTTP writes. Never supply fixture time to the certificate verifier.
+This is an admission freshness policy, not proof of a reliable clock.
+Production needs an authenticated time source across reboots and a way
+to revoke outstanding work on loss of reliable time.
+
+On a trusted local Linux filesystem with one writer, create a fresh
+exclusive `pending`, write all bytes, fsync and close, rename it over
+`current` in the same directory and fsync that directory. Treat any
+failure or missing acknowledgement as indeterminate. Refuse admission
+until the independent authority confirms the exact committed head.
+Revalidate before starting workers. Never promote a leftover temporary
+file or pick the highest locally observed epoch. Reconciliation requires
+independently confirmed data. The state record, published artifact and
+external authority are separate resources. Only admission is gated as
+one transaction. An interruption may leave work unavailable.
+
+[Fault tests](tests/dd/restart.py) kill an instrumented writer after
+creation, 48-byte partial write, complete write, file sync and close,
+rename and directory sync before acknowledgement. Restart each time
+through the uninstrumented binary. Check state bytes, mismatched
+commitments, recovery, refusal of stale keys or epochs and rejection of
+missing, truncated, oversized or corrupted records. Require failure on
+an unusable pending path, bad signature, invalid CA, bad ACL and missing,
+stale, regressed or future time. SIGKILL exercises **process crashes**.
+A power failure before directory sync can expose either head depending
+on the filesystem. Media faults and power-loss behavior are untested.
+
+**Hostile rollback.** Assume the policy store can be replayed or corrupted.
+Assume trusted executable, launcher, private input and exclusive state
+directory during a transaction. Restore an older disk image between
+processes and require rejection against the retained external commitment.
+As a negative control, also restore that commitment and observe the old
+signed head pass offline. Neither signatures nor fsync distinguish this
+from a valid restart. The fixture models the independent authority in
+parent memory. Production requires a separately authenticated monotonic
+service or protected hardware outside the rollback domain, including
+recovery, key revocation and last-authorized time. Advisory locking does
+not defend against malicious concurrent writers. No production anchor,
+reliable clock service or operational signer is installed by these tests.
