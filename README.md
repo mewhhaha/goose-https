@@ -20,31 +20,36 @@ trust and durability gates are tracked in [VERIFICATION.md](VERIFICATION.md).
 
 ## Benchmarks against DD’s libcurl
 
-DD’s stock libcurl 8.14.1 adapter was faster in both connection modes.
-With a **64 KiB response**, reusing one verified connection brought
-the goose-https median from **36.51 ms** to **7.63 ms**. The default opens
-a new connection per exchange. Streaming does not opt into reuse.
+DD’s stock libcurl 8.14.1 adapter was faster in all three rounds with a
+**64 KiB response**. Comparing the CA file was faster, but overall
+latency varied against the previous Goose build. Fresh requests slowed
+in five of six single-CPU control rounds. TLS signature verification and
+record authentication still dominate latency. See the
+[per-round timings and cost breakdown](BENCHMARKS.md#b15-matched-64-kib-responses).
 
 | Connection policy | Goose median / p95 | Stock libcurl median / p95 |
 | --- | ---: | ---: |
-| Fresh TLS connection | 36.51 / 40.08 ms | 2.32 / 2.78 ms |
-| Opt-in reused connection | 7.63 / 8.80 ms | 0.61 / 0.92 ms |
+| Fresh TLS connection | 58.653 / 111.846 ms | 4.626 / 10.844 ms |
+| Opt-in reused connection | 14.380 / 18.563 ms | 1.279 / 2.793 ms |
 
-Both charts use the same zero-based scale. Lower latency is better.
-At least 95% of requests finished within the reported p95 time.
+Each value is the median of three rounds, calculated separately for
+the median and p95. Both charts start at zero and use the same scale.
+Lower latency is better. Reuse is opt-in and limited to one owner.
+Streaming does not opt into reuse.
 
-![Fresh TLS connection, 64 KiB response. Median and p95 in milliseconds were 36.51 and 40.08 for goose-https, versus 2.32 and 2.78 for DD with libcurl.](docs/benchmarks/https-64k-fresh.svg)
+![Fresh TLS connection, 64 KiB response. Typical round median and p95 in milliseconds were 58.653 and 111.846 for goose-https, versus 4.626 and 10.844 for DD with libcurl.](docs/benchmarks/https-64k-fresh.svg)
 
-![Opt-in connection reuse, 64 KiB response. Median and p95 in milliseconds were 7.63 and 8.80 for goose-https, versus 0.61 and 0.92 for DD with libcurl.](docs/benchmarks/https-64k-reused.svg)
+![Opt-in reused connection, 64 KiB response. Typical round median and p95 in milliseconds were 14.380 and 18.563 for goose-https, versus 1.279 and 2.793 for DD with libcurl.](docs/benchmarks/https-64k-reused.svg)
 
 ### What the benchmark measures
 
-These historical [B7 measurements](SPEC.md#b9-observations-before-l28-72c9b49)
-come from a Linux x86-64 release AOT run with a four-CPU quota. Both
+The [B15 replay](SPEC.md#b15-exact-installed-ca-comparison-and-b7-replay)
+ran on Linux x86-64 with a four-CPU quota using release AOT. Both
 clients sent the same three-byte binary POST to a loopback TLS 1.3 server
 and received a fixed-length response. Both negotiated X25519 and
 `TLS_AES_256_GCM_SHA384`. The driver alternated client order and timed
-24 requests per client and connection mode after one excluded warm-up.
+24 requests per client and connection mode in each round after one
+excluded warm-up. Each round used new workers.
 
 - **Fresh** used 25 separate connections per client including warm-up.
   Every connection performed a full handshake, with session resumption off.
@@ -59,17 +64,18 @@ and queueing. These local measurements do not predict production latency.
 
 ### Reproduce the comparison
 
-Use [checkpoint `72c9b49`](https://github.com/mewhhaha/goose-https/blob/72c9b498d05f0f4bde36ec50be66df45c903e56b/SPEC.md#b9-observations)
+Use [checkpoint `a6dc687`](https://github.com/mewhhaha/goose-https/tree/a6dc687f43337905e989df60639f7893f6de5b07)
 with the [direct build setup](#run-the-tests), [DD reference dependencies](#independent-dd-reference)
 and Debian’s [pinned CA package](tests/dd/distro.py) `20250419+deb13u1`.
 Run the [paired benchmark](tests/dd/persistent.py) without instrumentation.
 
 ```sh
-python3 -B tests/dd/persistent.py --profile release --count 24
+python3 -B tests/dd/persistent.py --published --profile release --count 24 --rounds 3
 ```
 
-Use the 64 KiB rows. The [benchmark notes](BENCHMARKS.md) also report
-a separate 48-request run. The charts above use only the 24-request run.
+Use the 64 KiB rows from the [two-client run](docs/benchmarks/b15.txt).
+The [historical run](SPEC.md#b9-observations-before-l28-72c9b49) used an
+earlier build under different host load. Compare clients within a run.
 
 ## Integration coverage
 

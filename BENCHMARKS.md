@@ -1,9 +1,144 @@
 # Local HTTPS measurements
 
-For more recent installed trust, authenticated record and queue timings
-see the [B13 and B14 release observations](SPEC.md#b13-and-b14-release-observations).
-Use the pinned historical controls for a reproducible local comparison.
-Production and independent review gates remain open.
+## B15 matched 64 KiB responses
+
+**Stock libcurl won every latency comparison in the three two-client
+rounds.** The page comparison improved CA checking. There is no reliable
+end-to-end latency win over the previous Goose build. Production stays on
+libcurl.
+
+### Reproduce
+
+Use the [direct toolchain](README.md#run-the-tests) and
+[DD build dependencies](README.md#independent-dd-reference). Use a full
+checkout with the [candidate](https://github.com/mewhhaha/goose-https/tree/a6dc687f43337905e989df60639f7893f6de5b07)
+and [control](https://github.com/mewhhaha/goose-https/tree/e8c98dded14feb73b0f8314c13ff5712625bb3d7)
+commits. The driver rebuilds the control and checks the SHA-256 of the native
+x86-64-v4 binary. Other CPU targets may fail that check.
+Run the commands separately without other benchmarks.
+
+```sh
+python3 -B tests/dd/persistent.py --published --profile release --count 24 --rounds 3
+python3 -B tests/dd/persistent.py --published --profile release --count 24 --rounds 3 --compare-snapshot
+python3 -B tests/dd/persistent.py --published --profile release --count 24 --rounds 3 --compare-snapshot --costs
+taskset -c 0 python3 -B tests/dd/persistent.py --published --profile release --count 24 --rounds 3 --compare-snapshot
+```
+
+[All round summaries](docs/benchmarks/b15.txt) include the 3 B control,
+CPU time, descriptor counts, peak RSS and two independent runs of the
+last command. Only the first command supplies the README graphs. Each
+graph shows the median of three per-round medians and the median of
+three per-round p95s, calculated separately. The p95 is observation 23
+of 24 after sorting. These summaries do not estimate a pooled p95.
+
+- Linux x86-64 6.18.64, Xeon Platinum 8370C, four-CPU quota. The VM
+  varied in speed. The first three commands used normal scheduling.
+  CPU 0 affinity on the last command applies to all clients and the server.
+- Direct goosew v2026.6-5 Wasm64 `-O2`, wtime-aot v0.15.0 x64 with
+  guard pages and the [pinned trusted linker](tests/wtime/check.py).
+  The [provider pins](scripts/prepare.py) and algorithms did not change.
+- [DD ca6dff2](tests/dd/stage.py), libcurl 8.14.1 (Debian
+  8.14.1-2+deb13u7) using OpenSSL 3.5.7. Python 3.12.14 with OpenSSL
+  3.5.8 as the server. Both clients use the same local P-256 chain and
+  identical 149-root file from [Debian 20250419+deb13u1](tests/dd/distro.py)
+  plus the generated fixture CA. Stock can use its CA cache. Goose reads
+  and checks all bytes on every request.
+- [B7](SPEC.md#b7-single-owner-http-persistence) sends the same three-byte
+  POST on both arms with TCP_NODELAY, HTTP/1.1, X25519 and TLS 1.3
+  AES-256-GCM. One server write returns the headers and all 65,536 body
+  bytes in five application records. Time from command submission through
+  the checked binary reply. Exclude worker startup, DD JSON and queues.
+  Each arm gets one excluded warm-up, then 24 timed requests per round.
+  Verify 25 full handshakes for fresh connections or one for opt-in
+  serial reuse, with no TLS resumption or replay.
+
+### Two-client results
+
+Per-round median / p95 in milliseconds. Alternate client order within
+each round. Workers and connections start over each round.
+
+| Policy | Round | goose-https | DD/libcurl |
+| --- | ---: | ---: | ---: |
+| Fresh | 1 | 68.442 / 111.846 | 5.229 / 10.844 |
+| Fresh | 2 | 57.556 / 153.382 | 4.626 / 8.923 |
+| Fresh | 3 | 58.653 / 85.189 | 4.005 / 11.504 |
+| Reused | 1 | 14.865 / 19.918 | 1.383 / 2.793 |
+| Reused | 2 | 14.380 / 18.563 | 1.279 / 3.509 |
+| Reused | 3 | 10.881 / 12.821 | 0.991 / 2.058 |
+
+Peak worker RSS at the final response was 8,720–8,728 KiB fresh and
+8,240–8,244 KiB reused for Goose, against 9,592 and 9,528–9,532 KiB for
+the stock fixture. This includes shared pages and runtime overhead.
+It does not measure total deployment memory. The release worker grew by
+28,672 bytes to 5,747,151 bytes. A separate replay of the original
+72c9b49 code on this VM yielded 64.551 vs 8.041 ms fresh and 21.322 vs
+2.140 ms reused at the median. Cross-run timings vary too much to infer
+a speedup from the older README.
+
+### What changed
+
+The [exact comparison](integrations/dd/trust.goose) checks 4096-byte
+pages in owned 64-bit words and the final suffix bytewise. No additional
+trust decision is cached. See [B15](SPEC.md#b15-exact-installed-ca-comparison-and-b7-replay)
+for the mutation and rotation tests. The signed publication path is
+unchanged.
+
+The three-client control rotates all six execution orders. Positive
+paired differences mean Goose saved time relative to e8c98dd. The
+uninstrumented median differences in ms were +22.742, −1.226, +1.742
+fresh and −0.579, +0.657, −1.123 reused. In six additional CPU 0 rounds
+the reused paired medians improved by 0.263–1.242 ms, but five fresh
+rounds regressed by 2.713–5.104 ms. The sixth improved by 2.659 ms.
+Guard against a fresh-handshake regression before rollout.
+
+In the separate three-round diagnostic, the comparison itself was
+faster in 125 of 144 pairs, with a median saving of 217–468 µs across
+the six 64 KiB cells. The complete trust acquisition saved 82–873 µs
+at the paired median. The following ranges are candidate per-round
+medians in ms. Timers overlap.
+
+| Stage | Fresh | Reused |
+| --- | ---: | ---: |
+| Full trust acquisition | 1.518–1.589 | 1.025–1.341 |
+| Issuer signature verification | 16.559–25.729 | Only at warm-up |
+| TLS CertificateVerify | 18.041–24.303 | Only at warm-up |
+| Authenticated record opens | 9.881–11.787 | 9.738–10.859 |
+| HTTP framing | 0.007–0.008 | 0.006–0.007 |
+
+### Acceleration boundary
+
+Forcing x86-64-v4 produced the same worker as native targeting on this
+CPU. Exploratory size, profile-guided and Wasm outlining controls did
+not establish a repeatable improvement in both policies. Keep the
+original compiler settings.
+
+The [optional provider probe](tests/dd/accelerator.py) checks only feature
+detection from bigmongoose v0.9.5 at 5fa62c6. It verifies the source
+digest and never links C. Run `python3 -B tests/dd/accelerator.py`
+after tool setup. Both the standalone and DD x64 linkers reject the
+`env.gslc_cpu_crypto` import returning i32. Exit 77 means blocked.
+Even a successful capability query would leave AES, carry-less multiply,
+wide arithmetic and the complete verifier untested.
+
+Next require independently reviewed direct-native support for provider
+operations, including CPU feature detection, portable fallback within
+the approved Goose provider, known answers, invalid tags, certificate
+negatives, differential tests and side-channel assessment. Re-run B15
+and the [security checklist](SECURITY_REVIEW.md). Do not remove either
+signature check, substitute C or share authentication across leases.
+
+### Verification at a6dc687
+
+Both local direct profiles passed the HTTP, TLS and streaming suite,
+wtime host boundary, independent DD reference and worker comparisons,
+Debian package and rotation checks, serial and managed leases, installed
+CA trace assertions and staged JS fetch. Candidate-only Debian policy
+checks passed both profiles. The separate D8 stock system-default test
+requires libssl3t64 3.5.10-1~deb13u1 and a disposable chroot. Its version
+check stopped here on 3.5.7. This does not affect the explicit CA file
+used in B15. [Hosted CI](https://github.com/mewhhaha/goose-https/actions/runs/50041420706)
+could not start either job due to account billing. These are local results.
+Independent review, deployment trust and platform durability remain open.
 
 ## Serial HTTP persistence (B7)
 
