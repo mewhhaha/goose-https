@@ -2264,3 +2264,41 @@ opening. Never use instrumented timings for the README comparison.
 Record each worker's peak resident memory after warm-up and at the end.
 CI exercises the algorithm and trace assertions on both direct profiles.
 Do not gate correctness on noisy wall-clock performance.
+
+### B16 fresh-handshake guard and acceleration boundary
+
+B16 supersedes B15's page conversion. Restore the exact byte comparison
+from e8c98dd on both trust paths. Keep the complete read and EOF check,
+metadata, freshness, revalidation, invalidation, same-size corruption and
+D7 rotation tests. The B15 page helper and its internal conversion tests
+are retired. A faster substage alone cannot justify a fresh request loss.
+
+With the [B15 driver at acaff70](https://github.com/mewhhaha/goose-https/tree/acaff70e0c7ec9f0b9093646afa70e412ad7cbbf)
+and the same direct release pins, run these separately on a full checkout.
+
+```sh
+taskset -c 0 python3 -B tests/dd/persistent.py --published --profile release --count 24 --rounds 5 --compare-snapshot
+# At B16, with the DD linker inputs available
+python3 -B tests/dd/accelerator.py
+```
+
+[Paired recheck](docs/benchmarks/b16-guard.txt) on one logical CPU,
+rotating all six orders with stock, found the B15 fresh arm slower in
+three of five rounds at 64 KiB and four at 3 B by paired median. The
+64 KiB control-minus-B15 values were −1.911, −6.570, −0.646, +2.499 and
++2.323 ms. This repeats the direction of the earlier pinned runs. Timing
+scatter precludes assigning the difference to the comparison itself.
+
+The second command checks the pinned bigmongoose 0.9.5 source hash,
+compiles separate Wasm64 detector and bulk GCM entry points and tests
+each on standalone and DD x64. Both linkers currently reject both
+imports (link exit 4, probe exit 77). The minimum demonstrated missing
+interfaces are truthful `env.gslc_cpu_crypto` (no arguments, i32 result)
+and `env.gslc_gcm_blocks` (eight i64 arguments, i64 result). This is a
+linker limitation, not evidence about the physical CPU. No bulk call
+executes. Require reviewed direct lowering or equivalent supported
+provider bindings including all reachable block, tail and key operations,
+feature and OS checks, Wasm bounds and alias validation, counter and
+authentication-state semantics and independent differential and
+side-channel review before enabling acceleration. Link success alone
+cannot pass this gate. No capability substitution or C fallback.
