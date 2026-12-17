@@ -70,13 +70,13 @@ fn send(req: const Request&, method: const u8[:], url: const u8[:], body: const 
         return legacy_send(req, method, url, body, res);
     }
     let advertise = mode[..] == "goose-coded";
-    let bundle = mode[..] == "goose-bundle" || mode[..] == "goose-installed";
+    let bundle = mode[..] == "goose-bundle" || mode[..] == "goose-installed" ||
+                   mode[..] == "goose-debian" || mode[..] == "goose-rhel";
     if mode[..] != "goose" && !advertise && !bundle { res.error.append("unknown transport"); return false; }
-    var roots: u8[>..] = [];
-    if !ddhost::trust(roots, mode[..]) { res.error.append("missing trust roots"); return false; }
+    if !ddhost::trust(mode[..]) { res.error.append("missing trust roots"); return false; }
     var c = https::Client {};
     var out: u8[>..] = [];
-    https::start(c, host, port, roots[..], method, target, fields[..], body, out, advertise);
+    https::start_pool(c, host, port, ddhost::snapshot.pool, method, target, fields[..], body, out, advertise);
     var content = coding::Content {};
     if !ddhost::drive(content, c, out, req.timeout_ms, req.cancel_slot, res.error) { return false; }
     if c.state != https::COMPLETE {

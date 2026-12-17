@@ -77,11 +77,11 @@ def stage(build, *, reparse):
 
     signatures(build)
     for name, points in {
-        "worker_http": [("if !ddhost::trust(roots, mode[..])", "trust_read"),
+        "worker_http": [("if !ddhost::trust(mode[..])", "trust_read"),
                         ("var c = https::Client", "init_client"),
-                        ("https::start(", "start")],
+                        ("https::start_pool(", "start")],
         "https": [("tls::client_start(", "hello"),
-                  ("let roots, ok = x509::pool_of(", "roots")],
+                  ("c.cfg = tls::client_config_pool(", "roots")],
         "worker_tcp": [("let fd = linux::start_connect(", "connect"),
                        ("let count = linux::wait(", "poll"),
                        ("let n = linux::write(", "io"),

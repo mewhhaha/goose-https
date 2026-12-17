@@ -9,7 +9,7 @@ import slots;
 fn main() {
     var mode: u8[>..] = [];
     ddhost::mode(mode);
-    assert(mode[..] == "goose-coded" && arg_count() == 25);
+    assert((mode[..] == "goose-coded" || mode[..] == "goose-debian") && arg_count() == 25);
     var rules: u8[>..] = [];
     var payload: u8[>..] = [];
     arg(2, rules);

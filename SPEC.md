@@ -46,6 +46,8 @@ a consumer, platform or cryptographic implementation.
 | T4 | Preserve validated leaf expiry, certificate signatures, signing usage and server EKU, then independently verify the signed TLS transcript. | tests/test.py and tests/dd/compare.py check a valid intermediate chain, missing issuer, wrong EKU and corrupt issuer signature against OpenSSL and DD/libcurl. [certificates.goose](tests/certificates.goose) checks direct leaf trust and expiry, rejects a leaf without digitalSignature and fails altered transcript or signature under the same valid certificate. Synthetic CertificateVerify tests use AOT only |
 | D1 | Return redirects unchanged in worker mode and never contact the redirect target. Apply DD egress policy before each allowed connection. | tests/dd/compare.py checks pinned transfer_one denials, host and port rules, wildcard and 302. Full host gate open |
 | D2 | Match final URL, headers, body, encoding and method behavior for an explicitly selected DD subset. Keep default transport unchanged. | tests/dd/compare.py checks the staged worker against libcurl for GET, HEAD, POST, redirect and 404. See D3 and D4 for coding parity |
+| D5–D7 | Require complete bounded imports, authoritative sources and atomic updates across dispatches. | [Distro and queue checks](tests/dd/distro.py) compare isolated loopback outcomes and retained roots. Active system trust remains on libcurl |
+| B6 | Separate cold import and warm use without caching peer decisions. | [Paired measurements](tests/dd/bench.py) count every certificate parse and signature check in a separate build |
 | S1 | Support bounded streaming with backpressure, independent of total body size. Count aggregate bytes across all deliveries. | tests/stream.py and stream.goose cover a 65539-byte upload, early 413, held-back responses, aggregate chunk limits, overrun, cancellation and an 8 MiB + 1 byte response. Unknown-length uploads and DD streaming remain open |
 | S2 | Stop cancelled operations, prevent late data from restarting them and enforce one host deadline across lookup, connection, TLS and body. | client.goose covers cancellation before first write. tests/dd/compare.py exercises partial-body cancellation and timeout over real TCP with independent poll wakeup. Production slot integration open |
 | W1 | Enforce explicit wtime grants and preserve HTTP fields, byte limits and certificate errors at the Goose host boundary. | tests/wtime/check.py runs with both field-accounting modes. Guest dispatch, network integration and Rust comparison remain open |
@@ -62,7 +64,7 @@ Run `tests/dd/compare.py` in both profiles. See P4 for the staged pool,
 separate startup and queue limits, and shutdown.
 
 The [reproducer](tests/dd/thread_probe.py) runs a typed queue on the
-private [goose-linux L21 scheduler](https://github.com/mewhhaha/goose-linux/blob/552e06143a08fbea444308939494802e718857a2/SPEC.md).
+private [goose-linux L21 scheduler](https://github.com/mewhhaha/goose-linux/blob/759659c856050f2e190236805a83abcc06685e79/SPEC.md).
 Its Linux clone workers have separate Wasm memories. This does not
 establish shared-memory threading or DD notification-loop correctness.
 
@@ -94,7 +96,7 @@ goosew tests/dd/thread_marker.goose --target wasm-direct --wasm-memory64 --wasm-
 wtime-aot build/marker.wasm --backend x64 -o build/marker
 ```
 
-The third linker loads [goose-linux L21](https://github.com/mewhhaha/goose-linux/tree/552e06143a08fbea444308939494802e718857a2)
+The third linker loads [goose-linux L21](https://github.com/mewhhaha/goose-linux/tree/759659c856050f2e190236805a83abcc06685e79)
 in a fresh build tree. [affinity.py](tests/dd/affinity.py) uses an independent
 memory64 import fixture to prevent folding of the single-program expression.
 Require rejection of the wrong i32 result signature and successful i64
@@ -121,7 +123,7 @@ and clean shutdown with its notification mechanism before claiming parity.
 
 ### P4. Full DD worker startup and queues
 
-The shared [goose-linux L21 runner](https://github.com/mewhhaha/goose-linux/tree/552e06143a08fbea444308939494802e718857a2)
+The shared [goose-linux L21 runner](https://github.com/mewhhaha/goose-linux/tree/759659c856050f2e190236805a83abcc06685e79)
 accepts a 262,144-byte packed startup snapshot. Ordinary queue packets
 remain capped at 65,536 bytes. The compiled DD worker captured 156,171
 bytes in both profiles at [2ff41ea](https://github.com/mewhhaha/goose-https/tree/2ff41ea73d826207d7927d67f47991ac834d5073).
@@ -198,7 +200,7 @@ trusted runner's socket imports to untrusted Wasm.
 | F1 | Select the established adapter before dispatch for rollback or when the caller requires other decoding or system trust. Policy applies to both. Reject unknown modes. No replay on a handshake, HTTP, I/O or decoding failure. Verify the old path with the same local peer. | tests/dd/compare.py observes per-process legacy dispatch counts and rejects extra connections, including after failures. It verifies timeout and cancel errors through the selected fallback. Production switch and default trust-store success remain open |
 | B1 | Match request, listener, CA, TLS version, HTTP version, body and connection lifetime. Measure fresh processes separately from repeated transfers in persistent processes. Validate every result. Disclose remaining differences and unsupported reuse. | tests/dd/bench.py in both profiles. See BENCHMARKS.md for the matched cold and warm results. TLS pooling excluded |
 
-Use [goose-linux L2–L4](https://github.com/mewhhaha/goose-linux/blob/36c54c40228c656614462492bf73775fed3893cf/SPEC.md)
+Use [goose-linux L2–L4](https://github.com/mewhhaha/goose-linux/blob/759659c856050f2e190236805a83abcc06685e79/SPEC.md)
 for nonblocking connect, SO_ERROR, bounded borrowed reads and writes, poll,
 negative errno and descriptor ownership. The trusted runner is built with
 the pinned wtime source. Avoid a second syscall layer here.
@@ -350,7 +352,7 @@ arbitrary server response. Keep system trust on the established path.
 
 **Scope.** Only the trusted test supervisor selects `goose-bundle` and
 grants a dedicated directory. Apply DD policy first. Open the fixed leaf
-`ca-certificates.crt` with the unchanged [goose-linux L8 file API](https://github.com/mewhhaha/goose-linux/blob/36c54c40228c656614462492bf73775fed3893cf/src/linux/file.goose).
+`ca-certificates.crt` with the unchanged [goose-linux L8 file API](https://github.com/mewhhaha/goose-linux/blob/759659c856050f2e190236805a83abcc06685e79/src/linux/file.goose).
 Require a regular file, no final symlink, a read-only handle, exact size
 through EOF and closed descriptors. Require a trusted local directory
 and atomic replacement of immutable files. Same-size in-place mutation,
@@ -450,7 +452,7 @@ or disable configuration. Success does not establish active system trust.
 
 ### B5. Installed trust performance
 
-Extend B2 with `--installed`. Both arms use the identical D6 package
+Historical baseline at `b10e2e4`, superseded by B6. Both arms use the identical D6 package
 plus one generated CA in a single PEM file, checking a new TLS path on
 each exchange. Disable stock CA caching and keep the Goose loader on
 every exchange. Keep matched TCP_NODELAY, cold and persistent processes,
@@ -461,7 +463,7 @@ profiles in CI. See [measurements](BENCHMARKS.md#installed-ca-file-b5).
 
 ### D7. Worker-owned trust generations
 
-**Target contract.** Apply DD policy before resolving a source. The trusted
+**Worker contract.** Apply DD policy before resolving a source. The trusted
 supervisor chooses exactly one dispatch policy, fixed for a worker's life.
 
 1. Keep system trust, unsupported configurations and rollback on preselected
@@ -498,7 +500,10 @@ before TCP. Neither a stale pool nor an automatic retry is permitted.
 Already acquired exchanges may complete with their earlier generation.
 This is per-open consistency, not simultaneous global revocation.
 
-**Required evidence.** Both direct profiles must compare decisions to
+**Required evidence.** Run [distro.py](tests/dd/distro.py) as in D6.
+It includes [rotation.py](tests/dd/rotation.py) and a separate
+[clock-window probe](tests/dd/roots.goose) without altering TLS time.
+Both direct profiles must compare decisions to
 fresh stock handles against the pinned D6 package plus isolated authorities.
 Exercise layout isolation, precedence, equal-size same-mtime replacement,
 old and new connections in flight, malformed and missing replacements,

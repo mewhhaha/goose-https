@@ -9,13 +9,28 @@ import worker_tcp;
 import content;
 import linux.tcp;
 import trust;
+import pool;
 
-fn trust(roots: u8[>..]&, mode: const u8[:]) -> bool {
+// Each Linux worker has independent linear memory and handles one job at a time.
+var snapshot = trustsource::Snapshot {};
+var source_key: u8[>..] = [];
+
+fn trust(mode: const u8[:]) -> bool {
     var path: u8[>..] = [];
     arg(1, path);
-    if mode == "goose-installed" { return trustsource::load(path[..], roots, true); }
-    if mode == "goose-bundle" { return trustsource::load(path[..], roots); }
-    return read_file(path[..], roots);
+    if mode == "goose-debian" { return trustsource::refresh(snapshot, source_key, "", true, "debian", path[..]); }
+    if mode == "goose-rhel" { return trustsource::refresh(snapshot, source_key, "", true, "rhel", path[..]); }
+    if mode == "goose-installed" || mode == "goose-bundle" {
+        return trustsource::refresh(snapshot, source_key, path[..], mode == "goose-installed");
+    }
+    snapshot = trustsource::Snapshot {};
+    source_key.clear();
+    var der: u8[>..] = [];
+    if !read_file(path[..], der) { return false; }
+    let pool, ok = x509::pool_of(der[..]);
+    if !ok || x509::pool_len(pool) == 0 { return false; }
+    snapshot.pool = copy(pool);
+    return true;
 }
 
 fn option(index: i64, limit: i64) -> i64 {

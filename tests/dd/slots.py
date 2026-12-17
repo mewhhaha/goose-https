@@ -28,7 +28,7 @@ def words(channel, count):
     return struct.unpack(f"<{count}I", read(channel, 4 * count))
 
 
-def slots(binary, directory, payload, expected):
+def slots(binary, directory, payload, expected, *, rotation=None):
     with ExitStack() as stack:
         events = []
         for _ in range(17):
@@ -40,9 +40,13 @@ def slots(binary, directory, payload, expected):
         channel, child = socket.socketpair()
         stack.enter_context(channel)
         stack.enter_context(child)
-        command = [binary, "--allow-files", directory, "--", directory / "ca.der",
+        source, grant, mode = directory / "ca.der", directory, "goose-coded"
+        if rotation:
+            source = directory / "etc"
+            grant, mode = source / "ssl/certs", "goose-debian"
+        command = [binary, "--allow-files", grant, "--", source,
                    "fixture.test:8443\n", payload, str(sock.getsockname()[1]),
-                   "3000", "-", "goose-coded", str(notify), *map(str, events)]
+                   "5000" if rotation else "3000", "-", mode, str(notify), *map(str, events)]
         proc = stack.enter_context(subprocess.Popen(
             command, pass_fds=[notify, *events], stdin=child, stdout=child, stderr=subprocess.PIPE))
         stack.callback(lambda: proc.kill() if proc.poll() is None else None)
@@ -86,8 +90,8 @@ def slots(binary, directory, payload, expected):
                 # stdio, directory grant, completion event and 16 cancellations
                 assert len(fds) == 21, (pid, fds)
 
-        # Four real workers stall in TLS while we fill the remaining slots.
-        for i in range(1, 17):
+        # Hold all four workers during the generation change or slot fill.
+        for i in range(1, 5 if rotation else 17):
             submit(i, i, realm=7 + i % 2)
         # /proc/.../children requires CONFIG_CHECKPOINT_RESTORE. Check
         # the PPID for instances of our own executable on either kernel.
@@ -99,9 +103,6 @@ def slots(binary, directory, payload, expected):
             except (FileNotFoundError, PermissionError, ProcessLookupError):
                 continue
         assert len(pids) == 4, pids
-        submit(0, 16)
-        cancel(16, 16)
-        cancel(16, 16)
         # Require four simultaneous connections before releasing any request.
         class Accepted:
             def __init__(self):
@@ -110,6 +111,18 @@ def slots(binary, directory, payload, expected):
             def accept(self):
                 return self.pair
 
+        if rotation:
+            rotation(sock, Accepted, submit, finish, cancel, descriptors)
+            assert not credits and not select.select([notify], [], [], 0)[0]
+            channel.shutdown(socket.SHUT_WR)
+            assert channel.recv(1) == b"" and proc.wait(timeout=5) == 0
+            assert proc.stderr.read() == b""
+            assert all(not Path("/proc", pid).exists() for pid in pids)
+            return
+
+        submit(0, 16)
+        cancel(16, 16)
+        cancel(16, 16)
         first = [Accepted() for _ in range(4)]
         with ThreadPoolExecutor(max_workers=4) as pool:
             work = [pool.submit(serve, peer, context(directory), FIXED, coded=True)

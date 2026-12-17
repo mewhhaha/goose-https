@@ -9,7 +9,7 @@ import subprocess
 import tempfile
 
 from reference import (CHUNKED, FIXED, GZIP, PARTIAL, REDIRECT, URL,
-                       build_reference, oracle)
+                       build_reference, certificate_rejected, oracle)
 from native import build
 import coding
 import bundle
@@ -39,6 +39,9 @@ def worker(binary, directory, response, *, cert="leaf", roots="ca", host="fixtur
         snapshot = mode in ("goose-bundle", "goose-installed")
         grant = directory / "trust" if snapshot else directory
         source = grant if snapshot else directory / (roots + ".der")
+        if mode in ("goose-debian", "goose-rhel"):
+            source = directory / "etc"
+            grant = source / ("ssl/certs" if mode == "goose-debian" else "pki/ca-trust/extracted/pem")
         command = [binary, "--allow-files", grant, "--", source,
                    host + ":8443\n" if rules is None else rules, request or payload(url, method),
                    str(port), "900" if stall in ("timeout", "handshake") else "5000",
@@ -147,10 +150,7 @@ def compare(binary, directory, profile):
         baseline = oracle(directory, PARTIAL, **opts)
         assert baseline.status == -1
         if error == "TLS":
-            # DD surfaces CURLE_SSL_CONNECT_ERROR for some signature failures.
-            # The generator also checks OpenSSL's exact path error independently.
-            generic = name == "issuer signature" and baseline.url_or_error == b"SSL connect error"
-            assert generic or b"certificate" in baseline.url_or_error.lower(), baseline
+            certificate_rejected(baseline, opts.get("cert"))
         actual = worker(binary, directory, PARTIAL, **opts)
         assert actual["error"].startswith(error), actual
         print("ok DD worker failure class", name)

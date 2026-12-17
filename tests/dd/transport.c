@@ -51,7 +51,7 @@ static int field(Bytes *dst, uint32_t length, uint32_t limit) {
     return 1;
 }
 
-static int transaction(struct curl_slist *route, const char *ca, int setting, int cancel_fd) {
+static int transaction(struct curl_slist *route, const char *ca, int setting, int cancel_fd, int installed, int cache) {
     uint32_t in[5];
     size_t got = fread(in, 1, sizeof in, stdin);
     if (!got && feof(stdin)) return 0;
@@ -85,7 +85,8 @@ static int transaction(struct curl_slist *route, const char *ca, int setting, in
             curl_easy_setopt(easy, CURLOPT_PREREQFUNCTION, verify_socket) ||
             curl_easy_setopt(easy, CURLOPT_PREREQDATA, &check) ||
             curl_easy_setopt(easy, CURLOPT_HTTP_VERSION, CURL_HTTP_VERSION_1_1) ||
-            curl_easy_setopt(easy, CURLOPT_CA_CACHE_TIMEOUT, 0L) ||
+            (installed && curl_easy_setopt(easy, CURLOPT_CAPATH, NULL)) ||
+            (!cache && curl_easy_setopt(easy, CURLOPT_CA_CACHE_TIMEOUT, 0L)) ||
             curl_easy_setopt(easy, CURLOPT_SSL_SESSIONID_CACHE, 0L) ||
             curl_easy_setopt(easy, CURLOPT_FORBID_REUSE, 1L)) return -1;
     }
@@ -136,7 +137,9 @@ int main(int argc, char **argv) {
     snprintf(address, sizeof address, "::127.0.0.1:%d", port);
     struct curl_slist *route = curl_slist_append(NULL, address);
     if (!route) return 2;
-    int rc, matched = !strcmp(argv[3], "matched");
+    int cache = !strcmp(argv[3], "cache");
+    int installed = cache || !strcmp(argv[3], "reload");
+    int rc, matched = installed || !strcmp(argv[3], "matched");
     if (argc != (matched ? 5 : 4)) return 2;
     int setting = -1;
     if (matched) {
@@ -147,7 +150,7 @@ int main(int argc, char **argv) {
     int cancel_fd = matched ? -1 : atoi(argv[3]);
     if (!matched && cancel_fd < 3) return 2;
     unsigned count = 0;
-    while ((rc = transaction(route, argv[2], setting, cancel_fd)) > 0) count++;
+    while ((rc = transaction(route, argv[2], setting, cancel_fd, installed, cache)) > 0) count++;
     http_close();
     curl_slist_free_all(route);
     fprintf(stderr, "%u\n", count);

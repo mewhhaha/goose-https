@@ -8,7 +8,8 @@ import tempfile
 import time
 
 import bundle
-from compare import expected_worker, worker
+import rotation
+from compare import expected_worker, payload, worker
 from native import build
 from reference import build_reference, certificates
 
@@ -59,8 +60,14 @@ def main():
     with tempfile.TemporaryDirectory() as tmp:
         directory = Path(tmp)
         certificates(directory)
+        (directory / "ca-certificates.crt").write_bytes((directory / "ca.pem").read_bytes())
+        strict = subprocess.run([binary, "--allow-files", directory, "--", directory, "strict"],
+                                capture_output=True, check=True, timeout=10)
+        assert not strict.stderr and strict.stdout == (directory / "ca.der").read_bytes()
+        print("ok strict import clock window, inclusive boundaries and reuse")
         (directory / "trust").mkdir()
         bundle.installed(worker_binary, directory, worker, expected_worker, distro=pem)
+        rotation.check(worker_binary, build(profile, "dd_pool"), directory, payload(), worker, expected_worker, pem)
     print("ok pinned package, controlled chains and stock libcurl on loopback")
 
 

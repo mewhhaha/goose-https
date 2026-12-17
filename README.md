@@ -273,7 +273,7 @@ temporary file so the controller can continue servicing the TLS peer.
 The staged `goose-bundle` mode selects a [bounded snapshot loader](integrations/dd/trust.goose).
 The supervisor grants one dedicated directory. The worker reads only its
 regular file `ca-certificates.crt`, validates every CA and supplies the
-complete DER set to the unchanged client. This mode requests identity.
+complete pool to the unchanged TLS verifier. This mode requests identity.
 It requires a trusted local directory, immutable files and atomic replacement.
 A bad entry fails the whole load before connect. The request cannot choose
 a trust source. See [D5](SPEC.md#d5-explicit-linux-ca-snapshot) for limits.
@@ -291,8 +291,21 @@ Run `python3 -B tests/dd/distro.py --profile release` and repeat with
 CI requires exact DER equality for all 148 package roots, rejection of
 the fixture by the original package, and matched DD/libcurl loopback
 outcomes for mixed and renewed anchors. No system store changes are made.
-Discovery, local distrust, refresh and public PKI remain open. Keep system
-trust on libcurl and require independent review before any traffic switch.
+[D7](SPEC.md#d7-worker-owned-trust-generations) adds two opt-in layout
+choices, `goose-debian` and `goose-rhel`. The trusted supervisor supplies
+the prefix and grants only the chosen directory. Explicit sources take
+precedence. Missing or malformed files fail before TCP, with no secondary
+lookup or replay. There is no environment search or automatic distro probe.
+
+Each serial worker reopens the file, checks its full contents and import
+time window and reuses one immutable parsed pool on a hit. After an atomic
+rename, the next open observes the replacement. Each handshake takes its
+own copy and verifies the peer. [The rotation test](tests/dd/rotation.py)
+holds three old TLS connections open while a fourth worker refreshes,
+rejects removed trust, handles broken updates and recovers. The test uses
+packaged Debian roots and synthetic filesystem layouts. Local distrust,
+active distribution policy and public PKI remain open. Keep system trust
+on libcurl pending [independent review](SECURITY_REVIEW.md).
 
 ### Rollback in the test build
 

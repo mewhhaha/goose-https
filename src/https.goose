@@ -70,7 +70,25 @@ fn start_stream(c: Client&, host: const u8[:], port: i64, roots_der: const u8[:]
 fn begin(c: Client&, host: const u8[:], roots_der: const u8[:], method: const u8[:],
          out: u8[>..]&) -> i64 {
     let roots, ok = x509::pool_of(roots_der);
-    if !ok || x509::pool_len(roots) == 0 { return finish(c, BAD_ROOTS, out); }
+    if !ok { return finish(c, BAD_ROOTS, out); }
+    return begin_pool(c, host, roots, method, out);
+}
+
+// The caller supplies a validated trust pool. TLS takes a private copy
+// and still verifies the peer and path on every handshake.
+fn start_pool(c: Client&, host: const u8[:], port: i64, roots: const x509::CertPool&,
+              method: const u8[:], target: const u8[:], fields: const u8[:], body: const u8[:],
+              out: u8[>..]&, advertise_codings: bool = false) -> i64 {
+    if c.state != NEW { return c.state; }
+    if !http1::encode(method, host, port, target, fields, body, c.pending, advertise_codings) {
+        return finish(c, BAD_REQUEST, out);
+    }
+    return begin_pool(c, host, roots, method, out);
+}
+
+fn begin_pool(c: Client&, host: const u8[:], roots: const x509::CertPool&, method: const u8[:],
+              out: u8[>..]&) -> i64 {
+    if x509::pool_len(roots) == 0 { return finish(c, BAD_ROOTS, out); }
     c.cfg = tls::client_config_pool(host, roots);
     c.cfg.min_version = tls::VERSION_TLS13;
     tls::add_alpn(c.cfg.alpn, "http/1.1");

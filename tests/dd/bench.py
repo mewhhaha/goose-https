@@ -39,7 +39,7 @@ def endpoint(name, command, cancel, expected):
             assert not client.recv(1), "unexpected trailing result"
             _, errors = proc.communicate(timeout=5)
             assert proc.returncode == 0, errors
-            assert errors == (f"{expected}\n".encode() if name == "curl" else b""), errors
+            assert errors == (f"{expected}\n".encode() if name.startswith("curl") else b""), errors
         finally:
             if proc.poll() is None:
                 proc.kill()
@@ -54,7 +54,7 @@ def read_exact(channel, size):
     return result
 
 
-def transfer(channel, sock, ctx, reply, costs, reparse, installed_roots):
+def transfer(channel, sock, ctx, reply, costs, reparse, installed_roots, *, reused=False):
     channel.sendall(PACKET)
     stamps = serve(sock, ctx, reply, matched=True)
     status, u, h, b = struct.unpack("<4I", read_exact(channel, 16))
@@ -76,10 +76,10 @@ def transfer(channel, sock, ctx, reply, costs, reparse, installed_roots):
         assert data["hello"] >= data["kem"] + data["ecdh"] + data["fallback"]
         assert data["handshake_feed"] >= data["shared"] + data["chain"] + data["cert_verify"]
         assert data["key_copies"] == (4 if reparse else 2)
-        # One explicit DER parse is replaced by two per installed root
-        # (loader checks, then TLS pool construction).
-        extra = 2 * installed_roots - 1 if installed_roots else 0
-        assert data["cert_parses"] == (8 if reparse else 6) + extra, data
+        # On an installed cache hit, only the peer and selected path
+        # parses remain. The excluded warm-up is itself a checked import.
+        imported = (0 if reused else installed_roots) if installed_roots else 1
+        assert data["cert_parses"] == (7 if reparse else 5) + imported, data
         for phase, total in (("ca", "chain_sig"), ("cv", "cert_verify")):
             assert data[phase + "_checks"] == 1
             assert data[total] >= sum(data[f"{phase}_{stage}"] for stage in SIGNATURE)
@@ -112,12 +112,15 @@ def paired(binary, directory, count, label, reply, setting, costs, controls, ins
                       "-", "-", port, "5000", str(cancel.fileno()), mode, setting],
             "curl": [DD / "transport", port, pem, "matched", setting],
         }
+        if installed_roots:
+            commands["curl-reload"] = [DD / "transport", port, pem, "reload", setting]
+            commands["curl"][3] = "cache"
         for name, control in controls.items():
             commands[name] = [control, *commands["goose"][1:]]
         orders = list(permutations(commands))
         for warm in [False, True]:
             times = {name: [] for name in commands}
-            details = {name: [] if costs and name != "curl" else None for name in commands}
+            details = {name: [] if costs and not name.startswith("curl") else None for name in commands}
             spans = {name: [] for name in commands}
             with ExitStack() as stack:
                 workers = {}
@@ -137,7 +140,8 @@ def paired(binary, directory, count, label, reply, setting, costs, controls, ins
                         start = perf_counter_ns()
                         if warm:
                             channel, pid = workers[name]
-                            stamps = transfer(channel, sock, ctx, reply, details[name], name == "reparse", installed_roots)
+                            stamps = transfer(channel, sock, ctx, reply, details[name], name == "reparse",
+                                              installed_roots, reused=True)
                         else:
                             with endpoint(name, commands[name], cancel, 1) as (channel, pid):
                                 stamps = transfer(channel, sock, ctx, reply, details[name], name == "reparse", installed_roots)
@@ -150,7 +154,7 @@ def paired(binary, directory, count, label, reply, setting, costs, controls, ins
                             # baseline. libcurl may retain a closing socket.
                             n, *_ = resources(pid)
                             descriptors[name].append(n)
-                            if name != "curl":
+                            if not name.startswith("curl"):
                                 assert n == initial[name][0], (name, initial[name], n)
                 for name in controls:
                     delta = [a - b for a, b in zip(times[name], times["goose"], strict=True)]

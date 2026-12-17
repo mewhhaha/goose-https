@@ -144,6 +144,13 @@ def oracle(directory, response, *, cert="leaf", roots="ca", host="fixture.test",
                     proc.kill()
 
 
+def certificate_rejected(result, cert):
+    # DD can surface CURLE_SSL_CONNECT_ERROR for the corrupt signature.
+    # certificates() separately requires OpenSSL path error 7 for this case.
+    generic = cert == "bad_sig" and result.url_or_error == b"SSL connect error"
+    assert result.status == -1 and (generic or b"certificate" in result.url_or_error.lower()), result
+
+
 def installed_reference(directory, distro=b""):
     anchors.generate(directory)
     for case, data, cert, accept in anchors.cases(directory, distro):

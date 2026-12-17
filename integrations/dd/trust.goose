@@ -1,5 +1,5 @@
-// Explicit Linux CA snapshot for the trusted host. The grant and directory
-// come from the supervisor. No request, environment or default search paths.
+// Worker-local trust. Only the supervisor selects the policy, path and
+// filesystem grant. Publication assumes one active dispatch per worker.
 namespace trustsource;
 import std;
 import os;
@@ -10,6 +10,7 @@ import asn1;
 import ec;
 import rsa;
 import verify;
+import pool;
 
 const MAX_PEM: i64 = 1048576;
 const MAX_CERT: i64 = 65536;
@@ -65,7 +66,22 @@ fn installed_anchor(cert: const x509::Cert&, now: i64) -> bool {
     return point_ok && sig_ok;
 }
 
-fn append_ca(encoded: const u8[:], now: i64, installed: bool, pending: u8[>..]&) -> bool {
+// Goose transfers plain globals into isolated workers. Store the exact
+// source key separately, and publish the time bounds and pool together.
+struct Snapshot {
+    installed: bool = false,
+    valid_from: i64 = 0,
+    valid_until: i64 = 9223372036854775807,
+    pool: x509::CertPool = x509::new_pool(),
+}
+
+// Equality of the full bytes matters even when inode metadata is reused.
+// An expired D6 entry remains subject to verification on the selected path.
+fn current(s: const Snapshot&, now: i64) -> bool {
+    return now > 0 && now >= s.valid_from && now <= s.valid_until && x509::pool_len(s.pool) > 0;
+}
+
+fn append_ca(encoded: const u8[:], now: i64, pending: Snapshot&) -> bool {
     var der: u8[>..] = [];
     if encoded.len == 0 || !base64::decode(der, encoded) || der.len > MAX_CERT { return false; }
     var canonical: u8[>..] = [];
@@ -73,23 +89,22 @@ fn append_ca(encoded: const u8[:], now: i64, installed: bool, pending: u8[>..]&)
     if canonical[..] != encoded { return false; }
     let cert, rc = x509::parse(der[..]);
     if rc != x509::OK { return false; }
-    if installed {
+    if pending.installed {
         if !installed_anchor(cert, now) { return false; }
     } else if x509::check_issuer(cert, now, 0, x509::EKU_SERVER_AUTH) != x509::OK { return false; }
-    pending.append(der[..]);
-    return true;
+    pending.valid_from = max(pending.valid_from, cert.not_before);
+    if !pending.installed { pending.valid_until = min(pending.valid_until, cert.not_after); }
+    return x509::pool_add_cert(pending.pool, cert);
 }
 
 // Deliberately narrower than a general PEM reader. Never skip a block or
 // expose a partial trust set. TLS still validates the entire selected path.
-fn parse_bundle(pem: const u8[:], roots: u8[>..]&, installed: bool) -> bool {
-    var pending: u8[>..] = [];
+fn parse_bundle(pem: const u8[:], now: i64, pending: Snapshot&) -> bool {
     var encoded: u8[>..] = [];
     var inside = false;
     var count: i64 = 0;
     var pos: i64 = 0;
-    let now = time_ns() / 1000000000;
-    if now <= 0 || roots.len != 0 || pem.len > MAX_PEM { return false; }
+    if now <= 0 || x509::pool_len(pending.pool) != 0 || pem.len > MAX_PEM { return false; }
     while pos < pem.len {
         var lf = pos;
         while lf < pem.len && pem[lf] != '\n' { lf += 1; }
@@ -103,7 +118,7 @@ fn parse_bundle(pem: const u8[:], roots: u8[>..]&, installed: bool) -> bool {
             inside = true;
             encoded.clear();
         } else if line == "-----END CERTIFICATE-----" {
-            if !append_ca(encoded[..], now, installed, pending) { return false; }
+            if !append_ca(encoded[..], now, pending) { return false; }
             count += 1;
             inside = false;
         } else {
@@ -113,20 +128,73 @@ fn parse_bundle(pem: const u8[:], roots: u8[>..]&, installed: bool) -> bool {
             encoded.append(line);
         }
     }
-    if inside || count == 0 { return false; }
-    roots.append(pending[..]);
-    return true;
+    return !inside && count > 0;
 }
 
-fn load(path: const u8[:], roots: u8[>..]&, installed: bool = false) -> bool {
+fn read_source(path: const u8[:], leaf: const u8[:], pem: u8[>..]&) -> bool {
     var dir = linux::Directory {};
     var file = linux::File {};
     if linux::directory(path, dir) != 0 { return false; }
-    let opened = linux::open_readonly(dir, "ca-certificates.crt", file);
+    let opened = linux::open_readonly(dir, leaf, file);
     let closed = linux::close(dir);
     if opened != 0 { return false; }
-    var pem: u8[>..] = [];
     let ok = closed == 0 && read_snapshot(file, pem);
-    if linux::close(file) != 0 || !ok { return false; }
-    return parse_bundle(pem[..], roots, installed);
+    return linux::close(file) == 0 && ok;
+}
+
+// A trusted explicit directory always wins. Otherwise the supervisor
+// specifies one layout. The test host can relocate /etc inside its grant.
+fn select_source(directory: u8[>..]&, leaf: u8[>..]&, installed: bool,
+                 explicit_dir: const u8[:], layout: const u8[:], etc: const u8[:]) -> bool {
+    if explicit_dir.len > 0 {
+        directory.append(explicit_dir);
+    } else {
+        if !installed || etc.len == 0 { return false; }
+        directory.append(etc);
+        if layout == "debian" { directory.append("/ssl/certs"); }
+        else if layout == "rhel" {
+            directory.append("/pki/ca-trust/extracted/pem");
+            leaf.append("tls-ca-bundle.pem");
+            return true;
+        } else { return false; }
+    }
+    leaf.append("ca-certificates.crt");
+    return true;
+}
+
+fn acquire(s: Snapshot&, key: u8[>..]&, explicit_dir: const u8[:], installed: bool,
+           layout: const u8[:], etc: const u8[:]) -> bool {
+    var directory: u8[>..] = [];
+    var leaf: u8[>..] = [];
+    var pem: u8[>..] = [];
+    if explicit_dir.len > 4095 || etc.len > 4095 ||
+       !select_source(directory, leaf, installed, explicit_dir, layout, etc) ||
+       directory.len > 4095 || !read_source(directory[..], leaf[..], pem) { return false; }
+    // Paths contain no NUL. Delimit the exact source before its bytes.
+    directory.push(0);
+    directory.append(leaf[..]);
+    directory.push(0);
+    let split = directory.len;
+    let now = time_ns() / 1000000000;
+    if s.installed == installed && key.len == split + pem.len &&
+       key[..split] == directory[..] && key[split..] == pem[..] {
+        return current(s, now);
+    }
+    var next = Snapshot {};
+    next.installed = installed;
+    if !parse_bundle(pem[..], now, next) || !current(next, time_ns() / 1000000000) { return false; }
+    // One serial owner. No call out to consumers until publication.
+    key.clear();
+    key.append(directory[..]);
+    key.append(pem[..]);
+    s = copy(next);
+    return true;
+}
+
+fn refresh(s: Snapshot&, key: u8[>..]&, explicit_dir: const u8[:], installed: bool,
+           layout: const u8[:] = "", etc: const u8[:] = "/etc") -> bool {
+    if acquire(s, key, explicit_dir, installed, layout, etc) { return true; }
+    s = Snapshot {};
+    key.clear();
+    return false;
 }

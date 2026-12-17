@@ -40,7 +40,7 @@ jobs:
           python3 -B tests/dd/bench.py --profile "${{ matrix.profile }}" --count 3
           python3 -B tests/dd/bench.py --profile "${{ matrix.profile }}" --nodelay on --costs --compare-shares --count 3
           python3 -B tests/dd/bench.py --profile "${{ matrix.profile }}" --nodelay on --costs --compare-verification --count 3
-      - name: Verify installed CA import and DD/libcurl TLS outcomes
+      - name: Verify CA rotation on four DD workers and measure cold and warm trust
         run: |
           export PATH="$PWD/build/tools/goose-to-wasm-v2026.6-5-linux-x64/bin:$PWD/build/tools:$PATH"
           python3 -B tests/dd/distro.py --profile "${{ matrix.profile }}"
