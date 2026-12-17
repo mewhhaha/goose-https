@@ -1959,3 +1959,39 @@ linearizable and rollback-resistant storage, trusted UTC, independent
 egress fencing for an unreachable owner, target filesystem power-loss
 and failover tests, and independent review. A cooperating local flock
 cannot order writes across hosts or a replaced directory.
+
+### D26 ordered process resume
+
+[The restart suite](tests/dd/fencing.py) suspends the DD controller,
+all four workers and the AOT watchdog with SIGSTOP using Linux pidfds.
+Require observed stopped states. Keep the independent policy process,
+time fixture, kernel and competing launcher running. Silently partition
+the old watch, approve a higher epoch and leave all six processes
+stopped beyond the 3,000 ms grant. Require the competitor to lose before
+and after expiry. The external harness keeps DD stopped during watchdog
+resume. Require watchdog exit within one second, restore DD scheduling
+only after watch closure and require all workers joined within two
+seconds from watchdog resume. Require no queued connection, delivery,
+fallback or takeover until confirmed join. Record host monotonic and
+boottime elapsed during the pause.
+
+The pinned Linux x64 wtime-aot clock implementation at
+`5349e35a9270489c0b3c622598d2223ea6611d55` maps `clock_ns()` to
+elapsed CLOCK_MONOTONIC and `time_ns()` to CLOCK_REALTIME (see
+`src/aot/x64_codegen.goose` and `src/aot/x64_host.goose`). The watchdog
+keeps its own absolute deadline. Never compare process-relative clock
+origins between launchers. Elapsed monotonic time advances when a
+process is stopped on an awake kernel. Linux CLOCK_MONOTONIC excludes
+system suspend. CLOCK_BOOTTIME includes system suspend and is sampled
+here only by the harness. Neither establishes trusted UTC or reliable
+elapsed time after VM restore. Wall time can step. The TLS validity
+and admission time checks remain independently mandatory.
+
+A stopped watchdog cannot signal expiry until scheduled. This test
+assumes an external ordered resume barrier. It does not test unordered
+thaw, whole-host sleep or restoration of a VM snapshot. Keep deployment
+blocked until the host quarantines egress and delivery before thaw,
+retires pre-suspend leases, and revalidates independently provisioned
+time, policy and ownership before fresh dispatch. Exercise the real
+clock, host lifecycle and independent fence under suspension and rollback.
+Do not count the pause as meeting D22's scheduled-host retirement bound.

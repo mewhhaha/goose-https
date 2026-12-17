@@ -14,7 +14,10 @@ supports an independent review. It is not an approval.
 - [Restart](tests/dd/restart.py) uses separate fixture processes
   for [durable local policy](SPEC.md#d25-durable-disposable-broker-recovery)
   and volatile UTC. Require all 18 interrupted transitions per profile,
-  including the six injected fsync errors and refusal of orphan takeover. Look for rejected replays, lost confirmation,
+  including the six injected fsync errors and refusal of orphan takeover.
+  Inspect [ordered resume](SPEC.md#d26-ordered-process-resume) separately.
+  Verify the harness holds DD until after watchdog exit and reports
+  whole-host suspend as untested. Look for rejected replays, lost confirmation,
   rollback of local files, revocation, cold denial and the negative
   control that restores **both** trust domains. The shared machine clock
   and process cuts cannot prove trusted time or power-loss durability.

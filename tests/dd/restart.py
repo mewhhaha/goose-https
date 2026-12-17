@@ -511,6 +511,7 @@ def run(profile):
         fencing.cases(admission, managed, root, first, second, replacement)
         import broker_recovery
         broker_recovery.cases(admission, managed, root, first, second, replacement)
+        fencing.ordered_resume(admission, managed, root, first, replacement)
 
 
 if __name__ == "__main__":

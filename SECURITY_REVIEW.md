@@ -146,8 +146,10 @@ fence that an arbitrary HTTPS origin can enforce.
   Obtain an explicit switch decision only after review and fallback tests.
   No production credential or infrastructure is needed for the local suite.
 - D25 covers broker process cuts and injected sync failures. Independently
-  test storage failover and a whole-host pause. D24 stops only the controller
-  while the watchdog and workers remain scheduled. Repeat on live SQL and the full JS
+  test storage failover and a whole-host pause. D24 stops only the controller.
+  [D26](SPEC.md#d26-ordered-process-resume) stops all six local processes
+  with an externally ordered resume on an awake kernel. Require independent
+  egress quarantine before any real thaw. Repeat on live SQL and the full JS
   delivery queue when their direct integrations are available. Preserve
   strict clock checks, the existing negative certificate cases and resource
   limits. Original-linker thread support and representative throughput

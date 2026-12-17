@@ -209,3 +209,63 @@ def cases(binary, managed, directory, first, second, rotated):
 
 def number(owner):
     return struct.unpack_from("<q", owner, 32)[0]
+
+
+def pause(stack, pids):
+    # pidfds bind signals to these processes even during failure cleanup.
+    # Observe the actual stopped state before relying on the barrier.
+    for pid in pids:
+        fd = os.pidfd_open(pid)
+        stack.callback(os.close, fd)
+        signal.pidfd_send_signal(fd, signal.SIGSTOP)
+        stack.callback(signal.pidfd_send_signal, fd, signal.SIGCONT)
+    deadline = time.monotonic()+1
+    for pid in pids:
+        while (Path("/proc", str(pid), "stat").read_text().rsplit(")", 1)[1].split()[0] != "T"):
+            assert time.monotonic() < deadline, ("not suspended", pid)
+            time.sleep(.001)
+
+
+def ordered_resume(writer, binary, root, first, successor):
+    # D26. Model an external quarantine by holding the entire DD process
+    # tree stopped until the watchdog has observed its expired grant.
+    with ExitStack() as stack:
+        home = root/"paused"
+        home.mkdir()
+        services = provision(stack, home, first)
+        old = Supervisor(stack, home, writer, binary, services)
+        other = replica(stack, home/"other", writer, binary, services)
+        assert old.activate(first, lease=PARTITION_MS)
+        ctrl = old.running
+        peers = saturate(ctrl, root)
+        recover(other)
+        with ExitStack() as tree:
+            pause(tree, [ctrl.proc.pid, *map(int, ctrl.pids)])
+            with ExitStack() as watchdog:
+                pause(watchdog, [old.guard.pid])
+                assert services.policy.command(b"B") == b"Y"
+                services.approve(successor)
+                assert not other.activate(successor)
+                begin = time.monotonic()
+                boot = time.clock_gettime(time.CLOCK_BOOTTIME)
+                time.sleep(PARTITION_MS/1000+.05)
+                elapsed = time.monotonic()-begin
+                boot_elapsed = time.clock_gettime(time.CLOCK_BOOTTIME)-boot
+                assert elapsed >= PARTITION_MS/1000 and boot_elapsed >= PARTITION_MS/1000
+                assert old.guard.poll() is None and ctrl.proc.poll() is None
+                assert not other.activate(successor)
+                ctrl.quiet()
+                resume = time.monotonic()
+            # No worker is scheduled until the generation watch is closed.
+            assert old.guard.wait(timeout=1) == 0
+            assert not other.activate(successor)
+            assert not select.select([ctrl.pipe], [], [], 0)[0]
+        joined(old, resume, "ordered resume")
+        quiet(old, peers)
+        assert not other.activate(successor)
+        old.drain()
+        assert other.activate(successor)
+        other.drain()
+        print("ok six stopped processes, ordered resume and exclusive handoff",
+              "monotonic ms", round(elapsed*1000, 2), "boottime ms", round(boot_elapsed*1000, 2),
+              "whole-host suspend NOT RUN")
