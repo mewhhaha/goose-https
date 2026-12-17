@@ -11,6 +11,13 @@ fixtures together.
 
 ## Plan
 
+- **Recovery** test the broker against the existing direct admission and
+  DD shutdown paths. Synchronize each change before success, retain
+  ownership through crashes and quarantine prior approvals on restart.
+  Do not add a second grant path for recovery. Long term require an
+  independent monotonic authority, trusted time and verifiable retirement
+  even across failover, host suspension and power loss.
+
 - **Fencing** give one confirmed launcher exclusive ownership per scope.
   Test direct AOT revocation, partition expiry and confirmed retirement
   across two independent supervisor directories. Keep this on the existing

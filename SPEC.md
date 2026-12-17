@@ -1779,8 +1779,8 @@ a drained partial POST on policy outage and no replay on recovery in the
 actual staged event loop across both guest modes and direct profiles.
 
 The two test services live in separate local Python processes. They share
-the machine's clock and kernel, keep volatile state and accept test-only
-admin commands. This tests the client contract under trusted provisioning.
+the machine's clock and kernel and accept test-only admin commands.
+D25 persists policy across process death on the same filesystem. This tests the client contract under trusted provisioning.
 It cannot demonstrate trustworthy UTC, independent persistence, secure
 time distribution, hostile-host protection or recovery after power loss.
 See [independent review](SECURITY_REVIEW.md) before any traffic change.
@@ -1902,3 +1902,60 @@ already authorized by the last readiness check or provide an atomic
 network fence. A paused host or unresponsive controller can keep a grant
 unavailable indefinitely. Require proven join or independent egress
 isolation before handoff.
+
+### D25 durable disposable broker recovery
+
+Run `python3 -B tests/dd/restart.py --profile fast` and repeat with
+`--profile release`. The direct Goose admission client and managed DD
+worker use the existing D21–D24 protocol. Only the external policy test
+process owns the [store](tests/dd/broker_store.py). The independent
+clock fixture remains volatile. The store is disposable after each test.
+
+**Storage contract.** Bootstrap once on an empty, private local directory
+outside both launcher grants. A nonblocking exclusive directory lock
+precedes any read or write and lives until process exit. Hold one fixed
+length head per scope. Encode the format and scope, committed record
+(including its observed time), highest approved epoch, approval or
+withdrawal, pending commit, last allocated serial and optional active
+owner. Validate sizes, checksum, domain and state invariants on recovery.
+The checksum detects accidental corruption. It provides no authentication
+or detection of a consistent disk rollback. A missing or damaged head
+requires independent recovery. Never bootstrap from a launcher's copy.
+
+Write the next record, fsync it, rename over the head, then fsync the
+directory before a successful reply. On any write fault exit without
+acknowledgement. For a visible rename, synchronize the directory on
+restart before serving. Ignore incomplete or even synchronized staging
+files. SIGKILL leaves the kernel and filesystem cache running. The
+observed rename boundary cannot predict power-loss recovery.
+
+**Recovery contract.** Every restart drops all unclaimed tickets and
+quarantines prior approvals, even when a failed withdrawal left the old
+approval on disk. Keep the highest epoch and owner. An independent admin
+must reconcile any pending commit as a floor and approve a strictly higher
+epoch. Reconciliation alone authorizes no grant. Only the authenticated
+launcher's matching proof after joining the original workers releases
+an outstanding claim. Never infer release from a dead broker, a dead
+watchdog, a timeout or a lost response.
+
+| Interrupted operation | Before rename | Visible rename including uncertain directory sync |
+|---|---|---|
+| Claim F | No grant reply or new owner. Drop the ticket. | Preserve the owner even without a reply. Block takeover across subsequent restarts without external proof. |
+| Withdrawal V | Quarantine the old approval. | Retain withdrawal. |
+| Release D after join | Retain owner. Reassert the same independently established join proof. | Owner is gone. Reject stale proof against every later owner. |
+
+[The test matrix](tests/dd/broker_recovery.py) sends SIGKILL after a
+partial write, file sync, rename and directory sync before reply. Inject
+EIO via strace at the actual file and directory fsync for each operation
+and check syscall order. Require 18 cases per profile. On withdrawal
+saturate 16 slots and check closed leases, silent queues, absent replay
+and D22's connected join bound. Check contention on the same directory,
+scope mismatch, refused reinitialization, missing and damaged records,
+lost confirmations, pending decisions and stale release proofs. Keep
+D10's negative control for rollback of both trust domains.
+
+Deployment still requires independently provisioned identity, durable
+linearizable and rollback-resistant storage, trusted UTC, independent
+egress fencing for an unreachable owner, target filesystem power-loss
+and failover tests, and independent review. A cooperating local flock
+cannot order writes across hosts or a replaced directory.

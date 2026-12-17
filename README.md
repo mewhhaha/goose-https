@@ -461,6 +461,11 @@ Each launch uses a single-use ticket and a direct Goose watchdog.
 Expiry stops the current generation. Only authenticated evidence of
 completed retirement can release it. See the [deployment requirements](SECURITY_REVIEW.md#d22-and-d23-release-responsibilities).
 
+[D25 broker recovery](SPEC.md#d25-durable-disposable-broker-recovery)
+runs in that same suite. After a broker restart all grants require new
+approval above the recorded epoch. An unacknowledged but recorded owner
+continues to block takeover. This tests process failure on a single host.
+
 ### Restored DD public server
 
 Run `python3 -B tests/dd/lifecycle.py --profile fast` and repeat with

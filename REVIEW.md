@@ -11,8 +11,10 @@ supports an independent review. It is not an approval.
   through [local commit](integrations/dd/generation.goose) and
   [signature and rule validation](integrations/dd/publication.goose).
   Review all [external prerequisites](SECURITY_REVIEW.md#d21-external-provisioning-checklist).
-- [Restart](tests/dd/restart.py) uses separate volatile fixture processes
-  for policy and UTC. Look for rejected replays, lost confirmation,
+- [Restart](tests/dd/restart.py) uses separate fixture processes
+  for [durable local policy](SPEC.md#d25-durable-disposable-broker-recovery)
+  and volatile UTC. Require all 18 interrupted transitions per profile,
+  including the six injected fsync errors and refusal of orphan takeover. Look for rejected replays, lost confirmation,
   rollback of local files, revocation, cold denial and the negative
   control that restores **both** trust domains. The shared machine clock
   and process cuts cannot prove trusted time or power-loss durability.

@@ -211,13 +211,13 @@ def reject_cases(writer, root, first, second, key, replacement):
         print("ok external commitment rejects restored disk, rollback of both is undetectable")
 
 
-def provision(stack, root, initial):
+def provision(stack, root, initial, sync_error=None):
     """External bootstrap is an explicit, one-time action. Restart never calls it."""
     state, grant = root/"authority", root/"public"
     state.mkdir(mode=0o700)
     grant.mkdir(mode=0o700)
     record = initial.record(int(time.time())-1)
-    services = Provision(stack, record)
+    services = Provision(stack, record, sync_error)
     durable(state, "current", record)
     return services
 
@@ -234,16 +234,22 @@ class Supervisor:
         self.stack = ExitStack()
         stack.callback(self.stack.close)
 
+    def retire(self):
+        assert self.running is not None
+        self.guard.stdin.close()
+        self.guard.wait(timeout=4)
+        self.running.stop()
+        self.stack.close()
+        proof = self.owner
+        self.running = self.owner = self.guard = None
+        return proof
+
     def drain(self):
         if self.running is not None:
-            self.guard.stdin.close()
-            self.guard.wait(timeout=4)
-            self.running.stop()
-            self.stack.close()
             # A deadline, a dead guardian or loss of the policy channel
             # alone can never authorize a competing generation.
-            assert self.services.policy.command(b"D"+self.owner) == b"Y"
-            self.running = self.owner = self.guard = None
+            proof = self.retire()
+            assert self.services.policy.command(b"D"+proof) == b"Y"
 
     def activate(self, assignment, *, lease=25000, **options):
         receipt = self.confirm(assignment, **options)
@@ -503,6 +509,8 @@ def run(profile):
         live_cases(admission, managed, stock, root, first, second, replacement, key)
         import fencing
         fencing.cases(admission, managed, root, first, second, replacement)
+        import broker_recovery
+        broker_recovery.cases(admission, managed, root, first, second, replacement)
 
 
 if __name__ == "__main__":

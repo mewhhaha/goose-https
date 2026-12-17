@@ -104,7 +104,7 @@ deployment require independently reviewed evidence for every item.
 
 ## D22 and D23 release responsibilities
 
-The disposable broker serializes one scope in volatile memory. Both
+The disposable broker serializes one scope on a locked local directory. Both
 launchers use private test controls. They share a kernel, clock and test
 administrator. The administrator's D command models trusted proof of
 join. The D22 ownership number alone is neither an authenticator nor a
@@ -145,8 +145,8 @@ fence that an arbitrary HTTPS origin can enforce.
   native compiler/runtime isolation, broker protocol and deployment fencing.
   Obtain an explicit switch decision only after review and fallback tests.
   No production credential or infrastructure is needed for the local suite.
-- Local follow-up can exercise broker crash recovery with durable disposable
-  state and a simulated whole-host pause. D24 stops only the controller
+- D25 covers broker process cuts and injected sync failures. Independently
+  test storage failover and a whole-host pause. D24 stops only the controller
   while the watchdog and workers remain scheduled. Repeat on live SQL and the full JS
   delivery queue when their direct integrations are available. Preserve
   strict clock checks, the existing negative certificate cases and resource

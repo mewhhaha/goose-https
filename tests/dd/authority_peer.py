@@ -1,10 +1,15 @@
-"""Disposable independent provisioners. No network listeners, keys or disk access."""
+"""Disposable independent provisioners. No network listeners or signing keys."""
+import errno
 import os
+from pathlib import Path
 import socket
 import struct
 import subprocess
 import sys
+import tempfile
 import time
+
+from broker_store import CUTS, Store
 
 HEADER = 72
 SIZE = 121
@@ -17,10 +22,10 @@ def number(record, offset):
 
 class Fence:
     """One serialized state machine per scope. No takeover by timeout."""
-    def __init__(self, scope):
+    def __init__(self, scope, store):
         self.scope = scope
-        self.live = self.ticket = self.owner = None
-        self.serial = 0
+        self.store = store
+        self.live = self.ticket = None
         self.partitioned = False
         self.last = None
 
@@ -31,14 +36,16 @@ class Fence:
             if not packet:
                 return
             assert len(packet) == HEADER+153 and packet[:8] == b"DDAUTH1F"
-            if packet[8:40] != self.scope or self.owner or packet[HEADER:] != self.ticket:
+            state = self.store.state
+            if packet[8:40] != self.scope or state.owner or packet[HEADER:] != self.ticket:
                 return
-            self.serial += 1
-            self.owner = self.ticket[-32:] + struct.pack("<q", self.serial)
+            state.serial += 1
+            state.owner = self.ticket[-32:] + struct.pack("<q", state.serial)
             self.ticket = None
+            self.store.commit(b"F")
             self.live = channel.dup()
             self.partitioned = False
-            reply = packet + struct.pack("<qq", self.serial, ttl)
+            reply = packet + struct.pack("<qq", state.serial, ttl)
             # Deliberate invalid confirmations. Even a lost grant remains
             # fenced until an external decision, never an automatic retry.
             if fault == "replay":
@@ -48,30 +55,32 @@ class Fence:
             self.last = reply
             channel.sendall(reply)
 
-    def revoke(self):
+    def revoke(self, op):
+        self.store.commit(op)
         self.ticket = None
-        if self.live and not self.partitioned:
+        if self.live and (op == b"D" or not self.partitioned):
             self.live.close()
             self.live = None
 
     def release(self, owner):
-        if self.owner != owner:
+        if self.store.state.owner != owner:
             return b"N"
-        if self.live:
-            self.live.close()
-        self.live = self.owner = None
+        self.store.state.owner = None
+        self.revoke(b"D")
         return b"Y"
 
 
-def service(admin, role):
+def service(admin, role, path=None):
     initial = admin.recv(512)
-    scope, current = initial[:32], initial[32:]
-    assert len(initial) == 153 and current.startswith(b"DDSTv01\n")
-    floor = number(current, 113)
-    approved = current[:113]
-    pending = None
-    highest = number(current, 8)
-    fence = Fence(scope)
+    scope, record = initial[:32], initial[32:]
+    assert len(scope) == 32 and len(record) in (0, SIZE)
+    if role == "policy":
+        store = Store(path, scope, record)
+        state = store.state
+        fence = Fence(scope, store)
+    else:
+        assert role == "time" and record.startswith(b"DDSTv01\n")
+        floor = number(record, 113)
     history = {}
     admin.sendall(b"Y")
     while True:
@@ -85,33 +94,39 @@ def service(admin, role):
             continue
         if cmd[:1] != b"X":
             assert not handles and role == "policy"
-            if cmd == b"Q":
-                admin.sendall(current)
+            if cmd[:1] == b"K":
+                op, phase = cmd[1:2], cmd[2:].decode()
+                assert op in (b"F", b"V", b"D") and phase in CUTS
+                store.fault = (op, phase)
+                admin.sendall(b"Y")
+            elif cmd == b"Q":
+                admin.sendall(state.current)
             elif cmd[:1] == b"D":
                 assert len(cmd) == 41
                 admin.sendall(fence.release(cmd[1:]))
             elif cmd == b"B":
-                assert fence.owner
+                assert state.owner
                 fence.partitioned = True
                 admin.sendall(b"Y")
             elif cmd == b"V":
-                approved = None
-                fence.revoke()
+                state.approved = None
+                fence.revoke(cmd[:1])
                 admin.sendall(b"Y")
             elif cmd == b"R":
                 # Explicit, independent recovery after a lost commit request.
                 # Never inspect the launcher's directory.
-                assert pending and pending[:113] == approved
-                current, pending = pending, None
-                admin.sendall(current)
+                assert state.pending
+                state.current, state.pending = state.pending, None
+                store.commit(b"R")
+                admin.sendall(state.current)
             else:
-                assert cmd[:1] == b"A" and len(cmd) == 114 and not pending
+                assert cmd[:1] == b"A" and len(cmd) == 114
                 epoch = number(cmd, 9)
-                if epoch <= highest:
+                if state.pending or epoch <= state.highest:
                     admin.sendall(b"N")
                     continue
-                highest, approved = epoch, cmd[1:]
-                fence.revoke()
+                state.highest, state.approved = epoch, cmd[1:]
+                fence.revoke(cmd[:1])
                 admin.sendall(b"Y")
             continue
         assert len(handles) == 1
@@ -141,8 +156,9 @@ def service(admin, role):
                                                    "rollback": now-15}.get(fault, now))
                     elif op == b"P":
                         assert len(body) == SIZE
-                        if (fence.owner or pending or body[:113] != approved or number(body, 113) < number(current, 113)
-                                or number(body, 8) < number(current, 8)):
+                        if (state.owner or state.pending or body[:113] != state.approved
+                                or number(body, 113) < number(state.current, 113)
+                                or number(body, 8) < number(state.current, 8)):
                             break
                         # P is a barrier for unclaimed tickets. No old
                         # confirmation may escape a later uncertain commit,
@@ -150,19 +166,21 @@ def service(admin, role):
                         fence.ticket = None
                         challenge = header[40:]
                         proposal = body
-                        reply = current + proposal
+                        reply = state.current + proposal
                     else:
-                        if (fence.owner or header[40:] != challenge or body != current + proposal or pending
-                                or proposal[:113] != approved):
+                        if (state.owner or header[40:] != challenge or body != state.current + proposal or state.pending
+                                or proposal[:113] != state.approved):
                             break
                         if fault == "uncertain":
-                            pending = proposal
+                            state.pending = proposal
+                            store.commit(b"C")
                             break
-                        current = proposal
-                        fence.ticket = current + challenge
+                        state.current = proposal
+                        store.commit(b"C")
+                        fence.ticket = state.current + challenge
                         if fault == "lost":
                             break
-                        reply = current
+                        reply = state.current
                     packet = header + reply
                     if fault == "replay-" + op.decode():
                         packet = history[op]
@@ -188,18 +206,25 @@ def service(admin, role):
 
 
 class Peer:
-    def __init__(self, stack, role, scope, record):
+    def __init__(self, stack, role, scope, record, path=None, sync_error=None):
+        self.checked = False
         parent, child = socket.socketpair(*PAIR)
         self.admin = stack.enter_context(parent)
         parent.settimeout(10)
+        cmd = [sys.executable, "-B", __file__, role, *([path] if path else [])]
+        if sync_error:
+            assert role == "policy" and path
+            cmd = ["strace", "-o", path.parent / (path.name+".trace"), "-yy",
+                   "-e", "trace=fsync,renameat", f"--inject=fsync:error=EIO:when={sync_error}", *cmd]
         with child:
-            self.proc = stack.enter_context(subprocess.Popen(
-                [sys.executable, "-B", __file__, role], stdin=child))
+            self.proc = stack.enter_context(subprocess.Popen(cmd, stdin=child))
         stack.callback(self.stop)
         assert self.command(scope + record) == b"Y"
 
     def stop(self):
         self.admin.close()
+        if self.checked:
+            return
         try:
             assert self.proc.wait(timeout=5) == 0
         finally:
@@ -224,10 +249,18 @@ class Peer:
 
 
 class Provision:
-    def __init__(self, stack, initial):
+    def __init__(self, stack, initial, sync_error=None):
         self.scope = os.urandom(32)
-        self.policy = Peer(stack, "policy", self.scope, initial)
+        self.directory = Path(stack.enter_context(tempfile.TemporaryDirectory()))/"broker"
+        self.directory.mkdir(mode=0o700)
+        self.policy = Peer(stack, "policy", self.scope, initial, self.directory, sync_error)
         self.clock = Peer(stack, "time", self.scope, initial)
+
+    def restart(self, stack, expected):
+        assert self.policy.proc.wait(timeout=4) == expected
+        self.policy.checked = True
+        self.policy.admin.close()
+        self.policy = Peer(stack, "policy", self.scope, b"", self.directory)
 
     def approve(self, assignment):
         assert self.policy.command(b"A"+assignment.record(0)[:113]) == b"Y"
@@ -241,4 +274,11 @@ class Provision:
 
 if __name__ == "__main__":
     with socket.socket(fileno=0) as admin:
-        service(admin, sys.argv[1])
+        try:
+            service(admin, *sys.argv[1:])
+        except (ValueError, OSError) as exc:
+            if isinstance(exc, OSError) and exc.errno == errno.EIO:
+                sys.exit(74)
+            if isinstance(exc, (ValueError, BlockingIOError, FileNotFoundError)):
+                sys.exit(78)
+            raise

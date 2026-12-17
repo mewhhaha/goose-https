@@ -63,7 +63,7 @@ jobs:
         run: |
           export PATH="$PWD/build/tools/goose-to-wasm-v2026.6-5-linux-x64/bin:$PWD/build/tools:$PATH"
           python3 -B tests/dd/restart.py --profile "${{ matrix.profile }}"
-          echo 'Disposable policy, time and D22 fenced queues passed. Production authority, reliable time, power loss and independent review remain open.' >> "$GITHUB_STEP_SUMMARY"
+          echo 'Disposable policy, time, D22 fenced queues and D25 broker crash recovery passed. Production authority, reliable time, power loss and independent review remain open.' >> "$GITHUB_STEP_SUMMARY"
       - name: Require combined DD isolation and live HTTPS on both guest modes
         run: |
           export PATH="$PWD/build/tools/goose-to-wasm-v2026.6-5-linux-x64/bin:$PWD/build/tools:$PATH"
