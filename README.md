@@ -1,13 +1,41 @@
 # goose-https
 
-An experimental, one-request HTTP/1.1 client over TLS 1.3. The Goose library
-takes bytes in and produces bytes out. The host chooses the network policy,
-resolves the name, connects, handles partial writes, and enforces deadlines.
+Goose-native HTTP/1.1 over TLS 1.3, built with `goosew → wtime-aot`. The
+goal is a no-libcurl client for trusted Goose hosts such as DD and wtime. The
+protocol library consumes and produces bytes; the host owns egress policy,
+name resolution, sockets, backpressure and deadlines.
 
-This is a first integration for [DD's outbound client](https://github.com/mewhhaha/dd/blob/main/src/platform/http.goose)
-and [wtime's WASI HTTPS work](https://github.com/mewhhaha/wtime/issues/15).
-Neither consumer has been changed. The library and its dependencies still
-need independent review and interoperability testing before deployment.
+The public client drives one exchange at a time. A staged DD adapter supports
+bounded, opt-in connection reuse for a single owner; it is not general pooling.
+HTTP/2, automatic redirects and unrestricted system trust are outside the
+supported scope. **Keep libcurl as the production default.** The current
+DD/wtime defaults have not changed. Independent security review and production
+trust and durability gates are tracked in [VERIFICATION.md](VERIFICATION.md).
+
+## Benchmarks
+
+Matched loopback HTTPS against stock DD's **libcurl 8.14.1** adapter. Both
+arms transfer the same fixed-length 64 KiB response under the same connection
+policy and pinned Debian trust bundle. Linux x86-64, release AOT,
+24 requests per arm. These are historical local measurements of the pinned
+fixture, not current-HEAD timings or production estimates. Lower is better.
+
+| Connection policy | Goose median / p95 | Stock libcurl median / p95 |
+| --- | ---: | ---: |
+| Fresh TLS connection | 36.51 / 40.08 ms | 2.32 / 2.78 ms |
+| Opt-in reused connection | 7.63 / 8.80 ms | 0.61 / 0.92 ms |
+
+![Fresh 64 KiB HTTPS, median latency: Goose 36.51 ms; stock libcurl 2.32 ms](docs/benchmarks/https-64k-fresh.svg)
+
+![Reused 64 KiB HTTPS, median latency: Goose 7.63 ms; stock libcurl 0.61 ms](docs/benchmarks/https-64k-reused.svg)
+
+Reproduce from [the measured checkpoint](https://github.com/mewhhaha/goose-https/blob/72c9b498d05f0f4bde36ec50be66df45c903e56b/SPEC.md#b9-observations-before-l28-72c9b49)
+with `python3 -B tests/dd/persistent.py --profile release --count 24` after
+preparing its pinned tools and reference dependencies. Fixed-length reuse
+does not apply to streaming. See [the benchmark notes](BENCHMARKS.md) for
+other workloads and [the verification matrix](VERIFICATION.md) for release gates.
+
+## Integration coverage
 
 See the [production verification matrix](VERIFICATION.md) for release gates
 and the [review packet](REVIEW.md) for the underlying evidence.
