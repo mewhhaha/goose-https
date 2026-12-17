@@ -52,7 +52,7 @@ static int field(Bytes *dst, uint32_t length, uint32_t limit) {
     return 1;
 }
 
-static int transaction(struct curl_slist *route, const char *ca, int setting, int cancel_fd, int installed, int cache, int keep) {
+static int transaction(struct curl_slist *route, const char *ca, int setting, int cancel_fd, int installed, int cache, int keep, int coded) {
     uint32_t in[5];
     size_t got = fread(in, 1, sizeof in, stdin);
     if (!got && feof(stdin)) return 0;
@@ -77,7 +77,9 @@ static int transaction(struct curl_slist *route, const char *ca, int setting, in
     if (matched) {
         const char extra[] = "Accept:\nContent-Type:\nConnection: close\nAccept-Encoding: identity\n";
         const char persistent[] = "Accept:\nContent-Type:\nAccept-Encoding: identity\n";
-        const char *additional = keep ? persistent : extra;
+        // Keep DD's native ACCEPT_ENCODING negotiation for live C34.
+        const char encoded[] = "Accept:\nContent-Type:\nConnection: close\n";
+        const char *additional = coded ? encoded : keep ? persistent : extra;
         size_t length = strlen(additional);
         uint8_t *p = realloc(headers.ptr, headers.len + length + 1);
         if (!p) return -1;
@@ -145,7 +147,8 @@ int main(int argc, char **argv) {
     if (!route) return 2;
     int keep = !strcmp(argv[3], "keep");
     int cache = keep || !strcmp(argv[3], "cache");
-    int installed = cache || !strcmp(argv[3], "reload");
+    int coded = !strcmp(argv[3], "coded");
+    int installed = coded || cache || !strcmp(argv[3], "reload");
     int rc, matched = installed || !strcmp(argv[3], "matched");
     if (!matched && argc == 5 && !strcmp(argv[2], "system")) {
         // The D8 reference runs with the compiled defaults. Only the
@@ -169,7 +172,7 @@ int main(int argc, char **argv) {
     int cancel_fd = matched ? -1 : atoi(argv[3]);
     if (!matched && cancel_fd < 3) return 2;
     unsigned count = 0;
-    while ((rc = transaction(route, argv[2], setting, cancel_fd, installed, cache, keep)) > 0) count++;
+    while ((rc = transaction(route, argv[2], setting, cancel_fd, installed, cache, keep, coded)) > 0) count++;
     http_close();
     curl_slist_free_all(route);
     fprintf(stderr, "%u\n", count);

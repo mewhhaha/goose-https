@@ -1055,3 +1055,85 @@ owners at exit. The controller reports kill-to-join wall time separately.
 In one local release run the server joined in 69 ms. The previous code
 left both writers suspended until their 3,500 ms job deadlines. The
 logical revocation checks are mandatory. Elapsed time is diagnostic.
+
+### B9 live mixed compression
+
+Run these commands in the pinned D11 environment. CI sets
+`--mixed-rounds 1` on both profiles for correctness. A single round
+does not establish a performance trend.
+
+```sh
+python3 -B tests/dd/lifecycle.py --profile release --mixed-rounds 10
+python3 -B tests/dd/persistent.py --profile release --count 24
+```
+
+[The paired driver](tests/dd/mixed_bench.py) reactivates the restored
+deployment under the same supervisor. It times the common DD transfer
+boundary after request construction. One arm is the direct-AOT Goose
+worker and the other is the pinned DD libcurl 8.14.1 adapter. Each uses
+one persistent process. Neither has a stock counterpart for the public
+relay route itself. Keep the D12 public lifecycle checks separate.
+
+- Use the same Scriptw producer instance, 32 KiB POST bytes, field set,
+  target, DD compression offer and one TLS 1.3 handshake per request.
+  Require SNI, ALPN, X25519 at the fixture, AES-256-GCM, TCP_NODELAY,
+  hostname and the same ephemeral CA (DER for Goose and PEM for curl).
+  Disable tickets, curl session caching, curl default CA directory and
+  curl CA caching. Re-read the fixture root each time.
+- The TLS fixture streams the actual chunked HTTP response in 8 KiB
+  writes plus a final short write. Check the C34 wire and decoded hashes,
+  200 status, effective URL, all ordered response fields and 256 KiB body.
+  A second connection or extra result fails. The producer sends
+  `Connection: close`, so both mixed arms use fresh connections.
+- Rotate the five codings each round. Alternate first arm per coding
+  and drop one warmup pair per coding. Time request submission through
+  final receipt on identical local pipes. The first interval ends at
+  receipt of the entire POST by the TLS fixture. The second ends at the
+  last response write and the third covers remaining result delivery.
+  Transport and decoding overlap production. These wall times cannot
+  isolate the CPU cost of the decoder.
+- In the staged producer measure each lane's guest turn, initialization,
+  setup, first fetch, resumptions and time suspended awaiting host
+  replies. Require a timing record per request, including warmups.
+  Measure snapshot restoration decisions without changing them.
+  Both arms use the same instrumented host. The host itself uses direct
+  Wasm64 and wtime-aot. Its Scriptw guest executes in the shared stage's
+  isolated interpreter with the standard reset checks.
+- Use B7 for matched fresh and reused fixed-length HTTPS. Neither mixed
+  streaming nor D12 relay traffic opts into socket reuse. Keep both
+  comparisons independent of performance claims about production DD.
+
+#### B9 observations
+
+One Linux x64 run with a four-CPU quota and stock DD admin backups
+produced the following latency in milliseconds. B9 includes a live
+producer, fresh TLS and a 256 KiB decoded body. B7 uses a different
+fixed-length payload and the same pinned Debian bundle in both arms.
+Each cell is median / nearest-rank p95. These small samples are diagnostic.
+
+| Workload | Measured per arm | Goose | libcurl |
+| --- | ---: | ---: | ---: |
+| B9 equal mix | 50 | 451.63 / 484.59 | 413.62 / 454.94 |
+| B9 identity | 10 | 443.63 / 572.60 | 408.45 / 410.62 |
+| B9 gzip | 10 | 458.76 / 480.22 | 427.02 / 503.77 |
+| B9 deflate | 10 | 462.02 / 479.94 | 432.83 / 464.95 |
+| B9 br | 10 | 445.30 / 495.19 | 409.95 / 430.36 |
+| B9 zstd | 10 | 445.79 / 484.59 | 412.97 / 435.72 |
+| B7 fresh 64 KiB | 24 | 36.51 / 40.08 | 2.32 / 2.78 |
+| B7 reused 64 KiB | 24 | 7.63 / 8.80 | 0.61 / 0.92 |
+
+Across 100 measured guest turns, median time was 412.62 ms. All 100
+turned down snapshot restoration because the flat memory size differed
+from the saved image. Every turn ran `dd_init` (221.21 ms median).
+Other setup took 21.06 ms, first fetch 21.94 ms, active resumption
+134.73 ms and published waits 11.58 ms. Medians need not add up.
+Initialization is the largest measured shared non-crypto cost. It does
+not explain the whole difference between the two clients. The request
+through TLS phase alone measured 31.49 ms for Goose and 2.58 ms for
+libcurl. No verification or snapshot guard was removed.
+
+The next producer experiment is a shared host test for isolated restore
+after guest memory growth. Verify a clean logical memory size, zeroed
+pages, handles, fuel, timers and absence of cross-request state before
+timing any optimization. Do not truncate guest memory or enable retained
+JS heaps in this adapter. Review any shared runtime change independently.

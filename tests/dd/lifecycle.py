@@ -72,6 +72,7 @@ class Server:
         self.key = key
         self.binary = binary
         self.budget = budget
+        self.trace = None
 
     def advance(self, epoch, artifact, *, interrupt=False, reject=False):
         assert epoch == self.floor
@@ -90,7 +91,7 @@ class Server:
                 "goose-managed", *map(str, self.events)]
         with child:
             self.proc = self.stack.enter_context(subprocess.Popen(
-                args, cwd=self.grant, stdin=child, stdout=subprocess.PIPE, pass_fds=self.events,
+                args, cwd=self.grant, stdin=child, stdout=subprocess.PIPE, stderr=self.trace, pass_fds=self.events,
                 start_new_session=True))
         self.stack.callback(terminate, self.proc)
         if interrupt:
@@ -218,16 +219,20 @@ def saturation(ev, server, root, stack):
     return old, origin
 
 
-def cases(ev, binary, writer, receiver, root, benchmark=None):
+def cases(ev, binary, writer, receiver, root, benchmark=None, mixed=None):
     certificates(root)
     keys = [issuer(root, name+".key") for name in ("first", "second")]
     current, rollback = [Policy(i, public, sign(key, (root/"ca.pem").read_bytes(), i))
                          for i, (key, public) in enumerate(keys, 10)]
     with ExitStack() as stack:
+        trace = None
+
         def launch(resources, exe, grant, key, floor, observed):
             image = root / ("second-version" if floor == 10 else "first-version")
             durable(grant, "control.db", image.read_bytes())
-            return Server(resources, exe, grant, key, floor, observed, image.read_bytes(), budget=3500)
+            instance = Server(resources, exe, grant, key, floor, observed, image.read_bytes(), budget=3500)
+            instance.trace = trace
+            return instance
 
         host = Supervisor(stack, root, writer, binary, current, controller=launch)
         durable(host.grant, "managed.bin", current.blob)
@@ -304,6 +309,11 @@ def cases(ev, binary, writer, receiver, root, benchmark=None):
         assert server.stats.finished == 2
         receive(receiver, root, records)
         print("ok supervisor SIGKILL with 16 transfers, confirmed restart and route rollback without replay")
+        if mixed:
+            with tempfile.TemporaryFile() as trace:
+                assert host.activate(rollback)
+                mixed(host.running, trace)
+                host.drain()
 
 
 def main():
@@ -313,17 +323,29 @@ def main():
     parser.add_argument("--profile", choices=("fast", "release"), required=True)
     parser.add_argument("--stock", type=Path)
     parser.add_argument("--rounds", type=int, default=0, help="paired public workload rounds per arm")
+    parser.add_argument("--mixed-rounds", type=int, default=0, help="matched live bulk rounds per coding")
     args = parser.parse_args()
+    if not 0 <= args.mixed_rounds <= 50:
+        parser.error("--mixed-rounds requires 0 to 50 rounds")
     if args.rounds and (not args.stock or not 1 <= args.rounds <= 100):
         parser.error("--rounds requires --stock and 1 to 100 rounds")
     build_reference()
     receiver = build(args.profile)
     writer = build(args.profile, "state")
+    if args.mixed_rounds:
+        arm = build(args.profile, "bench_worker")
     with tempfile.TemporaryDirectory(dir=BUILD) as tmp:
         work = Path(tmp)
         ev, entry, _ = shared(work)
         outbound(entry.parent)
         integrate(entry)
+        mixed = None
+        if args.mixed_rounds:
+            import mixed_bench
+            mixed_bench.instrument(entry)
+
+            def mixed(server, trace):
+                mixed_bench.compare(ev, server, work, arm, trace, args.mixed_rounds)
         binary = compile_server(args.profile, entry)
         command = ["/usr/bin/python3", "-B", Path(__file__).with_name("images.py"), entry.parent, work]
         if args.stock:
@@ -335,7 +357,7 @@ def main():
 
             def benchmark(server):
                 compare(ev, server, args.stock, entry.parent, args.rounds)
-        cases(ev, binary, writer, receiver, work, benchmark)
+        cases(ev, binary, writer, receiver, work, benchmark, mixed)
 
 
 if __name__ == "__main__":
