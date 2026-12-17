@@ -425,8 +425,10 @@ uses the real staged DD slot and worker paths. It authenticates a signed
 Debian CA set and per-realm rules against an independently supplied key,
 epoch floor and artifact digest. Reuse requires the exact prior successful
 receipt for the worker, matching realm, route, target and policy, and
-current certificate deadlines. A late cancellation cannot grant reuse.
-No worker shares TLS state.
+current certificate deadlines. A late cancellation requires the worker to
+confirm closure before returning the terminal result. Policy activation
+joins the old workers before acknowledging the new head. No worker shares
+TLS state.
 
 The fixture uses ephemeral keys and private supervisor input. Production
 signer provisioning, authentication of the controller and durable rollback

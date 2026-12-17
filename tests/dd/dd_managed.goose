@@ -16,6 +16,13 @@ fn advance(floor: i64) -> bool {
     if !ok || floor <= 0 || epoch < floor || epoch <= policy_head.epoch || transfer_count != 0 {
         return false;
     }
+    // A successful publication is a barrier. No old worker may retain
+    // an idle socket, snapshot or pending receipt across this assignment.
+    if transfer_threads.len > 0 {
+        stop_transfers();
+        transfer_threads.clear();
+        receipts = [0; 4];
+    }
     policy_head.epoch = epoch;
     copy_from(policy_head.pin[..], command[8..]);
     return true;
@@ -38,7 +45,7 @@ fn collect(reply: u8[>..]&) {
     var done = qget<TransferResult>();
     assert(done.lane >= 0 && done.lane < 4 && done.slot >= 0 && done.slot < OUTBOUND_LIMIT);
     assert(done.serial > 0 && transfer_slots[done.slot].id == done.serial);
-    let active = finish_transfer(done.slot);
+    let active = transfer_slots[done.slot];
     // A cancel can arrive after qput but before delivery. It still revokes
     // the result and cannot authorize a socket on the next assignment.
     if linux::wait_one(ddhost::cancel_fd(done.slot), linux::READ, 0) != 0 {
@@ -49,6 +56,8 @@ fn collect(reply: u8[>..]&) {
     if done.bytes.len >= 9 && done.bytes[..9] == "{\"status\"" {
         receipts[done.lane] = active.id;
     }
+    if done.parked { resolve_lease(done.lane, active.id, receipts[done.lane] == active.id); }
+    let _ = finish_transfer(done.slot);
     binary::write_u32le(reply, active.id as u32);
     binary::write_u32le(reply, active.realm as u32);
     binary::write_u32le(reply, done.slot as u32);
@@ -77,6 +86,10 @@ fn main() {
     }
     for active in transfer_slots {
         if active.id > 0 { cancel_transfer(active.realm, active.id); }
+    }
+    while transfer_count > 0 {
+        var discarded: u8[>..] = [];
+        collect(discarded);
     }
     stop_transfers();
     assert(transfer_count == 0);

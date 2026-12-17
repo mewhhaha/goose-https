@@ -602,9 +602,9 @@ one exchange per connection. Never share this owner between users or grants.
 
 Extend B7 only when every presented intermediate can be bounded. After a
 verified handshake compute the minimum expiry of the verified leaf and
-all additional peer certificates, including unused certificates. If any
-additional certificate is unsupported or outside its validity window,
-retire after this exchange. At dispatch intersect that bound with the
+all additional peer certificates, including unused certificates. If a
+persistent DD dispatch cannot bound the peer deadline, fail before
+sending HTTP. At dispatch intersect that bound with the
 earliest live root expiry, signed policy validity and existing ten-second
 monotonic age. Never renew the interval on use. Preserve the verified
 clock floor. A peer reaching its deadline must require a fresh handshake.
@@ -675,9 +675,11 @@ unmanaged system. This fixture is not a deployment mechanism.
 **Activation.** Pause admission, drain or cancel and collect outstanding
 work, durably commit the new head and file, then admit the new generation.
 Refuse updates with active slots, below the startup floor or at or below
-the current epoch. The controller accepts an assignment, never a proof of
-validity. Each worker checks the signed artifact before dispatch. Failure
-rejects that job and retires the connection. Recover by restoring the
+the current epoch. At each accepted advance, stop and join the previous
+four workers, verify the queue is drained, clear receipts and start new
+workers lazily. No old socket survives the activation acknowledgement.
+The controller accepts an assignment, never a proof of validity. Each worker
+checks the signed artifact before dispatch. Failure rejects that job and retires the connection. Recover by restoring the
 exact committed file or authorizing a higher epoch. No automatic downgrade
 or stock retry. Missing startup prerequisites cannot start a transfer.
 Key rotation requires drained workers and a new authenticated startup.
@@ -690,9 +692,10 @@ file replacement before activation can cause denial, never selection of
 the wrong generation. Recheck validity before writes of HTTP data after
 a slow handshake or a partial send. Retire conservatively when the peer
 deadline cannot be bounded. A request already sent cannot be recalled.
-Bound idle reuse at dispatch. Idle connections are closed on the next
-ineligible assignment or shutdown. Immediate idle revocation needs a
-production control channel or a drained worker restart.
+Bound idle reuse at dispatch. An idle socket can remain open until the
+next job, a publication barrier or shutdown. An elapsed idle deadline
+alone does not wake a parked worker. Production needs a trusted revocation
+channel to initiate the barrier and a bounded drain deadline.
 
 #### D9 queue acceptance
 
@@ -706,8 +709,13 @@ lane, with identical realm, rule bytes, head, worker-local trust generation,
 logical host, port, origin-form target including query and loopback route.
 B7/B8 limits apply. Reject stale slot IDs. A queued request submitted before
 its predecessor is collected cannot reuse that connection. A late cancel
-suppresses delivery and grants no receipt. Cancel outstanding work before
-shutdown, drain terminal results, retire all leases, then join. The fixture
+suppresses delivery and grants no receipt. A worker with a live lease
+waits for a matching positive or negative transfer ID on its own one-entry
+[decision queue](tests/dd/managed_queue.goose). On cancellation it must
+confirm retirement before the controller frees the slot and returns the
+terminal result. This holds at most one undecided lease per worker. Cancel
+outstanding work before shutdown, drain terminal results through the same
+decision protocol, retire all leases, then join. The fixture
 limits requests to 57,344 bytes plus 4,096 rule bytes, results to 61,440
 bytes and test cancellation commands to one-byte IDs. It does not extend
 the 65,536-byte Linux queue or implement the separate Linux socket lanes.
@@ -719,7 +727,7 @@ same-lane reuse, realm and target changes, unsigned rules, denied egress,
 queued, active and late cancellation, stale cancellation IDs, no receipts,
 all four workers through a policy change and CA removal, wrong signer,
 digest, missing key or floor, stale, malformed, expired and future policies,
-expiry mid-handshake, restoration and shutdown with active and uncollected
-work. Check no unexpected TCP or HTTP, descriptor counts and joined
-workers. Compare the controlled enabled and removed roots with stock DD.
+expiry mid-handshake, restoration and a saturated shutdown with three
+uncollected leases, one active transfer and twelve queued tasks. Check
+for unexpected TCP or HTTP, descriptor counts and joined workers. Compare the controlled enabled and removed roots with stock DD.
 D8 independently exercises stock CAINFO and CAPATH in a pinned image.

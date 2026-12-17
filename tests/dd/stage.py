@@ -108,7 +108,8 @@ def managed_workers(lifecycle):
     receipts: i64[4] = [0; 4],""")
     change("struct TransferResult {", """struct TransferResult {
     serial: i64 = 0,
-    lane: i64 = -1,""")
+    lane: i64 = -1,
+    parked: bool = false,""")
     change("thread_fn transfer_worker() {", """thread_fn transfer_worker(lane: i64) {
     var c = https::Client {};
     var lease = ddtcp::Lease { enabled: true, .. };
@@ -124,11 +125,23 @@ def managed_workers(lifecycle):
         } else { done.bytes.append("{\\"error\\":\\"missing policy assignment\\"}"); }
         previous = task.serial;""")
     change("        assert(qput(done));", """        if done.bytes.len < 9 || done.bytes[..9] != "{\\"status\\"" { ddtcp::release(lease, c); }
+        done.parked = lease.fd >= 0;
         assert(qput(done));""")
+    change("        dd_notify();", """        dd_notify();
+        if lease.fd >= 0 {
+            let ticket = decision(lane);
+            if ticket == -previous {
+                ddtcp::release(lease, c);
+                assert(qput(Retired { previous }));
+            } else { assert(ticket == previous); }
+        }""")
+    change("        qlimit<Transfer>(OUTBOUND_LIMIT);",
+           "        limit_receipts();\n        qlimit<Transfer>(OUTBOUND_LIMIT);")
     change("for _ in 4 { transfer_threads.push(thread_spawn(transfer_worker)); }",
            "for lane in 4 { transfer_threads.push(thread_spawn(transfer_worker, lane)); }")
     change("var task = Transfer { slot: slot, split: rules.len, .. };",
            """var task = Transfer { realm: realm, serial: transfer_seq + 1, head: policy_head,
                           receipts: receipts, slot: slot, split: rules.len, .. };""")
     return ("import https;\nimport worker_tcp;\nimport publication;\n"
-            "var policy_head = publication::Head {};\nvar receipts: i64[4] = [0; 4];\n" + lifecycle)
+            "var policy_head = publication::Head {};\nvar receipts: i64[4] = [0; 4];\n" + lifecycle +
+            (ROOT / "tests/dd/managed_queue.goose").read_text())

@@ -230,8 +230,8 @@ def isolation(ctrl, directory, expected, successor):
     ctrl.wait()
     ctrl.cancel(7, seq)
     ctrl.finish(CANCEL, seq, lane)
-    peer = ok()
     retired(late)
+    peer = ok()
 
     # A task queued before the previous result is collected has no receipt.
     seq = ctrl.submit()
@@ -239,11 +239,11 @@ def isolation(ctrl, directory, expected, successor):
     peer.sendall(FIXED)
     ctrl.wait()
     following = ctrl.submit()
+    ctrl.finish(expected, seq, lane)
     next_peer = connect(ctrl.sock, context(directory))
     retired(peer)
     post(next_peer)
     next_peer.sendall(FIXED)
-    ctrl.finish(expected, seq, lane)
     ctrl.finish(expected, following, lane)
     ctrl.quiet()
 
@@ -294,13 +294,14 @@ def check(binary, directory):
         ctrl.descriptors(22)
         publish(grant, successor)
         ctrl.advance(11, successor)
+        assert all(not Path("/proc", pid).exists() for pid in ctrl.pids)
+        for peer in old:
+            retired(peer)
         # Each worker gets a matching request for its previous realm,
         # but a new signed generation. All four must reconnect.
         for realm in (7, 9, 9, 9):
             ctrl.submit(realm, rules=MORE if realm == 7 else RULE)
         fresh = [connect(ctrl.sock, context(directory)) for _ in range(4)]
-        for peer in old:
-            retired(peer)
         lanes = set()
         for peer in fresh:
             post(peer)
@@ -316,6 +317,8 @@ def check(binary, directory):
         removal = sign(key, removed, 12)
         publish(grant, removal)
         ctrl.advance(12, removal)
+        for peer in fresh:
+            retired(peer)
         for _ in range(4):
             ctrl.submit(9)
         # Hold all four connections through accept to force every worker
@@ -328,8 +331,6 @@ def check(binary, directory):
                 return self.pair
 
         attempts = [Accepted() for _ in range(4)]
-        for peer in fresh:
-            retired(peer)
         for attempt in attempts:
             serve(attempt, context(directory), FIXED, reject=True)
             ctrl.finish({"error": "TLS verification or handshake failed"})
@@ -381,20 +382,28 @@ def check(binary, directory):
         restored = sign(key, pem, 26)
         publish(grant, restored)
         ctrl.advance(26, restored)
-        # Stop with one uncollected result and an active transfer. The
-        # supervisor must drain, close owned sockets and join all workers.
-        ctrl.submit()
-        first = connect(ctrl.sock, context(directory))
-        post(first)
-        first.sendall(FIXED)
-        ctrl.wait()
-        ctrl.submit()
-        last = connect(ctrl.sock, context(directory))
-        post(last)
-        last.sendall(PARTIAL)
+        # Fill the queue with three uncollected leases, one live request
+        # and twelve pending tasks. Revocation must unblock every lane
+        # before joining, without connecting for any queued cancellation.
+        for _ in range(4):
+            ctrl.submit()
+        outstanding = [connect(ctrl.sock, context(directory)) for _ in range(4)]
+        for peer in outstanding:
+            post(peer)
+        for peer in outstanding[:3]:
+            peer.sendall(FIXED)
+        outstanding[3].sendall(PARTIAL)
+        while ctrl.credits < 3:
+            assert select.select([ctrl.events[0]], [], [], 8)[0]
+            ctrl.credits += os.eventfd_read(ctrl.events[0])
+        for _ in range(12):
+            ctrl.submit()
+        ctrl.submit(accept=False)
+        ctrl.descriptors(22)
         ctrl.stop()
-        retired(first)
-        retired(last)
+        for peer in outstanding:
+            retired(peer)
+        print("ok full managed queue shutdown, three parked leases, one active and twelve queued")
         print("ok bad signature, wrong signer, clock, pin, malformed and missing publications, recovery, shutdown")
 
     publish(grant, valid)
