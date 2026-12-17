@@ -63,15 +63,22 @@ fn hmac(id: i64, key: const u8[:], data: const u8[:], out: u8[:]) -> bool {
 fn gcm(encrypt: i64, tag_bytes: i64, key: const u8[:], iv: const u8[:], aad: const u8[:],
        data: const u8[:], out: u8[:]) -> bool {
     erase(out);
-    if tag_bytes != 16 || (key.len != 16 && key.len != 32) || iv.len != 12 ||
+    if !bignum::gcm_valid_tag_size(tag_bytes) || (key.len != 16 && key.len != 32) || iv.len != 12 ||
        aad.len + data.len > MAX_FRAME || out.len > MAX_FRAME { return false; }
-    if encrypt == 1 && data.len + 16 == out.len {
-        var sealed = bignum::aes_gcm_seal(key,iv,aad,data);
-        return store(out,sealed,true);
+    if encrypt == 1 {
+        if data.len + tag_bytes != out.len { return false; }
+        let g = bignum::gcm_init(key);
+        copy_from(out[..data.len],data);
+        let tag = bignum::gcm_encrypt(g,iv,aad,out[..data.len]);
+        copy_from(out[data.len..],tag[..tag_bytes]);
+        return true;
     }
-    if encrypt != 0 || data.len != out.len + 16 { return false; }
-    var plain, valid = bignum::aes_gcm_open(key,iv,aad,data);
-    return store(out,plain,valid);
+    if encrypt != 0 || data.len != out.len + tag_bytes { return false; }
+    let g = bignum::gcm_init(key);
+    // The primitive authenticates ciphertext before decrypting in place
+    // and clears the destination on failure.
+    copy_from(out,data[..out.len]);
+    return bignum::gcm_decrypt_with_tag_size(g,iv,aad,out,data[out.len..],tag_bytes);
 }
 
 fn pbkdf2(id: i64, rounds: i64, key: const u8[:], salt: const u8[:], out: u8[:]) -> bool {

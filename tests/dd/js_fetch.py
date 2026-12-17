@@ -222,8 +222,8 @@ def webcrypto(js):
         kdfs.extend([answers["PBKDF2 "+name+" 20"],
                      "OperationError" if name=="SHA-1" else answers["HKDF "+name+" 42"]])
     for n in ("16","32"):
-        gcm.extend([answers["GCM "+n+" 16 seal"],"00"*16,*["OperationError"]*3,
-                    answers["GCM "+n+" 0 seal"],""])
+        gcm.extend([answers["GCM "+n+" 16 seal"],"00"*16,"OperationError","00"*16,
+                    "OperationError","OperationError",answers["GCM "+n+" 0 seal"][:24],""])
     errors = ["InvalidAccessError","InvalidAccessError","NotSupportedError",
               *["OperationError"]*7,answers["PBKDF2 SHA-256 20"]]
     for seq,expected in enumerate((hashes,kdfs,gcm,errors,["ok"]*32+["OperationError"],
@@ -258,9 +258,9 @@ class Realms(Js):
 def realms(writer, binary):
     oracle = Path(__file__).with_name("realm_stock.mjs")
     stock = json.loads(subprocess.check_output(["node",oracle],timeout=10))
-    # Narrower than Node. Never accept truncated tags, long IVs or HKDF SHA-1.
+    # Only long IVs and HKDF SHA-1 remain narrower than Node.
     assert stock["limited"] == ["accepted"]*3
-    stock["limited"] = ["OperationError"]*3
+    stock["limited"][1:] = ["OperationError"]*2
     expected = ["empty","imported","empty","imported","first","second","send",
                 "hash","derive","aes","errors","limited","empty","second","imported","first",
                 "first","second","empty","empty","imported","second","empty","imported","first","second","send"]
@@ -295,7 +295,7 @@ def realms(writer, binary):
             js.children += worker_pids(binary,js.proc.pid,2)
         assert not host.activate(policy) and host.running is None
         assert (host.state/"current").read_bytes() == services.head()
-        print("DD JS modules matched Node WebCrypto including AES-128/256-GCM, rejected three unsupported cases",flush=True)
+        print("DD JS modules matched Node WebCrypto including AES-128/256-GCM, rejected long IVs and HKDF SHA-1",flush=True)
         print("DD service key denial, 27 replies per epoch, abort, slot saturation, publish during result, rollback, join, stale epoch denied",flush=True)
 
 

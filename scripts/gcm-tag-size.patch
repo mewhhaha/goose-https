@@ -1,0 +1,23 @@
+--- a/gcm.goose
++++ b/gcm.goose
+@@ -181,3 +181,14 @@
+                tag: const u8[:]) -> bool {
+-    if nonce.len == 0 || !gcm_fits(data.len) {
++    return gcm_decrypt_with_tag_size(g, nonce, aad, data, tag, 16);
++}
++
++fn gcm_valid_tag_size(n: i64) -> bool {
++    return n == 4 || n == 8 || (n >= 12 && n <= 16);
++}
++
++// The caller selects the expected size independently of the received tag.
++// Existing callers, including TLS records, always require the full tag.
++fn gcm_decrypt_with_tag_size(g: const AesGcm&, nonce: const u8[:], aad: const u8[:],
++                              data: u8[:], tag: const u8[:], tag_bytes: i64) -> bool {
++    if nonce.len == 0 || !gcm_fits(data.len) || !gcm_valid_tag_size(tag_bytes) || tag.len != tag_bytes {
+         for &x in data { x = 0; }
+@@ -187,3 +198,3 @@
+     let want = gcm_tag(g, j0, aad, data);
+-    if tag.len != 16 || ct_eq_bytes(want, tag) == 0 {
++    if ct_eq_bytes(want[..tag_bytes], tag) == 0 {
+         for &x in data { x = 0; }

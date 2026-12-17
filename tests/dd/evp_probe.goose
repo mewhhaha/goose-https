@@ -18,6 +18,18 @@ fn main() {
     assert(!ddevp::hmac(0,"","",buf));
     assert(!ddevp::gcm(2,16,zeros,zeros[..12],"",zeros[..16],buf));
     assert(!ddevp::gcm(1,16,zeros,zeros[..12],"",zeros,buf));
+    // Check failure erasure directly, before the frame decoder discards output.
+    var wire: u8[48] = [0;48];
+    for n in [4,8,12,13,14,15,16] {
+        let size = 32+n;
+        assert(ddevp::gcm(1,n,zeros,zeros[..12],"aad",zeros,wire[..size]));
+        assert(!ddevp::gcm(0,n,zeros,zeros[..12],"bad",wire[..size],buf));
+        assert(buf[..] == zeros[..]);
+        wire[size-1] ^= 1;
+        assert(!ddevp::gcm(0,n,zeros,zeros[..12],"aad",wire[..size],buf));
+        assert(buf[..] == zeros[..]);
+    }
+    assert(!ddevp::gcm(0,6,zeros,zeros[..12],"aad",wire[..38],buf));
     assert(!ddevp::pbkdf2(2,-1,"","",buf));
     assert(!ddevp::hkdf(1,"","","",buf));
     var scratch: u8[>..] = [];

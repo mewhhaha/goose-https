@@ -2068,8 +2068,11 @@ blocker until a reviewed direct implementation passes independent tests.
 Require [the D31 subset and resource ceilings](DD_ABI.md#d31-bounded-webcrypto-provider).
 Run [the actual decoder](tests/dd/evp.py) against 38 independently
 generated stock WebCrypto cases, with published answers for each family
-and a separate D30 native executable. Reject malformed frames, corrupted
-tags, unsupported tag sizes, excess work and invalid dimensions. Require
+and a separate D30 native executable. Compare AES-GCM seal and open for
+both key sizes at 32, 64, 96, 104, 112, 120 and 128 bits, including empty
+messages. Reject changed ciphertext, AAD and each altered tag byte. Keep
+TLS verification at 128 bits. Reject malformed frames, unsupported tag
+sizes, excess work and invalid dimensions. Require
 no previous result after failure, isolation of caller buffers, rejection
 on signalled watch or deadline, and recovery on subsequent valid frames.
 Both direct profiles must pass. No approval for production key material.

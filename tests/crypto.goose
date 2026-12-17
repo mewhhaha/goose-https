@@ -40,6 +40,10 @@ fn vectors() {
     var tag = bignum::gcm_encrypt(g, zero[..12], "", payload);
     assert(payload[..] == decode("cea7403d4d606b6e074ec5d3baf39d18")[..]);
     assert(tag[..] == decode("d0d1c8a799996bf0265b98b5d48ab919")[..]);
+    // A valid prefix must never shorten the TLS verifier's expected tag.
+    var short = payload;
+    assert(!bignum::gcm_decrypt(g, zero[..12], "", short, tag[..12]));
+    assert(short[..] == zero[..16]);
     var other = payload;
     assert(bignum::gcm_decrypt(g, zero[..12], "", payload, tag));
     assert(payload[..] == zero[..16]);

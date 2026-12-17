@@ -39,14 +39,16 @@
           const params = {name:"AES-GCM",iv:new Uint8Array(12)};
           const sealed = await subtle.encrypt(params,key,new Uint8Array(16));
           results.push(hex(sealed),hex(await subtle.decrypt(params,key,sealed)));
-          const corrupt = new Uint8Array(sealed);
+          const corrupt = new Uint8Array(sealed).slice(0);
           corrupt[0] ^= 1;
           results.push(await outcome(subtle.decrypt(params,key,corrupt)));
           params.tagLength = 96;
-          results.push(await outcome(subtle.encrypt(params,key,new Uint8Array(0))));
+          results.push(hex(await subtle.decrypt(params,key,new Uint8Array(sealed).slice(0,28))));
           results.push(await outcome(subtle.decrypt(params,key,corrupt.slice(0,28))));
+          params.tagLength = 48;
+          results.push(await outcome(subtle.encrypt(params,key,new Uint8Array(0))));
           const emptyKey = await rawKey(sequence(n,29),"AES-GCM",["encrypt","decrypt"]);
-          const empty = {name:"AES-GCM",iv:sequence(12,63),additionalData:sequence(3,0)};
+          const empty = {name:"AES-GCM",iv:sequence(12,63),additionalData:sequence(3,0),tagLength:96};
           const wire = await subtle.encrypt(empty,emptyKey,new Uint8Array(0));
           results.push(hex(wire),hex(await subtle.decrypt(empty,emptyKey,wire)));
         }

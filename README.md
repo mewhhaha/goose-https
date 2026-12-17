@@ -145,6 +145,11 @@ The system root branch fails with unknown issuer. The chain verifier, DNS
 matching function and cryptographic algorithms are unchanged. Only pass
 explicit DER trust roots. Revisit this patch on compiler and upstream updates.
 
+[gcm-tag-size.patch](scripts/gcm-tag-size.patch) adds an explicit expected
+tag size to an opt-in Bigmongoose verifier for DD WebCrypto. The TLS
+entry point still requires a full tag. Replace the patch when the pinned
+dependency provides equivalent authenticated decryption.
+
 [share-public.patch](scripts/share-public.patch) copies the existing public
 ECDH part of the hybrid share into the same ClientHello's fallback entry.
 The upstream code derives that same value twice.

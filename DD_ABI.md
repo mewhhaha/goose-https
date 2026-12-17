@@ -204,14 +204,14 @@ The disposable [source registration](tests/dd/register_evp.py) binds the
 five calls at their typed DD call sites. It retains the pinned little-endian
 payload decoder and tightens output checks before resize. There are no new
 Wasm guest imports. [The provider](integrations/dd/evp.goose) uses the
-existing Bigmongoose v0.9.1 sources at
-`2ce0e03cbd2322657769d9fa361d95b899f60367` unchanged.
+Bigmongoose v0.9.1 at `2ce0e03cbd2322657769d9fa361d95b899f60367`
+with a [staged GCM verifier](scripts/gcm-tag-size.patch).
 
 | DD call | Existing primitive | Accepted contract |
 |---|---|---|
 | evp_digest | hmac.goose hash_bits | IDs 1–4 for SHA-1/256/384/512, exact output size |
 | evp_hmac | hmac.goose hmac | Same IDs and sizes, raw key |
-| evp_gcm | gcm.goose aes_gcm_seal and aes_gcm_open | 16 or 32 byte key, 12 byte IV, appended 16 byte tag only, explicit direction 0 or 1 |
+| evp_gcm | gcm.goose gcm_encrypt and gcm_decrypt_with_tag_size | 16 or 32 byte key, 12 byte IV, appended 4, 8 or 12–16 byte tag, explicit direction 0 or 1 |
 | evp_pbkdf2 | kdf.goose pbkdf2 | Same IDs as digest, positive rounds, total blocks times rounds ≤16,384, total blocks times salt bytes ≤262,144 |
 | evp_hkdf | hmac.goose hkdf | SHA-256/384/512, ≤1,024 info bytes, at most 255 output blocks |
 
@@ -219,9 +219,16 @@ Require ≤65,536 input frame bytes and 1–16,320 bytes of derived output.
 Reject excessive work, never truncate or reduce requested rounds. This is
 a resource ceiling for a synchronous compatibility experiment. It is
 unsuitable for production password derivation. No SHA-1 policy endorsement.
-The existing GCM verifier only accepts full tags. Reject short tags in
-both directions, including the DD-supported 4, 8 and 12–15 byte lengths.
-An authenticated empty plaintext is distinct from failure.
+
+Use the [WebCrypto AES-GCM sizes](https://www.w3.org/TR/webcrypto/#aes-gcm-operations)
+selected by DD. The caller specifies the expected length in bytes independently
+of the wire data. Seal appends the leading bytes of the full tag. Open checks
+the entire requested prefix before decrypting and clears output on failure.
+An authenticated empty plaintext is distinct from failure. The default verifier
+used by TLS continues to require all 16 bytes.
+Short tags are for compatibility. Applications using 32- or 64-bit tags must
+account for the usage restrictions in [NIST SP 800-38D, Appendix C](https://doi.org/10.6028/NIST.SP.800-38D).
+The stateless provider cannot enforce per-key usage limits across calls.
 
 The isolate owns each key for the duration of the call. No cache,
 worker dispatch or key handle is created by the provider. Clear previous
@@ -357,9 +364,9 @@ candidate. The harness checks each reply against the live stock result.
 |---|---|
 | Digest, HMAC sign and verify, PBKDF2 | SHA-1, SHA-256, SHA-384 and SHA-512 match. A changed MAC fails verification. |
 | HKDF and PBKDF2 | Compare deriveBits and raw export of derived AES-128 keys. HKDF uses SHA-256, SHA-384 and SHA-512. |
-| AES-GCM | 128- and 256-bit keys, 96-bit IV, 128-bit tag, binary AAD and plaintext match. Wrong AAD or tag rejects. |
+| AES-GCM | 128- and 256-bit keys, 96-bit IV, 128-bit tag, binary AAD and plaintext match. Wrong AAD or tag rejects. A 96-bit tag is also accepted. |
 | Common errors | MD5, wrong key usage, 127-bit tag, short ciphertext and zero iterations reject with the same exception names. |
-| Intentionally narrower | Node accepts 96-bit tags, a 16-byte IV and HKDF SHA-1. The candidate must reject each with OperationError. |
+| Intentionally narrower | Node accepts a 16-byte IV and HKDF SHA-1. The candidate must reject each with OperationError. |
 | Service boundary | A nonextractable key serializes to an empty object. The receiving worker rejects it and a prototype lookalike with TypeError. Its own key remains usable. |
 
 [The native driver](tests/dd/realms.goose) calls DD's prepare, load and

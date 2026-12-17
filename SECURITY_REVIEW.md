@@ -164,9 +164,10 @@ the [bounded provider cases](DD_ABI.md#d31-bounded-webcrypto-provider).
 - [ ] Review hash ID selection, lengths and integer conversions at every
   JS, serialization and Goose boundary. Compare approved algorithms, key
   usages, extractability, import errors and key derivation policy with the
-  deployed DD contract. Treat unsupported short tags and work ceilings as
-  compatibility restrictions. Never lower a requested work factor.
-- [ ] Review Bigmongoose at the pinned SHA, its compiler output and the
+  deployed DD contract. Review limits on message size and key use for
+  short GCM tags. Treat work ceilings as compatibility restrictions.
+  Never lower a requested work factor.
+- [ ] Review Bigmongoose at the pinned SHA, the staged GCM verifier, compiler output and the
   actual runtime for timing and memory side channels. Check GCM tag
   authentication before plaintext release, IV uniqueness requirements,
   rejected-output handling and misuse of legacy algorithms. Test on

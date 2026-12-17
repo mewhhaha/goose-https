@@ -82,19 +82,36 @@ def cases(binary):
     bad = []
     def deny(label,op,data,mode=0):
         bad.append((label,op,data,None,mode))
-    for label,op,data,_,_ in good:
-        if op == 7:
-            deny(label+" changed tag",op,data[:-1]+bytes([data[-1]^1]))
-            deny(label+" short",op,data[:-1])
+    tags = []
+    for label,op,data,result,_ in good:
         if op in (6,7):
-            for tag in (4,8,12,13,14,15):
-                # For decrypt, send a valid truncated tag. Never emulate open.
-                rest = data[4:] if op==6 else data[4:len(data)-16+tag]
-                deny(label+" short tag",op,word(tag)+rest)
+            # The pinned stock frames have full tags. Only the tag suffix
+            # changes with the requested length. Keep the same AAD and IV.
+            for n in (4,8,12,13,14,15,16):
+                name = f"{label} tag={n}"
+                frame = word(n)+data[4:]
+                if op == 6:
+                    tags.append((name,op,frame,result[:len(result)-16+n],0))
+                    continue
+                frame = frame[:len(frame)-16+n]
+                tags.append((name,op,frame,result,0))
+                deny(name+" short",op,frame[:-1])
+                for i in range(n):
+                    changed = bytearray(frame)
+                    changed[-1-i] ^= 1
+                    deny(name+f" changed tag byte {i}",op,bytes(changed))
+                if result:
+                    changed = bytearray(frame)
+                    changed[-1-n] ^= 1
+                    deny(name+" changed ciphertext",op,bytes(changed))
+            for n in (0,1,2,3,5,6,7,9,10,11,17):
+                deny(label+" invalid tag size",op,word(n)+data[4:])
         if op >= 5:
             deny(label+" truncated frame",op,data[:7])
             deny(label+" invalid prefix",op,word(0xffffffff)+data[4:])
         deny(label+" expired",op,data,1)
+    check(binary,tags)
+    print("ok",len(tags),"AES-GCM seal/open cases across seven tag sizes",flush=True)
     for op in (0,10,255):
         deny("unknown",op,b"")
     deny("slice past end",5,word(2)+word(0xffffffff))

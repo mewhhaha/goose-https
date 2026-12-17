@@ -45,6 +45,13 @@ for (const len of [16,32]) {
     const name='GCM '+len+' '+data.length;
     add(name+' seal',6,[...fields,data],sealed);
     add(name+' open',7,[...fields,sealed],await subtle.decrypt(algorithm,key,sealed));
+    // Check the prefix rule used by the offline direct profiles.
+    for (const tagLength of [32,64,96,104,112,120]) {
+      const params={...algorithm,tagLength};
+      const short=sealed.subarray(0,data.length+tagLength/8);
+      assert.deepEqual(Buffer.from(await subtle.encrypt(params,key,data)),short);
+      assert.deepEqual(Buffer.from(await subtle.decrypt(params,key,short)),data);
+    }
     sealed[sealed.length-1]^=1;
     await assert.rejects(subtle.decrypt(algorithm,key,sealed),{name:'OperationError'});
   }
