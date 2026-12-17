@@ -2409,3 +2409,59 @@ returned question type and class and the family-specific record length
 before collecting addresses. The direct parser tests above also pass for
 a compressed CNAME to AAAA, an unrelated A record, a mismatched question,
 and a short AAAA value in both profiles.
+
+### B17 runtime performance target
+
+The goal is to beat DD's native libcurl and OpenSSL transport in **all
+four cells**. Recheck after material changes and before recommending
+replacement. A faster benchmark alone cannot approve deployment.
+
+| Warm worker POST | Fresh TLS | Serial reuse, opt-in |
+| --- | --- | --- |
+| 3 B body, duplicate cookies | small API call | repeated small calls |
+| 65,536 B binary body | download | repeated downloads |
+
+Use [persistent.py](tests/dd/persistent.py) and a full checkout. Rebuild
+the original routed worker at a1437881cddd78d3647509521a8a8b567e591621
+and verify its profile-specific SHA-256. The third arm independently
+compiles DD ca6dff2f2a5a09cafd2ce8e27f53ab5fccdcbeae's checked curl.c
+with GCC -O2 and libcurl 8.14.1 / OpenSSL 3.5.7 on Debian x64. No C code
+in either Goose arm. Use the [direct compiler pins](scripts/toolchain.sh)
+goosew v2026.6-5 and wtime-aot v0.15.0 with the same trusted DD bindings,
+guard pages and CPU. Keep fast (-O0, baseline) separate from release
+(-O2, optimizing). Historical binary hashes are for x86-64-v4.
+
+Each arm uses one worker per cell per round. Issue the same verified
+binary POST to the same loopback TLS 1.3 peer with HTTP/1.1, X25519,
+AES-256-GCM, a local P-256 chain, the same installed CA file (Debian
+20250419+deb13u1 plus fixture) and TCP_NODELAY. No session resumption.
+Retain stock's CA cache and Goose's full-file check at dispatch. Check
+every response, URL, final header order, body, connection count and
+absence of extra connections. Accept the two existing status-line
+representations. Fresh requires 25 handshakes including the first
+request. Reused requires one. Report first command separately, including
+initial CA load but excluding process creation. The worker may still
+be starting. This is not a measurement of cold boot or disk access.
+
+Time command submission through checked binary completion. Exclude JSON,
+JS, queue and DNS. Use 24 warm requests per cell and six rounds, rotating
+all six arm orders within each round. Report wall and worker CPU p50
+and nearest-rank p95 plus peak worker RSS. For a **win** require lower
+release wall p50 and p95 against stock in at least five of six rounds
+in each cell, both middle round statistics at least 5% lower, and no
+regression against the previous worker. Reject a candidate if a cell
+regresses by 5% or more at the median of round p50s or p95s against
+the control. Require repeatable improvement in at least one cell
+before adoption. Treat mixed results, failed checks and missing samples
+as no win. Never substitute pooled, isolated or instrumented timings.
+Retain the published baseline and profile providers separately until a
+candidate passes. Preserve the existing conformance, security and
+durability gates, including routing, A/AAAA, WebCrypto, trust rotation,
+failure handling and no replay. Keep the full JS path a separate gate.
+
+```sh
+for profile in release fast; do
+  taskset -c 0 python3 -B tests/dd/persistent.py --published --profile "$profile" --compare-routed --count 24 --rounds 6
+  taskset -c 0 python3 -B tests/dd/persistent.py --published --profile "$profile" --compare-routed --count 6 --rounds 3 --costs
+done
+```

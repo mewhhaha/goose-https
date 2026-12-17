@@ -2,6 +2,7 @@
 import argparse
 from contextlib import ExitStack
 from itertools import permutations
+from hashlib import sha256
 import math
 from pathlib import Path
 import select
@@ -20,6 +21,16 @@ from peer import closed, context, listener
 from reference import FIXED, URL, build_reference, certificates
 from stage import DD
 from test import REQUEST
+
+
+# Immutable direct builds of the last routed HTTP / AAAA / WebCrypto pin.
+B17 = "a1437881cddd78d3647509521a8a8b567e591621"
+DIGEST = {
+    ("fast", False): "7da15494d12665f10af411ef4bb5ab46ed46e9abbb57653d561f4cd7ac875941",
+    ("fast", True): "e6b47514a91c5be8f512f6eda6a951e039ac0b77de61e50f41b409c98d286b6e",
+    ("release", False): "d5a3e07f9b911b42cf75de3a4722d3c4aba2f0d16da831898ea9afc05edcbee0",
+    ("release", True): "5af4fe8d2c32b0206655ef852442faef9632209d6fd024c559fab8025c30a4b5",
+}
 
 
 def connect(sock, ctx):
@@ -75,7 +86,7 @@ def result(channel, reply, costs, fresh, first, records, *, historical):
         return d
 
 
-def paired(directory, binary, keep, count, reply, costs, record_size, before):
+def paired(directory, binary, keep, count, reply, costs, record_size, before, *, b17=False, rotation=0):
     # B7 used one sendall, which OpenSSL splits into 16 KiB TLS records.
     # B13 optionally forces smaller record cuts on both clients.
     size = record_size or 16384
@@ -90,6 +101,7 @@ def paired(directory, binary, keep, count, reply, costs, record_size, before):
         if before:
             arms["before"] = before
         orders = list(permutations(arms))
+        first_request = {}
         cpu = {name: [] for name in arms}
         peak_kib = {name: [] for name in arms}
         trace = {name: [] for name, executable in arms.items() if executable}
@@ -106,11 +118,14 @@ def paired(directory, binary, keep, count, reply, costs, record_size, before):
             names[name], clocks[name], fds[name] = [], [], []
         ctx = context(directory)
         ctx.set_ecdh_curve("X25519")
-        # Each arm gets one checked, untimed request. All measured requests
+        # Report the first checked request separately. All measured requests
         # use the same processes and CA file. Only the connection policy varies.
         for i in range(count + 1):
             # Restore B7's Goose-first warm-up and curl-first timed pair.
             order = orders[i % 2] if not record_size and not before else orders[(i-1) % len(orders)]
+            if b17:
+                # Balance the first requests over rounds as well as warm transfers.
+                order = orders[(rotation+i) % len(orders)]
             for name in order:
                 sock = sockets[name]
                 channel, pid = workers[name]
@@ -126,10 +141,13 @@ def paired(directory, binary, keep, count, reply, costs, record_size, before):
                 for fragment in fragments:
                     peer.sendall(fragment)
                 data = result(channel, reply, name in trace and costs, fresh, i == 0, expected_records,
-                              historical=name == "before")
+                              historical=name == "before" and not b17)
                 end = perf_counter_ns()
+                cpu_ms = (process_cpu(pid) - ticks)/1e6
+                if not i:
+                    first_request[name] = ((end-start)/1e6, cpu_ms)
                 if i:
-                    cpu[name].append((process_cpu(pid) - ticks)/1e6)
+                    cpu[name].append(cpu_ms)
                     if data:
                         trace[name].append(data)
                 if not keep:
@@ -146,10 +164,15 @@ def paired(directory, binary, keep, count, reply, costs, record_size, before):
             if name != "curl":
                 assert len(set(fds[name])) == 1
             times = sorted(clocks[name])
+            if b17:
+                wall, used = first_request[name]
+                print("first", name, "reused" if keep else "fresh", "3B" if reply == FIXED else "64KiB",
+                      f"ms={wall:.4f} cpu_ms={used:.4f} peak_kib={peak_kib[name][0]}")
             print(name, "reused" if keep else "fresh", "3B" if reply == FIXED else "64KiB",
                   f"n={count} handshakes_including_warmup={len(names[name])}",
                   f"median={statistics.median(times):.3f}ms p95={times[math.ceil(.95*count)-1]:.3f}ms",
                   f"records={expected_records} cpu_ms={statistics.median(cpu[name]):.4f}",
+                  f"cpu_p95_ms={sorted(cpu[name])[math.ceil(.95*count)-1]:.4f}",
                   f"fds={min(fds[name])}..{max(fds[name])}",
                   f"peak_kib_warmup_to_last={peak_kib[name][0]}..{peak_kib[name][-1]}", flush=True)
         if before:
@@ -166,10 +189,10 @@ def paired(directory, binary, keep, count, reply, costs, record_size, before):
             for name, rows in trace.items():
                 assert len(rows) == count
                 print(name, "median_us", *(f"{k}={statistics.median(r[k] for r in rows)/1e3:.3f}" for k in keys))
-                counts = B15_COUNTS if name == "before" else COUNTS
+                counts = B15_COUNTS if name == "before" and not b17 else COUNTS
                 print(name, "counts", *(f"{k}={statistics.median(r[k] for r in rows)}" for k in counts))
             if before:
-                for key in ("trust_match", "trust_read", "receive_copy", "stage_copy", "body_feed", "open_aead"):
+                for key in ("content_setup", "content", "trust_match", "trust_read", "receive_copy", "stage_copy", "body_feed", "open_aead"):
                     delta = [(a[key]-b[key])/1e3 for a,b in zip(trace["before"], trace["goose"], strict=True)]
                     print(key, "before-minus-goose", f"median_us={statistics.median(delta):.3f}",
                           f"positive={sum(x>0 for x in delta)}/{count}")
@@ -194,7 +217,10 @@ def main():
     controls.add_argument("--compare-baseline", action="store_true")
     controls.add_argument("--compare-snapshot", action="store_true", help="also measure e8c98dd on each pair")
     controls.add_argument("--compare-b15", action="store_true", help="also measure acaff70 on each pair")
+    controls.add_argument("--compare-routed", action="store_true", help="B17 paired a143788 and independent stock")
     opts = parser.parse_args()
+    if opts.compare_routed and (opts.count % 6 or not opts.published or opts.borrow_records):
+        parser.error("routed comparison needs --published, a multiple of six samples and no borrow experiment")
     if opts.compare_baseline and (opts.costs or opts.profile != "release" or opts.count % 6):
         parser.error("baseline requires uninstrumented release and a multiple of six samples")
     if (opts.compare_snapshot or opts.compare_b15) and (opts.profile != "release" or opts.count % 6):
@@ -208,6 +234,11 @@ def main():
     build_reference()
     with tempfile.TemporaryDirectory() as tmp, tempfile.TemporaryDirectory(dir=BUILD) as work:
         before = None
+        if opts.compare_routed:
+            digest = DIGEST[opts.profile, opts.costs]
+            before = baseline(Path(work), B17, digest, profile=opts.profile, costs=opts.costs)
+            print("profile", opts.profile, "control", B17, digest, "candidate", sha256(binary.read_bytes()).hexdigest(),
+                  "curl", sha256((DD/"transport").read_bytes()).hexdigest(), flush=True)
         if opts.compare_baseline:
             before = baseline(Path(work), "002cceb8a5468b3eecbdade430180f5a60984223",
                               "4c364f44d11970be9087de1e15e55e22337bda289758756556ab4cba5e11d719")
@@ -229,7 +260,8 @@ def main():
             for reply in (FIXED, LARGE):
                 for keep in (False, True):
                     paired(directory, binary, keep, opts.count, reply, opts.costs,
-                           None if opts.published else opts.record_size, before)
+                           None if opts.published else opts.record_size, before,
+                           b17=opts.compare_routed, rotation=index)
 
 
 if __name__ == "__main__":

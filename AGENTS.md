@@ -11,6 +11,16 @@ fixtures together.
 
 ## Plan
 
+- **Runtime target** beat the native DD/libcurl + OpenSSL path on each
+  [B17 workload](SPEC.md#b17-runtime-performance-target). Compare against
+  the current shipping path and independent stock on every optimization.
+  Start by measuring the cost of constructing decoders before a response
+  chooses its encoding. Long term require a reviewed, directly supported
+  provider and the same result through the real DD application. Keep
+  slower cells visible. Inconclusive results do not count as wins.
+  Retain correctness, trust, durability, cancellation and no replay even
+  if the fastest compliant implementation still loses to stock.
+
 - **DD providers** keep [D27](DD_ABI.md) aligned with the pinned Linux
   registration inventory. Preserve D28 and D29 queue and delivery
   tests and both full-link variants. Keep the D36 shared module and
