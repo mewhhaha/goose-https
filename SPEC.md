@@ -827,3 +827,43 @@ service or protected hardware outside the rollback domain, including
 recovery, key revocation and last-authorized time. Advisory locking does
 not defend against malicious concurrent writers. No production anchor,
 reliable clock service or operational signer is installed by these tests.
+
+#### D10 staged activation and fallback
+
+The same restart command runs `live_cases` with the real DD transfer
+pump branch. [Supervisor](tests/dd/restart.py) models a serialized
+authenticated control plane with an independent assignment. A second
+local publisher must fail to acquire its advisory directory lock. The
+writer inherits the lock. The managed process gets only the separate
+publication grant, with no state or key directory access granted.
+On each activation shut admission, cancel and collect existing work,
+join the old workers, publish the immutable signed file, commit the
+generation, confirm the external head, then start a fresh controller.
+An interruption between steps can deny service. No automatic restart
+on an older head. An unconfirmed advance blocks admission even if the
+local rename succeeded. Resolve with an externally retained proposal
+and a fresh verification. Never take a key from the new file.
+
+Require two parked successes and two mid-POST workers across three
+realms. Reject an in-place advance with those slots, verify joined
+workers and closed peers at rotation, then deliver new work. Require
+same-head restart, refusal of missing time at activation, invalid time
+at submission, stale epoch, lost external acknowledgement and altered
+artifact. Rotate signers at a higher epoch, remove one realm, retain a
+different realm and reject a fresh higher epoch signed by the old key
+against the new independently authorized signer. A controller that
+re-authorizes a compromised key is outside this model. On known loss
+of reliable time during an outstanding POST, the supervisor must trigger
+the drain. The fixture injects this event. Autonomous detection, bounded
+revocation latency and removal of old keys from the operational trust
+service are unverified.
+
+**Fallback** is a separate operator choice before dispatch where legacy
+policy permits it. Test DD's original libcurl path with explicit fixture
+trust, one transfer on success, zero on denied egress and a terminal
+error if the legacy endpoint is unavailable. Managed mode has no legacy
+bridge. Deny on policy, clock or state failure. Do not retry after a
+partial POST, worker cancellation, response truncation, or a restart.
+A request already on the wire may have committed remotely. No exactly-once
+delivery or rollback of remote effects is implied. The system trust default
+and independent D8 oracle remain unchanged.

@@ -44,3 +44,17 @@ remediation and retest for each item below before any recommendation.
 Use [SPEC.md](SPEC.md) for reproducible checks and scope. Track unresolved
 risks explicitly with an owner and disposition. Passing a fixture does not
 close any item here.
+
+## D10 deployment evidence still required
+
+- [ ] Identify the authority for head, signer and reliable time. Verify
+  independent persistence, key retirement, recovery after split commits
+  and replay of a restored disk with a live remote authority.
+- [ ] Validate exclusive launch, descriptor inheritance, supervisor death,
+  filesystem durability and fault handling on the deployment volume.
+  Repeat power-loss and failed sync tests. Process termination alone is
+  insufficient evidence.
+- [ ] Integrate the outbound transfer barrier with restored routing, the
+  real JS delivery queue and SQL lifecycle. Measure revocation latency
+  during active load, loss of time service and controlled shutdown. Audit
+  the stock selection point and demonstrate no automatic replay.

@@ -1,7 +1,7 @@
 """D10. External supervisor fixture and process-crash tests, Linux x64."""
 import argparse
 import base64
-from contextlib import contextmanager
+from contextlib import ExitStack, contextmanager
 from dataclasses import dataclass
 import fcntl
 import hashlib
@@ -14,9 +14,10 @@ import subprocess
 import tempfile
 import time
 
-from managed import RULE, issuer, sign
+from compare import expected_worker, worker
+from managed import Controller, MISSING, RULE, connect, context, issuer, post, retired, sign
 from native import build
-from reference import certificates
+from reference import FIXED, PARTIAL, build_reference, certificates, oracle
 
 PHASES = b"CPWFRD"
 
@@ -66,8 +67,11 @@ def transact(writer, state, lock, anchor, target, blob, *, cut=None, accept=True
         try:
             if cut is None:
                 out, err = proc.communicate(request, timeout=8)
-                assert proc.returncode == 0 and not err and out == (b"Y" if accept else b"N"), (out, err)
-                return
+                assert proc.returncode == 0 and not err and out in (b"Y", b"N"), (out, err)
+                success = out == b"Y"
+                if accept is not None:
+                    assert success == accept
+                return success
             assert cut in PHASES
             proc.stdin.write(request)
             proc.stdin.flush()
@@ -173,7 +177,164 @@ def reject_cases(writer, root, first, second, key, replacement):
         print("ok external commitment rejects restored disk, rollback of both is undetectable")
 
 
+class Supervisor:
+    """Test launcher with a private lock and independent, in-memory head."""
+    def __init__(self, stack, root, writer, managed, initial):
+        self.state = root / "authority"
+        self.grant = root / "public"
+        self.state.mkdir(mode=0o700)
+        self.grant.mkdir(mode=0o700)
+        self.lock = stack.enter_context(exclusive(self.state))
+        self.writer, self.managed = writer, managed
+        self.proposal = None
+        self.anchor = initial.record(int(time.time()) - 1)
+        durable(self.state, "current", self.anchor)
+        self.running = None
+        self.stack = ExitStack()
+        stack.callback(self.stack.close)
+
+    def drain(self):
+        if self.running is not None:
+            old, self.running = self.running, None
+            old.stop()  # shutdown cancels, pumps terminal results and joins
+            self.stack.close()
+
+    def activate(self, assignment, *, sample=None, candidate=None, confirm=True):
+        self.drain()
+        if self.proposal is not None:
+            return False
+        observed = int(time.time()) if sample is None else sample
+        target = assignment.record(observed)
+        blob = assignment.blob if candidate is None else candidate
+        # The store does not supply the assignment, key, time or pin.
+        durable(self.grant, "managed.bin", blob)
+        if not transact(self.writer, self.state, self.lock, self.anchor, target, blob, accept=None):
+            return False
+        # Loss of an external acknowledgement never admits traffic.
+        if not confirm:
+            self.proposal = target
+            return False
+        self.anchor = target
+        ctrl = Controller(self.stack, self.managed, self.grant, assignment.signer,
+                          floor=assignment.epoch, observed=observed)
+        ctrl.advance(assignment.epoch, assignment.blob)
+        self.running = ctrl
+        return True
+
+
+def live_cases(writer, managed, stock, root, first, second, replacement, old_key):
+    expected = expected_worker(oracle(root, FIXED))
+    # The only stock selection is a separate, trusted choice made before
+    # managed admission. No reference process is available to the DD pool.
+    assert worker(stock, root, FIXED, mode="curl") == expected
+    assert worker(stock, root, None, mode="curl", rules="") == {
+        "error": "destination not allowed by egress_allow_hosts"}
+    assert worker(stock, root, None, mode="curl", unavailable=True) == {
+        "error": "legacy transport unavailable"}
+    print("ok preselected stock once, denied route zero, unavailable stock terminal")
+
+    with ExitStack() as stack:
+        host = Supervisor(stack, root, writer, managed, first)
+        try:
+            with exclusive(host.state):
+                raise AssertionError("a second publisher obtained the lock")
+        except BlockingIOError:
+            pass
+        assert host.activate(first)
+        ctrl = host.running
+        for value in (0, -1, int(time.time())-60, int(time.time())+600):
+            ctrl.submit(sample=value, accept=False)
+        ctrl.quiet()
+        # Two uncollected completions and two active POSTs, on all four
+        # workers. Stop admission before replacing any published bytes.
+        for realm in (7, 8, 7, 9):
+            ctrl.submit(realm)
+        old = [connect(ctrl.sock, context(root)) for _ in range(4)]
+        for i, peer in enumerate(old):
+            post(peer)
+            peer.sendall(FIXED if i < 2 else PARTIAL)
+        ctrl.wait(2)
+        ctrl.advance(second.epoch, second.blob, accept=False)
+        ctrl.descriptors(22)
+        assert (host.state / "current").read_bytes() == host.anchor
+        assert host.activate(second)
+        for peer in old:
+            retired(peer)
+        assert (host.state / "current").read_bytes() == host.anchor
+        print("ok multi-realm barrier joins four DD workers before epoch advance")
+
+        def request():
+            current = host.running
+            seq = current.submit(8)
+            peer = connect(current.sock, context(root))
+            post(peer)
+            peer.sendall(FIXED)
+            current.finish(expected, seq)
+            current.quiet()
+            return peer
+
+        idle = request()
+        assert host.activate(second)  # restart, same key and signed bytes
+        retired(idle)
+        idle = request()
+        assert not host.activate(replacement, sample=0)
+        assert host.running is None
+        retired(idle)
+        # Neither a stale publication nor an unauthorized signer may
+        # cause selection of the stock trust set.
+        assert not host.activate(first)
+        assert not host.activate(replacement, candidate=second.blob)
+        assert host.running is None
+        assert not host.activate(replacement, confirm=False)
+        assert host.running is None
+        assert not host.activate(second)  # local rename won, anchor still old
+        assert host.running is None
+        # An independent decision resolves the uncertain new head. Use
+        # the original proposed bytes retained by the authority, never disk.
+        pending = host.proposal
+        assert pending[:113] == replacement.record(1)[:113]
+        host.anchor, host.proposal = pending, None
+        assert host.activate(replacement)
+        host.running.finish(MISSING, host.running.submit(9))  # realm removed at rotation
+        host.running.quiet()
+        peer = request()
+        stale = Policy(13, replacement.signer, sign(old_key, (root / "ca.pem").read_bytes(), 13))
+        assert not host.activate(stale)
+        retired(peer)
+        assert host.running is None
+        assert host.activate(replacement)
+        print("ok same-head restart, missing time, uncertain commit, key rotation and revoked signer")
+
+        ctrl = host.running
+        durable(host.grant, "managed.bin", second.blob)
+        ctrl.finish(MISSING, ctrl.submit())
+        ctrl.quiet()
+        durable(host.grant, "managed.bin", replacement.blob)
+        seq = ctrl.submit()
+        with connect(ctrl.sock, context(root)) as peer:
+            post(peer)
+            peer.sendall(PARTIAL)
+        ctrl.finish({"error": "incomplete response"}, seq)
+        ctrl.quiet()
+        # Revoke reliable time while a POST is outstanding. Even a new
+        # launcher must wait for explicit work after recovery.
+        ctrl.submit()
+        peer = connect(ctrl.sock, context(root))
+        post(peer)
+        peer.sendall(PARTIAL)
+        assert not host.activate(replacement, sample=0)
+        retired(peer)
+        assert host.running is None
+        assert host.activate(replacement)
+        host.running.quiet()
+        host.drain()
+        print("ok altered worker grant, partial POST and clock loss during flight, no replay")
+
+
 def run(profile):
+    build_reference()
+    stock = build(profile)
+    managed = build(profile, "dd_managed")
     writer = build(profile, "state")
     cuts = build(profile, "state", cuts=True)
     with tempfile.TemporaryDirectory() as tmp:
@@ -184,9 +345,10 @@ def run(profile):
         other, successor = issuer(root, "rotated.key")
         first = Policy(10, signer, sign(key, pem, 10))
         second = Policy(11, signer, sign(key, pem, 11))
-        replacement = Policy(12, successor, sign(other, pem, 12))
+        replacement = Policy(12, successor, sign(other, pem, 12, table=[(7, RULE), (8, RULE)]))
         crash_cases(writer, cuts, root, first, second)
         reject_cases(writer, root, first, second, key, replacement)
+        live_cases(writer, managed, stock, root, first, second, replacement, key)
 
 
 if __name__ == "__main__":

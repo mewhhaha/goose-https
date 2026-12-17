@@ -444,3 +444,9 @@ exercises a direct AOT state writer in a private temporary directory.
 The tests interrupt six write stages and distinguish restart recovery from
 replay of an entire disk image. The independent commitment is simulated.
 Production rollback protection and reliable time remain open.
+
+The same command checks [activation and fallback](SPEC.md#d10-staged-activation-and-fallback)
+through DD’s staged transfer pump, including instance retirement, worker
+drain, key rotation, missing time and a lost external acknowledgement.
+Only a separately preselected legacy request may use libcurl. Combined
+Scriptw routing, JS execution, live SQL and production control remain open.

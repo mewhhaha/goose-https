@@ -114,8 +114,8 @@ class Controller:
         self.pipe.sendall(bytes([ord("x"), realm, 0]))
         assert words(self.pipe, 1) == (len(self.pending),)
 
-    def wait(self):
-        if not self.credits:
+    def wait(self, count=1):
+        while self.credits < count:
             assert select.select([self.events[0]], [], [], 8)[0], self.proc.poll()
             self.credits += os.eventfd_read(self.events[0])
 
@@ -411,9 +411,7 @@ def check(binary, directory):
         for peer in outstanding[:3]:
             peer.sendall(FIXED)
         outstanding[3].sendall(PARTIAL)
-        while ctrl.credits < 3:
-            assert select.select([ctrl.events[0]], [], [], 8)[0]
-            ctrl.credits += os.eventfd_read(ctrl.events[0])
+        ctrl.wait(3)
         for _ in range(12):
             ctrl.submit()
         ctrl.submit(accept=False)
