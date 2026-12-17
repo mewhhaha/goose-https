@@ -147,6 +147,9 @@ class Js:
 
     def request(self, root):
         self.resolve()
+        return self.accept_post(root)
+
+    def accept_post(self,root):
         peer = connect(self.sock,context(root))
         data = bytearray()
         while b"\r\n\r\n" not in data:
@@ -379,7 +382,8 @@ def cases(writer, binary):
             js.expect(24,error="result exceeds queue limit")
         js.stats(25)
         deadlines(js,root)
-        js.fetch(29)
+        from dns_cases import cases as dns_cases
+        js.fetch(dns_cases(js,root))
         with js.request(root) as peer:
             peer.sendall(PARTIAL)
             host.drain()

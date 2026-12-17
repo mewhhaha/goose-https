@@ -15,7 +15,7 @@ def replace(text, before, after):
 
 def install(src):
     outbound(src)
-    for name in ("fixture_dns", "http_owner"):
+    for name in ("dns_answer", "fixture_dns", "http_owner"):
         shutil.copyfile(ROOT/"integrations/dd"/(name+".goose"), src/(name+".goose"))
     # No executable fallback or unverified mode in this selector.
     api = src/"worker_http.goose"

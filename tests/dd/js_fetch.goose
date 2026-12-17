@@ -11,12 +11,41 @@ import linux.completion;
 import http_owner;
 import worker_host;
 import fixture_dns;
+import dns_answer;
+
+// Pure parser only. These documentation addresses must never reach connect.
+fn review_addresses() {
+    let id: u8[2] = [20,55];
+    let pins: u8[8] = [192,0,2,10,192,0,2,11];
+    let alternate: u8[8] = [192,0,2,11,192,0,2,10];
+    var wire: u8[>..] = [];
+    wire.append(id);
+    wire.append("\x84\x00\x00\x01\x00\x02\x00\x00\x00\x00");
+    wire.append(route::QUESTION);
+    for i in 2 {
+        wire.append("\xc0\x0c\x00\x01\x00\x01\x00\x00\x00\x3c\x00\x04");
+        wire.append(pins[i*4..i*4+4]);
+    }
+    var out: u8[4] = [0;4];
+    assert(dnsanswer::select_a(wire[..],id,route::QUESTION,alternate,out));
+    assert(out[..] == alternate[..4] && !route::permit(out,8443,8443));
+    assert(dnsanswer::select_a(wire[..],id,route::QUESTION,pins,out));
+    assert(out[..] == pins[..4] && !route::permit(out,8443,8443));
+    for n in wire.len {
+        assert(!dnsanswer::select_a(wire[..n],id,route::QUESTION,alternate,out));
+    }
+    assert(!dnsanswer::select_a(wire[..],id,route::QUESTION,pins[..4],out));
+    assert(!dnsanswer::select_a(wire[..],id,route::QUESTION,pins[..3],out));
+    assert(!dnsanswer::select_a(wire[..],id,route::QUESTION,pins[..0],out));
+    assert(out[..] == pins[..4]);
+}
 
 fn main() {
     var grant: u8[>..] = [];
     assert(read_stdin(grant,40) && grant.len == 40);
     let epoch, valid = binary::read_i64le(grant[..],0);
     assert(valid && ddhttp::configure(epoch,grant[8..]));
+    review_addresses();
     let fd = completion::descriptor();
     assert(fd >= 3);
     // Exercise the physical route gate independently of DNS rejection.

@@ -12,6 +12,7 @@ import subprocess
 import sys
 import tempfile
 
+import dns_cases
 from js_fetch import Js, wrong_hostname
 from managed import RULE, issuer, sign
 from native import build
@@ -74,14 +75,15 @@ class Server(Js):
     def proxy(self,root,success,cert="leaf",address="127.0.0.1"):
         with live.ev.request(self.public,"proxy") as client:
             if address != "127.0.0.1":
-                self.resolve(address)
+                dns_cases.send(self,[dns_cases.record(),dns_cases.record(address)])
                 expected = "address policy rejected"
             elif cert != "leaf":
                 self.resolve()
                 serve(self.sock,context(root,cert),b"",reject=True)
                 expected = "TLS verification or handshake failed"
             else:
-                with self.request(root) as peer:
+                dns_cases.send(self,[dns_cases.record(ttl=3600)])
+                with self.accept_post(root) as peer:
                     peer.sendall(GZIP)
                 expected = success
             with live.ev.response(client) as reply:

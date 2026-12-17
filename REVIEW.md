@@ -29,8 +29,18 @@ supports an independent review. It is not an approval.
   the remaining evidence](SECURITY_REVIEW.md#d22-and-d23-release-responsibilities).
 - [DD lifecycle](tests/dd/lifecycle.py) runs restored routes, real workers,
   cancellation and interrupted POSTs. Check no launch or replay after
-  admission failure. Live SQL, deployment fencing, autonomous loss
-  detection, full JS delivery and original-linker thread support remain open.
+  admission failure. Check the scoped live SQL and JS gates separately
+  below. Deployment fencing, autonomous loss detection and original-linker
+  thread support remain open.
+- [Persistent WebCrypto and HTTPS](DD_ABI.md#d39-persistent-js-worker)
+  require the pinned private histories and D38 command. Inspect DD's
+  publication order, active heap identity, old transfer cancellation,
+  inherited file capabilities and the stock SQLite reopen. Confirm both
+  listeners require the intended access and only the trusted permanent
+  worker can obtain signed policy 7. Review the fixed assignment and
+  the resolver's exact pins independently before considering any wider
+  authority. Inspect [D40](DD_ABI.md#d40-dns-answer-policy) for what the
+  local DNS tests can establish.
 - [D27 and D28](DD_ABI.md) separate the unregistered baseline from
   the six source bindings. CI runs the real JS fetch subset. Require
   separate private L59 runs. Compare the five remaining EVP signatures

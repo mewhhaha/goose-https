@@ -83,11 +83,12 @@ are capped at 57,344, 4,096 and 61,440 respectively.
 
 The [private experiment](tests/dd/full_http.py) runs L59's SQL, encoder,
 guest, compiler trace and exact Wasm import checks. It inserts this
-registration after the encoder installation. Only the five EVP functions
-below may remain unresolved. A full ELF or any diagnostic drift fails.
-The full-server entry is deliberately unarmed. Only the separate
-[JS fixture](tests/dd/js_build.py) configures the owner after supervisor
-admission. It selects DD's ES isolate, real web runtime, fetch and
+registration after the encoder installation. In the D28 HTTP-only
+negative control exactly the five EVP functions must remain unresolved.
+A full ELF or any diagnostic drift fails that control. The D39 private
+gate instead requires a complete link and admitted persistent server.
+The smaller [JS fixture](tests/dd/js_build.py) also configures the
+owner after supervisor admission. It selects DD's ES isolate, real web runtime, fetch and
 cancellation bridge, queue and delivery branches. Test signal hooks
 invoke fetch and report the resulting JS values. Other native operations
 are excluded. This exercises a real promise through the worker pool,
@@ -494,3 +495,43 @@ of deployment authorization, inherited descriptors and revocation races.
 This is process restart on Linux x64 with bounded local inputs. The
 fixture provides no evidence of general SQL support, real host trust,
 hostile rollback resistance, physical durability or production readiness.
+
+## D40 DNS answer policy
+
+[D32](#d32-js-and-full-native-registration) and
+[D38](#d38-shared-persistent-native-gate) include these checks. Use
+RFC 1035 sections 4.1 and 4.2.2 for message layout and TCP framing.
+The fixture asks one non-recursive IN A question. The host supplies
+the exact absolute wire question, transaction ID and address pins.
+The [pure parser](integrations/dd/dns_answer.goose) requires an exact
+question echo, authoritative untruncated success with no other flags,
+no authority or additional records, and one to eight complete IN A
+answers in a packet of at most 512 bytes. The name must be an exact
+literal or a two-byte pointer to the question. Ignore TTL because each
+assignment resolves again. Reject any other owner, unpinned address,
+truncated field, inconsistent length or trailing bytes within the frame.
+
+Validate every record before committing the address. With multiple
+trusted pins, prefer the first configured pin present in the answer
+regardless of answer order. The pure test uses documentation addresses
+only. It checks both preferences, every truncated prefix, empty and
+misaligned pin lists and no partial writes. The live adapter supplies
+**only 127.0.0.1**, checks the physical address and assigned port again
+before connecting, and retains fixture.test for SNI and verification.
+No user-supplied pin or alternate route is accepted.
+
+[Independent Python frames](tests/dd/dns_cases.py) add 39 denials to
+the existing transaction, question and malformed-answer tests. Cover
+mixed answers in both orders, aliases, IPv6, wrong class, pointer
+loops, link-local, private, multicast and other unassigned addresses,
+invalid frame lengths and positive TTL followed by address drift.
+Require a subsequent successful POST. The deployed JS stage also
+checks a positive TTL and a mixed response on the public route.
+No test contacts a non-loopback address.
+
+The parser assumes an already validated question from the trusted host.
+This is a pinned authoritative subset. Recursive service, general name
+compression, CNAME traversal, IPv6 connections, DNSSEC, OS lookup, proxy
+routing and automatic discovery of safe public destinations remain out
+of scope. A public resolver policy and production address provisioning
+require independent review. Do not infer routability from these tests.

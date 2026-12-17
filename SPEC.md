@@ -2019,8 +2019,8 @@ rule for fixture.test:8443 may dispatch. Retain DD's allowlist and
 revalidate the logical host and port. [The DNS fixture](integrations/dd/fixture_dns.goose)
 uses TCP to a supervisor-pinned loopback port. Require a matching random
 ID, the absolute IN A question, authoritative untruncated success,
-one compressed owner pointing to the question, zero TTL and one IPv4
-loopback address equal to 127.0.0.1. Require that exact address again
+a bounded answer set as specified by D40, and only the pinned IPv4
+loopback address 127.0.0.1. Require that exact address again
 with the assigned physical port before connecting. Keep the original
 hostname for SNI and certificate validation. Use one connection per
 assignment, no resolver cache, retries, OS lookup or fallback. General
@@ -2155,3 +2155,13 @@ stopped-database copies. Require nonextractable key state to start empty
 after every replacement or restart, correct Node-compatible signatures,
 verified TLS and no replay. Failed authorization, wrong-worker rollback
 and an unsupported overflow write must preserve the active deployment.
+
+### D40 Bounded DNS answers
+
+Run the D32 JS case and D38 persistent gate. Require the
+[wire and policy checks](DD_ABI.md#d40-dns-answer-policy) in both.
+Test direct and compressed names, positive and zero TTLs, an eight-record
+maximum, short and oversized frames, malformed flags, address drift and
+mixed responses. Reject the entire set on any disallowed answer. Require
+selection by trusted preference and unchanged output on malformed input.
+The test adapter must still resolve and connect exclusively to loopback.
