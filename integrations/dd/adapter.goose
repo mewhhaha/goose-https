@@ -1,22 +1,16 @@
 // Staged into DD's client namespace for the opt-in worker comparison.
 // The same parser supplies allowed_destination and the transfer endpoint.
-// Only canonical HTTPS URLs with an explicit origin-form path are admitted.
+// A standalone host with a separate static routing policy can opt in.
+let ALLOW_CLEARTEXT = false;
+
 fn endpoint(url: const u8[:]) -> const u8[:], i64, const u8[:] {
-    if !ascii_starts_with_ci(url, "https://") { return "", 0, ""; }
-    let slash = find_byte(url, '/', 8);
-    if slash < 0 { return "", 0, ""; }
-    let authority = url[8..slash];
-    let colon = find_byte(authority, ':', 0);
-    var port: i64 = 443;
-    if colon >= 0 {
-        let digits = authority[colon + 1..];
-        if digits.len == 0 || digits[0] == '0' { return "", 0, ""; }
-        port = http1::length(digits, 10, 65535);
-    }
-    let host = authority[..if colon < 0 { authority.len } else { colon }];
-    let target = url[slash..];
-    if port < 1 || !http1::valid_host(host) || !http1::valid_target(target) { return "", 0, ""; }
-    return host, port, target;
+    let plain = ALLOW_CLEARTEXT && ascii_starts_with_ci(url, "http://");
+    if !plain && !ascii_starts_with_ci(url, "https://") { return "", 0, ""; }
+    let start = if plain { 7 } else { 8 };
+    let slash = find_byte(url, '/', start);
+    if slash < 0 || !http1::valid_target(url[slash..]) { return "", 0, ""; }
+    let host, port = http1::authority_parts(url[start..slash],plain,false);
+    return host, port, url[slash..];
 }
 
 fn authority(url: const u8[:], dst: u8[:]) -> i64 {

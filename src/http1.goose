@@ -47,6 +47,98 @@ fn valid_host(host: const u8[:]) -> bool {
     return alpha && n > 0 && host[host.len - 1] != '-';
 }
 
+fn separator(text: const u8[:], c: u8, start: i64) -> i64 {
+    for i in start..text.len { if text[i] == c { return i; } }
+    return -1;
+}
+
+fn ipv4(text: const u8[:], dst: u8[:]) -> bool {
+    if dst.len < 4 { return false; }
+    var start: i64 = 0;
+    for i in 4 {
+        let end = if i == 3 { text.len } else { separator(text,'.',start) };
+        if end <= start || end-start > 3 || (end-start > 1 && text[start] == '0') { return false; }
+        let n = length(text[start..end],10,255);
+        if n < 0 { return false; }
+        dst[i] = n as u8;
+        start = end+1;
+    }
+    return true;
+}
+
+// An unscoped IPv6 address has eight words, with at most one run of
+// omitted zero words. The last two words can be written as dotted IPv4.
+fn ipv6(text: const u8[:], dst: u8[:]) -> bool {
+    if dst.len < 16 || text.len < 2 || text.len > 45 { return false; }
+    var pos: i64 = 0;
+    var used: i64 = 0;
+    var gap: i64 = -1;
+    if text[..2] == "::" { gap = 0; pos = 2; }
+    while pos < text.len {
+        var end = separator(text,':',pos);
+        if end < 0 { end = text.len; }
+        if end == pos || used >= 16 { return false; }
+        if end == text.len && separator(text,'.',pos) >= 0 {
+            if used > 12 || !ipv4(text[pos..],dst[used..used+4]) { return false; }
+            used += 4;
+            break;
+        }
+        if end-pos > 4 { return false; }
+        let word = length(text[pos..end],16,65535);
+        if word < 0 { return false; }
+        dst[used] = (word >> 8) as u8;
+        dst[used+1] = (word & 255) as u8;
+        used += 2;
+        if end == text.len { break; }
+        pos = end+1;
+        if pos == text.len { return false; }
+        if text[pos] == ':' {
+            if gap >= 0 { return false; }
+            gap = used;
+            pos += 1;
+        }
+    }
+    if gap < 0 { return used == 16; }
+    if used == 16 { return false; }
+    for i in used-gap { dst[15-i] = dst[used-1-i]; }
+    for i in gap..gap+16-used { dst[i] = 0; }
+    return true;
+}
+
+// Brackets belong to the HTTP Host field, never to the socket address.
+fn literal(host: const u8[:], dst: u8[:]) -> i64 {
+    if host.len >= 4 && host[0] == '[' && host[host.len-1] == ']' {
+        if ipv6(host[1..host.len-1],dst) { return 16; }
+    } else if ipv4(host,dst) { return 4; }
+    return 0;
+}
+
+fn request_host(host: const u8[:], cleartext: bool) -> bool {
+    if valid_host(host) { return true; }
+    var ip: u8[16] = [0;16];
+    return cleartext && literal(host,ip) > 0;
+}
+
+fn authority_parts(value: const u8[:], cleartext: bool, require_port: bool) -> const u8[:], i64 {
+    var start: i64 = 0;
+    if cleartext && value.len > 0 && value[0] == '[' {
+        start = separator(value,']',1)+1;
+        if start == 0 { return "",0; }
+    }
+    let colon = separator(value,':',start);
+    let host = value[..if colon < 0 { value.len } else { colon }];
+    if !request_host(host,cleartext) { return "",0; }
+    if colon < 0 {
+        if require_port { return "",0; }
+        return host, if cleartext { 80 } else { 443 };
+    }
+    let digits = value[colon+1..];
+    if digits.len == 0 || digits[0] == '0' { return "",0; }
+    let port = length(digits,10,65535);
+    if port < 1 { return "",0; }
+    return host,port;
+}
+
 fn valid_target(s: const u8[:]) -> bool {
     if s.len == 0 || s[0] != '/' || s.len > MAX_LINE { return false; }
     for i in s.len {
@@ -101,24 +193,25 @@ fn valid_fields(fields: const u8[:]) -> bool {
 // The same host goes to TLS. The caller supplies an already escaped origin-form target.
 fn encode(method: const u8[:], host: const u8[:], port: i64, target: const u8[:],
           fields: const u8[:], body: const u8[:], out: u8[>..]&,
-          advertise_codings: bool = false, persistent: bool = false) -> bool {
-    if body.len > MAX_BODY || !encode_head(method, host, port, target, fields, body.len, out, advertise_codings, persistent) { return false; }
+          advertise_codings: bool = false, persistent: bool = false, cleartext: bool = false) -> bool {
+    if body.len > MAX_BODY || !encode_head(method, host, port, target, fields, body.len, out, advertise_codings, persistent, cleartext) { return false; }
     out.append(body);
     return true;
 }
 
 fn encode_head(method: const u8[:], host: const u8[:], port: i64, target: const u8[:],
                fields: const u8[:], size: i64, out: u8[>..]&,
-               advertise_codings: bool = false, persistent: bool = false) -> bool {
+               advertise_codings: bool = false, persistent: bool = false, cleartext: bool = false) -> bool {
     if method != "GET" && method != "HEAD" && method != "POST" { return false; }
-    if !valid_host(host) || port < 1 || port > 65535 || !valid_target(target) ||
+    if (persistent && cleartext) || !request_host(host,cleartext) || port < 1 || port > 65535 || !valid_target(target) ||
        !valid_fields(fields) || size < 0 || size > MAX_STREAM || (method != "POST" && size != 0) { return false; }
     out.append(method);
     out.push(' ');
     out.append(target);
     out.append(" HTTP/1.1\r\nHost: ");
     out.append(host);
-    if port != 443 { out.push(':'); format_int(out, port); }
+    let default_port = if cleartext { 80 } else { 443 };
+    if port != default_port { out.push(':'); format_int(out, port); }
     if !persistent { out.append("\r\nConnection: close"); }
     out.append("\r\nAccept-Encoding: ");
     if advertise_codings { out.append("deflate, gzip, br, zstd"); }
@@ -143,11 +236,14 @@ let CHUNK_END: i64 = 5;
 let TRAILERS: i64 = 6;
 let DONE: i64 = 7;
 let FAILED: i64 = 8;
+let UNTIL_EOF: i64 = 9;
 
 struct Decoder {
     status: i64 = 0,
     headers: u8[..65536] = [],
     head: bool = false,
+    cleartext: bool = false,
+    http10: bool = false,
     phase: i64 = STATUS,
     line: u8[..8192] = [],
     cr: bool = false,
@@ -192,13 +288,16 @@ fn finish_fields(d: Decoder&) -> bool {
     } else if d.head || code == 304 || d.remaining == 0 { d.phase = DONE; }
     else if d.chunked { d.phase = SIZE; }
     else if d.remaining > 0 { d.phase = FIXED; }
-    else { return false; } // No close-delimited bodies.
+    else if d.cleartext { d.phase = UNTIL_EOF; }
+    else { return false; }
     return true;
 }
 
 fn parse_line(d: Decoder&, line: const u8[:]) -> bool {
     if d.phase == STATUS {
-        if line.len < 13 || line[..9] != "HTTP/1.1 " || line[12] != ' ' || !valid_text(line[13..]) { return false; }
+        if line.len < 13 { return false; }
+        d.http10 = d.cleartext && line[..9] == "HTTP/1.0 ";
+        if (!d.http10 && line[..9] != "HTTP/1.1 ") || line[12] != ' ' || !valid_text(line[13..]) { return false; }
         let code = length(line[9..12], 10, 599);
         if code < 100 { return false; }
         d.status = code;
@@ -218,7 +317,7 @@ fn parse_line(d: Decoder&, line: const u8[:]) -> bool {
             d.remaining = length(value, 10, d.limit);
             if d.remaining < 0 { return false; }
         } else if same(name, "transfer-encoding") {
-            if d.chunked || d.remaining >= 0 || !same(value, "chunked") { return false; }
+            if d.http10 || d.chunked || d.remaining >= 0 || !same(value, "chunked") { return false; }
             d.chunked = true;
         }
         d.headers.append(line);
@@ -247,6 +346,12 @@ fn feed_capture(d: Decoder&, data: const u8[:], wire: u8[>..]&, capture: bool) -
     var i: i64 = 0;
     while i < data.len {
         if d.phase == FAILED || d.phase == DONE { d.phase = FAILED; break; }
+        if d.phase == UNTIL_EOF {
+            if data.len-i > d.limit-d.received { d.phase = FAILED; break; }
+            d.body.append(data[i..]);
+            d.received += data.len-i;
+            break;
+        }
         if d.phase == FIXED || d.phase == CHUNK {
             let n = min(d.remaining, data.len - i);
             d.body.append(data[i..i + n]);
@@ -272,5 +377,12 @@ fn feed_capture(d: Decoder&, data: const u8[:], wire: u8[>..]&, capture: bool) -
         else if c == '\n' || d.line.len == MAX_LINE { d.phase = FAILED; break; }
         else { d.line.push(c); }
     }
+    return d.phase;
+}
+
+// Called only on orderly socket EOF, never on a read error or timeout.
+fn eof(d: Decoder&) -> i64 {
+    if d.cleartext && d.phase == UNTIL_EOF { d.phase = DONE; }
+    if d.phase != DONE { d.phase = FAILED; }
     return d.phase;
 }

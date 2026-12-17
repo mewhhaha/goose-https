@@ -111,7 +111,43 @@ fn bounds() {
     assert(http1::encode_head("POST", "x", 443, "/", "", http1::MAX_STREAM, wire));
 }
 
+fn cleartext() {
+    let v6, port = http1::authority_parts("[::1]:8080",true,true);
+    assert(v6 == "[::1]" && port == 8080);
+    let name, standard = http1::authority_parts("example.org",true,false);
+    assert(name == "example.org" && standard == 80);
+    let _v4, denied = http1::authority_parts("127.0.0.1:443",false,true);
+    assert(denied == 0);
+    let _host, invalid_port = http1::authority_parts("example.org:080",true,true);
+    assert(invalid_port == 0);
+    var wire: u8[>..] = [];
+    assert(!http1::encode("GET","[::1]",443,"/","","",wire));
+    assert(!http1::encode("GET","127.00.0.1",80,"/","","",wire,false,false,true));
+    assert(!http1::encode("GET","[::1]:80",80,"/","","",wire,false,false,true));
+    assert(!http1::encode("GET","[::1]",80,"/","Host: x\r\n","",wire,false,false,true));
+    assert(http1::encode("GET","[::1]",443,"/","","",wire,false,false,true));
+    assert(wire[..] == "GET / HTTP/1.1\r\nHost: [::1]:443\r\nConnection: close\r\nAccept-Encoding: identity\r\n\r\n");
+    wire.clear();
+    assert(http1::encode("GET","127.0.0.1",80,"/","","",wire,false,false,true));
+    assert(wire[..] == "GET / HTTP/1.1\r\nHost: 127.0.0.1\r\nConnection: close\r\nAccept-Encoding: identity\r\n\r\n");
+    invalid("HTTP/1.0 200 OK\r\nContent-Length: 0\r\n\r\n");
+    invalid("HTTP/1.1 200 OK\r\n\r\n");
+    var d = http1::Decoder { cleartext:true, limit:3, .. };
+    assert(http1::feed(d,"HTTP/1.0 200 OK\r\n\r\nab") == http1::UNTIL_EOF);
+    assert(http1::feed(d,"c") == http1::UNTIL_EOF && d.body[..] == "abc");
+    assert(http1::eof(d) == http1::DONE);
+    d = http1::Decoder { cleartext:true, limit:1, .. };
+    assert(http1::feed(d,"HTTP/1.1 200 OK\r\n\r\nab") == http1::FAILED);
+    d = http1::Decoder { cleartext:true, .. };
+    assert(http1::feed(d,"HTTP/1.0 200 OK\r\nContent-Length: 2\r\n\r\na") == http1::FIXED);
+    assert(http1::eof(d) == http1::FAILED);
+    d = http1::Decoder { cleartext:true, .. };
+    assert(http1::feed(d,"HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n1\r\na\r\n") == http1::SIZE);
+    assert(http1::eof(d) == http1::FAILED);
+}
+
 fn main() {
+    cleartext();
     bounds();
     requests();
     responses();

@@ -168,12 +168,28 @@ the last pending result on shutdown. Require all four workers gone on
 successful exit. Live DNS, JS dispatch,
 shared-memory concurrency, crash recovery and sustained load remain open.
 
+## Separate opt-in HTTP transport for DD
+
+The standalone host may explicitly enable HTTP endpoints for a separate
+static route list. The default DD adapter admits HTTPS only. The host checks
+the worker grant and selects a dedicated socket for each hop. A TLS failure
+never selects HTTP. HTTP has no confidentiality or peer authentication.
+
+For these one-shot requests the HTTP encoder accepts DNS names, dotted IPv4
+and bracketed IPv6. It omits port 80 from Host and sends Connection: close.
+The shared decoder also accepts HTTP/1.0 responses and bounded bodies ending
+at orderly EOF. Reject incomplete fixed-length or chunked bodies, HTTP/1.0
+transfer coding, timeouts and read errors. Keep the same metadata limits,
+content decoders, deadlines and cancellation handling. The
+[protocol tests](tests/protocol.goose) cover the opt-in framing and preserve
+the stricter HTTPS defaults.
+
 ## Exclusions and review
 
 HTTP/2, HTTP/1.0, IP identities, IDNA conversion, proxies, connection pooling,
 close-delimited bodies, chunk extensions, nonempty trailers, arbitrary methods,
 automatic redirect following, content decoding outside D3/D4, system root discovery and
-public Web PKI interoperability are outside the current profile. Callers must
+public Web PKI interoperability are outside the HTTPS profile. Callers must
 reject or preselect a compatible transport when these are required.
 
 Before any traffic switch require independent review of certificate and

@@ -31,7 +31,7 @@ struct Lease {
 
 fn release(lease: Lease&, c: https::Client&) {
     var alert: u8[>..] = [];
-    https::retire(c, alert);
+    if !c.response.cleartext { https::retire(c, alert); }
     if lease.fd >= 0 {
         if alert.len > 0 { let _ = linux::write(lease.fd, alert[..]); }
         let _ = linux::close(lease.fd);
@@ -108,6 +108,18 @@ fn await_io(fd: i64, event: i64, cancel: i64, watch_fd: i64, deadline: i64, erro
     }
 }
 
+// Only a fresh, one-shot exchange on a host-selected socket may use HTTP.
+// No TLS error, certificate policy or connection reuse path selects this mode.
+fn start_cleartext(c: https::Client&, host: const u8[:], port: i64, method: const u8[:],
+                   target: const u8[:], fields: const u8[:], body: const u8[:], out: u8[>..]&) -> bool {
+    if c.state != https::NEW || out.len != 0 ||
+       !http1::encode(method,host,port,target,fields,body,out,true,false,true) { return false; }
+    c.response.cleartext = true;
+    c.response.head = method == "HEAD";
+    c.state = https::READING;
+    return true;
+}
+
 fn pump(lease: const Lease&, body: coding::Content&, br: brread::Reader&, zs: zsread::Reader&,
         fd: i64, cancel: i64, deadline: i64, c: https::Client&, out: u8[>..]&, error: u8[>..]&) -> bool {
     if !await_io(fd, linux::WRITE, cancel, lease.watch_fd, deadline, error) { return false; }
@@ -140,8 +152,15 @@ fn pump(lease: const Lease&, body: coding::Content&, br: brread::Reader&, zs: zs
         if !await_io(fd, linux::READ, cancel, lease.watch_fd, deadline, error) { return false; }
         let n = linux::read(fd, buf);
         if n == linux::AGAIN || n == linux::INTR { continue; }
-        if n <= 0 { https::stop(c, false); return true; }
-        https::feed(c, buf[..n], out);
+        if c.response.cleartext {
+            if n < 0 { error.append("HTTP read failed"); return false; }
+            let phase = if n == 0 { http1::eof(c.response) } else { http1::feed(c.response,buf[..n]) };
+            if phase == http1::FAILED { error.append("invalid or truncated HTTP response"); return false; }
+            if phase == http1::DONE { c.state = https::COMPLETE; }
+        } else {
+            if n <= 0 { https::stop(c, false); return true; }
+            https::feed(c, buf[..n], out);
+        }
         if c.state >= 0 && !coding::drain_content(body, br, zs, c, cancel, deadline, error) {
             if error.len == 0 { error.append("invalid or excessive content encoding"); }
             return false;
@@ -157,6 +176,10 @@ fn exchange(lease: Lease&, body: coding::Content&, c: https::Client&, out: u8[>.
 
 fn exchange_until(lease: Lease&, body: coding::Content&, c: https::Client&, out: u8[>..]&, ip: const u8[:], port: i64,
                   cancel: i64, deadline: i64, error: u8[>..]&) -> bool {
+    if c.response.cleartext && (lease.fd < 0 || lease.enabled || c.persistent || c.state != https::READING) {
+        error.append("HTTP requires a dedicated socket");
+        return false;
+    }
     // A queued task may have been cancelled before a worker picked it up.
     loop {
         let state = linux::wait_one(cancel, linux::READ, 0);
