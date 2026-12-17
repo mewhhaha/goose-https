@@ -1498,3 +1498,42 @@ CPU time was 74.88–79.64, 75.05–76.31 and 16.02–16.74 ms.
 Timing ranges overlap between candidate revisions. Do not infer a
 general latency gain or parity with stock. These measurements cover
 one worker, excluding the controller, producer and JSON expansion.
+
+### B12 public gzip byte and CPU accounting
+
+Run the D15 native command with both pinned DD binaries. Measure
+Linux process CPU clocks over the whole round and divide by the number
+of concurrent clients. Include all stock threads, or the staged owner
+and every worker checked by D17. Exclude the Python request controller
+and backup process. These are aggregate CPU observations. Use B10 for
+individual producer stages, with a separate instrumented run.
+
+Require the exact identity body and generate gzip independently with
+zlib level 2, default strategy, one sync flush per 32 KiB part and a
+final finish. Check the digest against stock DD, then require each
+public response to match its expected bytes. The pinned DD stock and
+C34 representations are 262,284 bytes. Their only difference is the
+RFC 1952 OS field at offset 9, Unix (3) on stock and unknown (255) on
+the portable writer. Require the entire DEFLATE stream, CRC and ISIZE
+to match in this fixture. Never rewrite bytes in flight. D16 checks
+the independent representation against the actual restored public
+route and keeps the complete C34 wire hashes. This does not run the
+stock DD server in CI. B9 still feeds identical C34 bytes to both
+HTTPS arms and compares their decoded output.
+
+One D17/B11 release run with 20 measured rounds produced these medians
+in ms per request. CPU uses per-round totals divided by client count.
+
+| Clients | Coding | Stock wall / CPU | Restored wall / CPU |
+|---|---|---:|---:|
+| 1 | identity | 2.68 / 2.56 | 1.96 / 1.84 |
+| 1 | gzip | 10.49 / 9.93 | 21.88 / 21.32 |
+| 2 | identity | 3.14 / 1.66 | 3.38 / 2.40 |
+| 2 | gzip | 11.61 / 10.25 | 23.15 / 21.77 |
+
+The gzip gap also shows up in process CPU. B10 observes the shared
+encoder directly. The next producer experiment belongs in goose-codecs
+with the exact eight flushes and incompressible 32 KiB block, comparing
+match search, block choice and checksum costs. Recheck the complete
+wire digests before accepting any shared change. Do not switch to a
+different level, drop flushes, bypass a worker, or cache a response.

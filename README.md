@@ -511,3 +511,8 @@ Run `python3 -uB tests/dd/buffer_bench.py --rounds 6` for the
 [B11 bounded reply comparison](SPEC.md#b11-bounded-atomic-response-ownership).
 It requires local Git history through the pinned baseline, the release
 compiler tools and the stock test dependencies.
+
+The D15 public command also checks
+[the gzip representation and per-request CPU](SPEC.md#b12-public-gzip-byte-and-cpu-accounting).
+The two encoders use different gzip OS bytes. The staged DD gate checks
+the full C34 wire digest and the exact DEFLATE stream independently.

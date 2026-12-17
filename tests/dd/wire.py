@@ -1,9 +1,12 @@
 """C34 records from the restored DD producer through a verified loopback peer."""
 import base64
 from hashlib import sha256
+import io
 import json
 from pathlib import Path
 from unittest.mock import patch
+from types import SimpleNamespace
+import zlib
 
 import peer
 from compare import worker
@@ -28,6 +31,18 @@ def records():
     assert not pending
 
 
+def public_gzip(block, *, stock):
+    # DD encoding.c uses gzip level 2, default strategy and a sync flush
+    # per 32 KiB part. Require the actual native DD digest before deriving
+    # the independent C34 representation. Only RFC 1952 OS byte 9 differs.
+    z = zlib.compressobj(2, zlib.DEFLATED, 31)
+    wire = b"".join(z.compress(block) + z.flush(zlib.Z_SYNC_FLUSH) for _ in range(8))
+    wire += z.flush()
+    assert sha256(wire).hexdigest() == "6d3674ebbbe497907d5e5e0866c58e0dd648154a3a802adf46a67134d3a7cf3a"
+    assert wire[9] == 3
+    return wire if stock else wire[:9] + b"\xff" + wire[10:]
+
+
 def capture(ev, port):
     # Use the independent producer's digests, never bless the current output.
     result = {}
@@ -37,6 +52,9 @@ def capture(ev, port):
             wire = f.read(LIMIT + 1)
         assert 0 < len(wire) <= LIMIT
         assert sha256(wire).hexdigest() == item["wire_sha256"], item["file"]
+        if item["file"] == "bulk.gzip.http":
+            with ev.response(SimpleNamespace(makefile=lambda mode: io.BytesIO(wire))) as reply:
+                assert reply.chunked and reply.read() == public_gzip(ev.BLOCK, stock=False)
         result[item["file"]] = wire
     print("ok 15 restored DD responses equal the independent C34 wire digests", flush=True)
     return result
