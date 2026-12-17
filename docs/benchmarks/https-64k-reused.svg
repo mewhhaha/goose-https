@@ -1,7 +1,47 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="752" height="274" viewBox="0 0 752 274" role="img" aria-labelledby="title desc">
-<title id="title">Reused HTTPS connection: median latency</title><desc id="desc">64 KiB, 24 requests per arm. Goose HTTPS 7.63 ms, stock DD using libcurl 0.61 ms. Lower is better.</desc>
-<rect x="1" y="1" width="750" height="272" rx="14" fill="#F8FAFC" stroke="#CBD5E1"/>
-<g font-family="system-ui,Segoe UI,sans-serif"><text x="34" y="41" fill="#101828" font-size="25" font-weight="750">Reused HTTPS connection</text>
-<text x="34" y="67" fill="#334155" font-size="14">64 KiB response · Linux x86-64 release AOT · 24 requests per arm</text>
-<path d="M164 94v116" stroke="#CBD5E1" stroke-width="1"/><text x="164" y="234" text-anchor="middle" fill="#334155" font-size="12">0</text><path d="M290 94v116" stroke="#CBD5E1" stroke-width="1"/><text x="290" y="234" text-anchor="middle" fill="#334155" font-size="12">2</text><path d="M416 94v116" stroke="#CBD5E1" stroke-width="1"/><text x="416" y="234" text-anchor="middle" fill="#334155" font-size="12">4</text><path d="M542 94v116" stroke="#CBD5E1" stroke-width="1"/><text x="542" y="234" text-anchor="middle" fill="#334155" font-size="12">6</text><path d="M668 94v116" stroke="#CBD5E1" stroke-width="1"/><text x="668" y="234" text-anchor="middle" fill="#334155" font-size="12">8</text><text x="34" y="137" fill="#101828" font-size="15" font-weight="650">Goose HTTPS</text><rect x="164" y="117" width="480.69" height="28" rx="4" fill="#7347FF"/><text x="653.69" y="136" fill="#101828" font-size="14" font-weight="700">7.63</text><text x="34" y="182" fill="#101828" font-size="15" font-weight="650">Stock libcurl</text><rect x="164" y="162" width="38.43" height="28" rx="4" fill="#00A890"/><text x="211.43" y="181" fill="#101828" font-size="14" font-weight="700">0.61</text>
-<text x="416" y="255" text-anchor="middle" fill="#334155" font-size="13">Median response latency (ms) · lower is better</text></g></svg>
+<svg xmlns="http://www.w3.org/2000/svg" width="960" height="370" viewBox="0 0 960 370" role="img" aria-labelledby="title description">
+  <title id="title">Reused HTTPS connection latency for a 64 KiB response</title>
+  <desc id="description">Opt-in reuse of one verified TLS 1.3 connection. In 24 timed requests per client, goose-https took 7.63 ms at the median and 8.80 ms at p95. DD with libcurl took 0.61 ms at the median and 0.92 ms at p95. Lower is better.</desc>
+  <rect x="1" y="1" width="958" height="368" rx="16" fill="#f8fafc" stroke="#cbd5e1"/>
+  <g font-family="Arial, Helvetica, sans-serif" fill="#101828">
+    <text x="30" y="46" font-weight="700" font-size="31">Reused HTTPS connection</text>
+    <text x="30" y="77" fill="#334155" font-size="19">Opt-in reuse of one verified TLS 1.3 connection</text>
+    <text x="930" y="44" text-anchor="end" font-weight="700" font-size="21" fill="#6335db">64 KiB response</text>
+    <text x="930" y="76" text-anchor="end" font-size="18" fill="#334155">24 requests per client</text>
+    <path d="M30 98H930" stroke="#cbd5e1"/>
+    <g font-size="17" text-anchor="middle" fill="#334155">
+      <path d="M258 119V312" stroke="#94a3b8"/>
+      <text x="258" y="342">0 ms</text>
+      <path d="M370 119V312" stroke="#d3dce8"/>
+      <text x="370" y="342">10 ms</text>
+      <path d="M482 119V312" stroke="#d3dce8"/>
+      <text x="482" y="342">20 ms</text>
+      <path d="M594 119V312" stroke="#d3dce8"/>
+      <text x="594" y="342">30 ms</text>
+      <path d="M706 119V312" stroke="#d3dce8"/>
+      <text x="706" y="342">40 ms</text>
+      <path d="M818 119V312" stroke="#d3dce8"/>
+      <text x="818" y="342">50 ms</text>
+    </g>
+    <text x="30" y="342" font-size="18" fill="#334155">Lower is better</text>
+    <g font-size="20" font-weight="700">
+      <text x="30" y="170">Median</text>
+      <text x="30" y="279">p95</text>
+    </g>
+    <g font-size="19" text-anchor="end">
+      <text x="238" y="149">goose-https</text>
+      <text x="238" y="191">DD / libcurl</text>
+      <text x="238" y="258">goose-https</text>
+      <text x="238" y="300">DD / libcurl</text>
+    </g>
+    <g font-size="20" font-weight="700">
+      <rect x="258" y="129" width="85.456" height="26" fill="#7347ff"/>
+      <text x="355.456" y="149" paint-order="stroke" stroke="#f8fafc" stroke-width="5" stroke-linejoin="round">7.63 ms</text>
+      <rect x="258" y="171" width="6.832" height="26" fill="#009880"/>
+      <text x="276.832" y="191" paint-order="stroke" stroke="#f8fafc" stroke-width="5" stroke-linejoin="round">0.61 ms</text>
+      <rect x="258" y="238" width="98.560" height="26" fill="#7347ff"/>
+      <text x="368.560" y="258" paint-order="stroke" stroke="#f8fafc" stroke-width="5" stroke-linejoin="round">8.80 ms</text>
+      <rect x="258" y="280" width="10.304" height="26" fill="#009880"/>
+      <text x="280.304" y="300" paint-order="stroke" stroke="#f8fafc" stroke-width="5" stroke-linejoin="round">0.92 ms</text>
+    </g>
+  </g>
+</svg>

@@ -1,39 +1,75 @@
 # goose-https
 
-Goose-native HTTP/1.1 over TLS 1.3, built with `goosew → wtime-aot`. The
-goal is a no-libcurl client for trusted Goose hosts such as DD and wtime. The
-protocol library consumes and produces bytes; the host owns egress policy,
-name resolution, sockets, backpressure and deadlines.
+goose-https is an experimental HTTP/1.1 client written in Goose and built
+with `goosew → wtime-aot`. Its goal is to give [DD](https://github.com/mewhhaha/dd/blob/main/src/platform/http.goose)
+an opt-in alternative to libcurl and bring verified HTTPS to
+[wtime’s WASI host](https://github.com/mewhhaha/wtime/issues/15).
+
+The library handles HTTP framing and TLS 1.3 verification. The host owns
+egress policy, name resolution, sockets, backpressure and deadlines.
+The [client API](#driving-one-buffered-exchange) supports GET, HEAD and
+fixed-length POST. The [wtime bridge](#wtime-wasi-host-boundary) uses a
+preconnected stream.
 
 The public client drives one exchange at a time. A staged DD adapter supports
-bounded, opt-in connection reuse for a single owner; it is not general pooling.
-HTTP/2, automatic redirects and unrestricted system trust are outside the
-supported scope. **Keep libcurl as the production default.** The current
+bounded, [opt-in connection reuse](#opt-in-serial-dd-connections) for one owner.
+General pooling, HTTP/2, automatic redirects and unrestricted system trust are
+outside the supported scope. **Keep libcurl as the production default.** The current
 DD/wtime defaults have not changed. Independent security review and production
 trust and durability gates are tracked in [VERIFICATION.md](VERIFICATION.md).
 
-## Benchmarks
+## Benchmarks against DD’s libcurl
 
-Matched loopback HTTPS against stock DD's **libcurl 8.14.1** adapter. Both
-arms transfer the same fixed-length 64 KiB response under the same connection
-policy and pinned Debian trust bundle. Linux x86-64, release AOT,
-24 requests per arm. These are historical local measurements of the pinned
-fixture, not current-HEAD timings or production estimates. Lower is better.
+DD’s stock libcurl 8.14.1 adapter was faster in both connection modes.
+With a **64 KiB response**, reusing one verified connection brought
+the goose-https median from **36.51 ms** to **7.63 ms**. The default opens
+a new connection per exchange. Streaming does not opt into reuse.
 
 | Connection policy | Goose median / p95 | Stock libcurl median / p95 |
 | --- | ---: | ---: |
 | Fresh TLS connection | 36.51 / 40.08 ms | 2.32 / 2.78 ms |
 | Opt-in reused connection | 7.63 / 8.80 ms | 0.61 / 0.92 ms |
 
-![Fresh 64 KiB HTTPS, median latency: Goose 36.51 ms; stock libcurl 2.32 ms](docs/benchmarks/https-64k-fresh.svg)
+Both charts use the same zero-based scale. Lower latency is better.
+At least 95% of requests finished within the reported p95 time.
 
-![Reused 64 KiB HTTPS, median latency: Goose 7.63 ms; stock libcurl 0.61 ms](docs/benchmarks/https-64k-reused.svg)
+![Fresh TLS connection, 64 KiB response. Median and p95 in milliseconds were 36.51 and 40.08 for goose-https, versus 2.32 and 2.78 for DD with libcurl.](docs/benchmarks/https-64k-fresh.svg)
 
-Reproduce from [the measured checkpoint](https://github.com/mewhhaha/goose-https/blob/72c9b498d05f0f4bde36ec50be66df45c903e56b/SPEC.md#b9-observations-before-l28-72c9b49)
-with `python3 -B tests/dd/persistent.py --profile release --count 24` after
-preparing its pinned tools and reference dependencies. Fixed-length reuse
-does not apply to streaming. See [the benchmark notes](BENCHMARKS.md) for
-other workloads and [the verification matrix](VERIFICATION.md) for release gates.
+![Opt-in connection reuse, 64 KiB response. Median and p95 in milliseconds were 7.63 and 8.80 for goose-https, versus 0.61 and 0.92 for DD with libcurl.](docs/benchmarks/https-64k-reused.svg)
+
+### What the benchmark measures
+
+These historical [B7 measurements](SPEC.md#b9-observations-before-l28-72c9b49)
+come from a Linux x86-64 release AOT run with a four-CPU quota. Both
+clients sent the same three-byte binary POST to a loopback TLS 1.3 server
+and received a fixed-length response. Both negotiated X25519 and
+`TLS_AES_256_GCM_SHA384`. The driver alternated client order and timed
+24 requests per client and connection mode after one excluded warm-up.
+
+- **Fresh** used 25 separate connections per client including warm-up.
+  Every connection performed a full handshake, with session resumption off.
+- **Reused** used one connection per client including warm-up. Both
+  clients checked the same certificate and hostname at establishment.
+- Both used TCP_NODELAY and the same 149-root CA file. libcurl could
+  cache the CA file. Goose rechecked it on each request.
+
+The timer runs from submitting the worker command to receiving the
+complete binary result. It excludes process startup, DD’s JSON handling
+and queueing. These local measurements do not predict production latency.
+
+### Reproduce the comparison
+
+Use [checkpoint `72c9b49`](https://github.com/mewhhaha/goose-https/blob/72c9b498d05f0f4bde36ec50be66df45c903e56b/SPEC.md#b9-observations)
+with the [direct build setup](#run-the-tests), [DD reference dependencies](#independent-dd-reference)
+and Debian’s [pinned CA package](tests/dd/distro.py) `20250419+deb13u1`.
+Run the [paired benchmark](tests/dd/persistent.py) without instrumentation.
+
+```sh
+python3 -B tests/dd/persistent.py --profile release --count 24
+```
+
+Use the 64 KiB rows. The [benchmark notes](BENCHMARKS.md) also report
+a separate 48-request run. The charts above use only the 24-request run.
 
 ## Integration coverage
 
@@ -41,20 +77,31 @@ See the [production verification matrix](VERIFICATION.md) for release gates
 and the [review packet](REVIEW.md) for the underlying evidence.
 
 The [DD native handoff](DD_ABI.md) binds six HTTP and five WebCrypto calls
-in a disposable build. It exercises a bounded crypto subset and DD JS
-fetch on a closed DNS and TLS fixture. The [full JS exercise](DD_ABI.md#d33-full-server-js-exercise)
+in a disposable build. A closed DNS and TLS fixture exercises DD JS fetch
+and a [bounded WebCrypto subset](DD_ABI.md#d31-bounded-webcrypto-provider)
+covering digests, HMAC, AES-GCM, PBKDF2 and HKDF. The
+[full JS exercise](DD_ABI.md#d33-full-server-js-exercise)
 runs the same cases inside an instrumented native server. The
 [worker tests](DD_ABI.md#d36-native-module-and-service-comparison)
 compare that server with stock Node WebCrypto and check key isolation
 when DD cancels work, reuses a slot or replaces a deployment in memory.
+
 The [persistent gate](DD_ABI.md#d39-persistent-js-worker) exercises
 verified HTTPS and WebCrypto through a deployed JS worker across
 replacement, restart and storage-backed rollback. The
 [concurrent publication tests](DD_ABI.md#d43-concurrent-persistent-publications)
 bind two permanent workers to signed releases and check retained traffic,
-key isolation, partition expiry and revocation. The [recovery cases](DD_ABI.md#d44-interrupted-sql-selection-and-runtime-publication)
-interrupt publication before and after SQL selection. This covers small local
-deployments only. Production use remains blocked.
+key isolation, partition expiry and revocation.
+
+The [recovery cases](DD_ABI.md#d44-interrupted-sql-selection-and-runtime-publication)
+interrupt publication before and after SQL selection. Two points remain
+unverified at this checkpoint, inside the SQL transaction and between
+runtime publication and the client acknowledgment.
+
+For the [composed server suite](DD_ABI.md#d38-shared-persistent-native-gate),
+use the [pinned sibling histories](DD_ABI.md#d28-registered-http-experiment).
+The fixture covers small deployments. Larger writes can return HTTP 503,
+and the outbound queue caps each result at 61,440 bytes.
 
 ## Run the tests
 
