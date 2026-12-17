@@ -2466,6 +2466,19 @@ for profile in release fast; do
 done
 ```
 
+#### Routed compatibility check
+
+Run `python3 -B tests/dd/routed.py --profile release` and repeat with
+`--profile fast` on an IPv6 loopback host. Keep this separate from the
+TLS timings. The direct resolver test checks A and AAAA replies and
+malformed input. The DD transport test passes an already connected
+`::1` socket to the worker, rejects a reusable HTTP lease, verifies the
+exact bracketed Host and coding headers, receives a close-delimited
+binary body and requires socket retirement. The logical port is fixed
+while the fixture routes it to an ephemeral local listener. This does
+not exercise an external IPv6 resolver, authorize new destinations or
+count cleartext as a verified HTTPS success.
+
 #### B17 direct provider gate
 
 [provider.py](tests/dd/provider.py) calls the real AES-GCM entry points
