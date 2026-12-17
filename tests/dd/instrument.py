@@ -5,13 +5,15 @@ import struct
 TIMES = ("start", "hello", "connect", "poll", "io", "handshake_feed", "body_feed",
          "trust_read", "init_client", "roots", "kem", "ecdh", "fallback",
          "shared", "chain", "cert_verify", "seal", "open_aead", "record_copy", "body_copy", "content", "to_reply")
+TIMES += ("trust_fill", "trust_io", "trust_match", "receive_copy", "stage_copy", "plain_copy", "app_copy", "http_feed",
+          "reader_setup", "content_setup", "http_reset", "socket_setup", "poll_setup")
 # TLS on this fixture authenticates one leaf with one ECDSA root, then
 # verifies CertificateVerify with the leaf. Track the call sites separately.
 SIGNATURE = ("curve", "der", "decode", "scalars", "generator_mul", "peer_mul", "affine")
 TIMES += ("leaf", "issuer_scan", "issuer", "path", "chain_sig", "expiry", "cv_leaf")
 TIMES += tuple(f"{phase}_{stage}" for phase in ("ca", "cv") for stage in SIGNATURE)
 COUNTS = ("record_bytes", "body_appends", "body_bytes", "key_copies", "cert_parses",
-          "ca_checks", "cv_checks")
+          "ca_checks", "cv_checks", "socket_reads", "polls", "app_records", "app_bytes", "opens")
 FRAME = struct.Struct(f"<{len(TIMES)+len(COUNTS)}Q")
 
 
@@ -76,11 +78,22 @@ def stage(build, *, reparse):
                               for key in counters)))
 
     signatures(build)
+    trust = build/"trust.goose"
+    text = trust.read_text()
+    if text.count("    if now >= s.loaded") != 1 or text.count("key[split..] == pem[..] {") != 1:
+        raise ValueError("trust comparison changed")
+    text = text.replace("    if now >= s.loaded", "    let match_start = clock_ns();\n    let hit = now >= s.loaded")
+    text = text.replace("key[split..] == pem[..] {", "key[split..] == pem[..];\n    costs::trust_match += clock_ns() - match_start;\n    if hit {")
+    trust.write_text(text)
     for name, points in {
+        "trust": [("pem.append(page[..n]);", "trust_fill"),
+                  ("let n, rc = linux::read_at(file,", "trust_io")],
         "worker_http": [("if !ddhost::trust(mode[..], lease)", "trust_read"),
                         ("var c = https::Client", "init_client"),
-                        ("https::start_pool(", "start")],
+                        ("https::start_pool(", "start"),
+                        ("var content = coding::Content", "content_setup")],
         "https": [("tls::client_start(", "hello"),
+                  ("let phase = http1::feed(", "http_feed"),
                   ("c.cfg = tls::client_config_pool(", "roots")],
         "worker_tcp": [("let fd = if lease.fd", "connect"),
                        ("let count = linux::wait(", "poll"),
@@ -92,7 +105,11 @@ def stage(build, *, reparse):
                    ("let root = pool_cert(roots, ri);", "issuer"),
                    ("let se = check_signature(top, root);", "chain_sig"),
                    ("let pe = check_path(root, chain,", "path")],
-        "handshake": [("let ek, dk = bignum::mlkem_keys_from_seed(", "kem"),
+        "handshake": [("c.inbuf.append(", "receive_copy"),
+                      ("rec.append(c.inbuf);", "stage_copy"),
+                      ("payload = copy(p);", "plain_copy"),
+                      ("app.append(payload);", "app_copy"),
+                      ("let ek, dk = bignum::mlkem_keys_from_seed(", "kem"),
                       ("if g != 0 { e = make_ecdh(", "ecdh"),
                       ("if wanted {", "fallback"),
                       ("let shared, okx = shared_secret(c, m[", "shared"),
@@ -119,6 +136,14 @@ def stage(build, *, reparse):
                 before = "let negotiating = c.state == https::HANDSHAKE; " + before
                 after = (f"if negotiating {{ costs::handshake_feed += clock_ns() - tick{index}; }} "
                          f"else {{ costs::body_feed += clock_ns() - tick{index}; }}")
+            if counter == "poll":
+                after += " costs::polls++;"
+            if marker.startswith("let n = linux::read"):
+                after += " costs::socket_reads++;"
+            if counter == "app_copy":
+                after += " costs::app_records++; costs::app_bytes += payload.len;"
+            if counter == "open_aead":
+                after += " costs::opens++;"
             if counter == "record_copy":
                 after += " costs::record_bytes += out.len;"
             if counter == "body_copy":
@@ -150,6 +175,10 @@ def stage(build, *, reparse):
             text = surround(text, marker, before, after)
         path.write_text(text)
     for name, begin, end, metric in [
+        ("worker_tcp", "    var br = brread::Reader", "\n    let ok = pump(", "reader_setup"),
+        ("worker_tcp", "    var set = linux::PollSet", "\n    loop {", "poll_setup"),
+        ("worker_tcp", "    var buf: u8[18437]", "\n    loop {", "socket_setup"),
+        ("https", "    c.response = http1::Decoder {};\n    c.response.head", "\n    if !tls::send(", "http_reset"),
         ("worker_tcp", "        if c.state >= 0 && !coding::drain_content", "\n    }\n}", "content"),
         ("worker_http", "    res.status = c.response.status;", "\n    return true;", "to_reply"),
     ]:
@@ -157,8 +186,8 @@ def stage(build, *, reparse):
         text = path.read_text()
         at = text.index(begin)
         span = text[at:text.index(end, at)]
-        path.write_text(surround(text, span, "let copy_begin = clock_ns();",
-                                 f"costs::{metric} += clock_ns() - copy_begin;"))
+        path.write_text(surround(text, span, f"let {metric}_begin = clock_ns();",
+                                 f"costs::{metric} += clock_ns() - {metric}_begin;"))
     worker = build / "bench_worker.goose"
     text = worker.read_text().replace("import std;", "import std;\nimport costs;")
     line, = (line for line in text.splitlines() if line.strip().startswith("write_stdout(res.body"))

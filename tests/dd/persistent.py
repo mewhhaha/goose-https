@@ -1,6 +1,7 @@
 """Matched fresh and persistent connections. Full verification on every handshake."""
 import argparse
 from contextlib import ExitStack
+from itertools import permutations
 import math
 from pathlib import Path
 import select
@@ -10,10 +11,11 @@ import struct
 import tempfile
 from time import perf_counter_ns
 
-from bench import LARGE, PACKET, endpoint, read_exact, resources
+from bench import LARGE, PACKET, endpoint, process_cpu, read_exact, resources
 from distro import package
 from instrument import FRAME, TIMES, COUNTS
-from native import build
+from baseline import baseline
+from native import BUILD, build
 from peer import closed, context, listener
 from reference import FIXED, URL, build_reference, certificates
 from stage import DD
@@ -40,7 +42,7 @@ def request(peer, keep=True):
     assert body == b"a\0b"
 
 
-def result(channel, reply, costs, fresh, first):
+def result(channel, reply, costs, fresh, first, records):
     status, u, h, b = struct.unpack("<4I", read_exact(channel, 16))
     assert status == 200 and u == len(URL) and h <= 65536 and b <= 65536
     assert read_exact(channel, u) == URL.encode()
@@ -54,21 +56,36 @@ def result(channel, reply, costs, fresh, first):
         assert d["ca_checks"] == d["cv_checks"] == int(fresh), d
         assert d["cert_parses"] == 149 * first + 5 * fresh, d
         assert (d["hello"] > 0) == fresh and d["trust_read"] > 0
+        assert min(d[k] for k in ("trust_fill","trust_io","trust_match")) > 0
+        assert d["app_records"] == records and d["app_bytes"] == len(reply)
+        assert d["body_bytes"] == b and d["opens"] >= records
+        assert d["polls"] >= d["socket_reads"] > 0
+        assert d["http_feed"] >= d["body_copy"] > 0 and d["open_aead"] > 0
+        assert (d["http_reset"] > 0) == (not fresh)
+        d["framing"] = d["http_feed"] - d["body_copy"]
+        return d
 
 
-def paired(directory, binary, keep, count, reply, costs):
+def paired(directory, binary, keep, count, reply, costs, record_size, before):
     with ExitStack() as stack:
         cancel, signal = socket.socketpair()
         stack.enter_context(cancel)
         stack.enter_context(signal)
         trust = directory / "trust"
         sockets, names, peers, workers, clocks, fds = {}, {}, {}, {}, {}, {}
-        for name in ("goose", "curl"):
+        arms = {"goose": binary, "curl": None}
+        if before:
+            arms["before"] = before
+        orders = list(permutations(arms))
+        cpu = {name: [] for name in arms}
+        trace = []
+        fragments = [reply[i:i+record_size] for i in range(0, len(reply), record_size)]
+        for name, executable in arms.items():
             sock = sockets[name] = stack.enter_context(listener())
             port = str(sock.getsockname()[1])
-            command = ([binary, "--allow-files", trust, "--", trust, "-", "-", port, "5000",
+            command = ([executable, "--allow-files", trust, "--", trust, "-", "-", port, "5000",
                         str(cancel.fileno()), "goose-installed", "on", "keep" if keep else "fresh"]
-                       if name == "goose" else [DD / "transport", port, trust / "ca-certificates.crt",
+                       if executable else [DD / "transport", port, trust / "ca-certificates.crt",
                                                 "keep" if keep else "cache", "on"])
             workers[name] = stack.enter_context(endpoint(name, command, cancel, count+1))
             names[name], clocks[name], fds[name] = [], [], []
@@ -77,9 +94,10 @@ def paired(directory, binary, keep, count, reply, costs):
         # Each arm gets one checked, untimed request. All measured requests
         # use the same processes and CA file. Only the connection policy varies.
         for i in range(count + 1):
-            for name in (("curl", "goose") if i % 2 else ("goose", "curl")):
+            for name in orders[(i-1) % len(orders)]:
                 sock = sockets[name]
                 channel, pid = workers[name]
+                ticks = process_cpu(pid)
                 start = perf_counter_ns()
                 channel.sendall(PACKET)
                 fresh = not keep or i == 0
@@ -88,9 +106,14 @@ def paired(directory, binary, keep, count, reply, costs):
                     peers[name] = connect(sock, ctx)
                 peer = peers[name]
                 request(peer, keep)
-                peer.sendall(reply)
-                result(channel, reply, name == "goose" and costs, fresh, i == 0)
+                for fragment in fragments:
+                    peer.sendall(fragment)
+                data = result(channel, reply, name == "goose" and costs, fresh, i == 0, len(fragments))
                 end = perf_counter_ns()
+                if i:
+                    cpu[name].append((process_cpu(pid) - ticks)/1e6)
+                    if data:
+                        trace.append(data)
                 if not keep:
                     closed(peer)
                     peer.close()
@@ -100,13 +123,26 @@ def paired(directory, binary, keep, count, reply, costs):
                 assert not select.select([sock], [], [], 0)[0], "unexpected extra connection"
         for name in workers:
             assert names[name] == ["fixture.test"] * (1 if keep else count + 1)
-            if name == "goose":
+            if name != "curl":
                 assert len(set(fds[name])) == 1
             times = sorted(clocks[name])
             print(name, "reused" if keep else "fresh", "3B" if reply == FIXED else "64KiB",
                   f"n={count} handshakes_including_warmup={len(names[name])}",
                   f"median={statistics.median(times):.3f}ms p95={times[math.ceil(.95*count)-1]:.3f}ms",
+                  f"records={len(fragments)} cpu_ms={statistics.median(cpu[name]):.4f}",
                   f"fds={min(fds[name])}..{max(fds[name])}", flush=True)
+        if before:
+            for key, values in (("wall", clocks), ("cpu", cpu)):
+                delta = [a-b for a,b in zip(values["before"], values["goose"], strict=True)]
+                print(key, "before-minus-goose", f"median_ms={statistics.median(delta):.4f}",
+                      f"positive={sum(x>0 for x in delta)}/{len(delta)}")
+        if costs:
+            assert len(trace) == count
+            keys = ("trust_read", "trust_fill", "trust_io", "trust_match", "start", "http_reset", "content_setup", "reader_setup", "socket_setup",
+                    "poll_setup", "poll", "io", "body_feed", "receive_copy", "stage_copy", "record_copy",
+                    "plain_copy", "app_copy", "body_copy", "framing", "content", "open_aead", "to_reply")
+            print("median_us", *(f"{key}={statistics.median(row[key] for row in trace)/1e3:.3f}" for key in keys))
+            print("counts", *(f"{key}={statistics.median(row[key] for row in trace)}" for key in COUNTS))
     if keep:
         for peer in peers.values():
             closed(peer)
@@ -118,12 +154,20 @@ def main():
     parser.add_argument("--profile", required=True, choices=("fast", "release"))
     parser.add_argument("--count", type=int, default=30)
     parser.add_argument("--costs", action="store_true")
+    parser.add_argument("--record-size", type=int, choices=(256, 1024, 4096, 16384), default=16384)
+    parser.add_argument("--compare-baseline", action="store_true")
     opts = parser.parse_args()
+    if opts.compare_baseline and (opts.costs or opts.profile != "release" or opts.count % 6):
+        parser.error("baseline requires uninstrumented release and a multiple of six samples")
     if not __debug__ or not 1 <= opts.count <= 63:
         raise SystemExit("Use assertions and 1..63 samples per lease")
     binary = build(opts.profile, "bench_worker", costs=opts.costs)
     build_reference()
-    with tempfile.TemporaryDirectory() as tmp:
+    with tempfile.TemporaryDirectory() as tmp, tempfile.TemporaryDirectory(dir=BUILD) as work:
+        before = None
+        if opts.compare_baseline:
+            before = baseline(Path(work), "002cceb8a5468b3eecbdade430180f5a60984223",
+                              "4c364f44d11970be9087de1e15e55e22337bda289758756556ab4cba5e11d719")
         directory = Path(tmp)
         certificates(directory)
         trust = directory / "trust"
@@ -131,7 +175,7 @@ def main():
         (trust / "ca-certificates.crt").write_bytes(package()[2] + (directory / "ca.pem").read_bytes())
         for reply in (FIXED, LARGE):
             for keep in (False, True):
-                paired(directory, binary, keep, opts.count, reply, opts.costs)
+                paired(directory, binary, keep, opts.count, reply, opts.costs, opts.record_size, before)
 
 
 if __name__ == "__main__":

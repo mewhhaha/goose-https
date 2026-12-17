@@ -1537,3 +1537,46 @@ with the exact eight flushes and incompressible 32 KiB block, comparing
 match search, block choice and checksum costs. Recheck the complete
 wire digests before accepting any shared change. Do not switch to a
 different level, drop flushes, bypass a worker, or cache a response.
+
+### B13 record, wait and snapshot costs
+
+Use the B7 installed CA file, identical per-arm TLS policy, POST and
+fixed replies. In the disposable instrumented worker count socket reads,
+polls in the duplex pump, protected opens, application records and
+application bytes. Assert the exact expected TLS application count,
+body length, parse counts, signature checks and session reuse state.
+Send the same record cuts on both arms. Split HTTP framing from body
+appends by subtracting the nested copy timer per exchange. Record TCP
+readiness waits separately from read/write syscalls and poll-set setup.
+These polls can include time waiting for the producer. They exclude the
+independent cancellation and idle-lease checks. Protected opens include
+handshake records on fresh connections. Times overlap and include clock
+overhead. No cryptographic operation or verification is elided.
+
+Run the following commands on Linux x64 with the pinned tools and
+Debian reference package. Use a full Git checkout including 002cceb for
+the optional uninstrumented control. Run it three times in isolation.
+
+```sh
+python3 -B tests/dd/persistent.py --profile release --costs --count 24
+python3 -B tests/dd/persistent.py --profile release --costs --count 24 --record-size 1024
+python3 -B tests/dd/persistent.py --profile release --compare-baseline --count 24
+```
+
+Use a separate worker and socket per arm, one discarded warmup and
+all six execution orders. Compare response bytes, status, URL, fields,
+observed SNI and handshake counts. Report elapsed time and process CPU.
+Keep the 64-use limit. CI uses the two-arm profile without local
+history and requires the timer and record invariants in both builds.
+
+In the initial five-record 64 KiB reused trace, opening protected records
+took about 5.50 ms, the six receive copies about 19 µs altogether and
+framing about 3 µs. The old trust buffer zero fill alone took about
+0.54 ms per dispatch in a 65-record control. Keep TLS ownership
+unchanged. Instead append the actual file bytes in bounded 4 KiB reads
+without pre-filling an entire snapshot. Check the announced size and
+probe one byte past the extent, including on exact page boundaries.
+Keep the full byte comparison, reauthorization, immutable file contract
+and fail-closed invalidation. Distro tests use real descriptors with
+short and long announced extents around 4096-byte boundaries and at
+the 1 MiB ceiling. In-place concurrent mutation remains unsupported.

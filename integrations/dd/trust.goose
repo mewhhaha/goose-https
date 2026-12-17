@@ -18,14 +18,30 @@ const MAX_ROOTS: i64 = 512;
 
 fn read_snapshot(file: linux::File&, pem: u8[>..]&) -> bool {
     var info = linux::FileStat {};
-    if linux::stat(file, info) != 0 || info.size <= 0 || info.size > MAX_PEM { return false; }
+    if linux::stat(file, info) != 0 { return false; }
+    return read_extent(file, info.size, pem);
+}
+
+fn read_extent(file: linux::File&, size: i64, pem: u8[>..]&) -> bool {
     // Require EOF at the announced size. Administrators must replace the
     // immutable file atomically. This cannot detect same-size in-place edits.
-    pem.resize(info.size + 1, 0);
-    let n, rc = linux::read_at(file, 0, pem[..]);
-    if rc != 0 || n != info.size { return false; }
-    pem.resize(n);
-    return true;
+    // Match the runner's 4 KiB read limit. Probe one byte beyond the
+    // announced extent, including an extra read at exact page multiples.
+    if size <= 0 || size > MAX_PEM || pem.len != 0 { return false; }
+    var page: u8[4096] = [0; 4096];
+    var pos: i64 = 0;
+    loop {
+        let left = size - pos;
+        let want = min(page.len, left + 1);
+        let n, rc = linux::read_at(file, pos, page[..want]);
+        if rc != 0 || n != min(left, page.len) {
+            pem.clear();
+            return false;
+        }
+        pem.append(page[..n]);
+        if n < want { return true; }
+        pos += n;
+    }
 }
 
 // A self-signature is metadata on an out-of-band trust anchor. Some

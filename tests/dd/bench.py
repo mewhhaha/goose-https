@@ -71,7 +71,10 @@ def transfer(channel, sock, ctx, reply, costs, reparse, installed_roots, *, reus
         data = dict(zip(TIMES + COUNTS, samples, strict=True))
         # The optimized build has no expiry-only parse to time.
         assert (data["expiry"] > 0) == reparse
-        assert all(value for key, value in data.items() if key != "expiry"), data
+        optional = {"expiry", "http_reset"}
+        if not installed_roots:
+            optional.update(("trust_fill", "trust_match", "trust_io"))
+        assert all(value for key, value in data.items() if key not in optional), data
         assert data["start"] >= data["hello"] + data["roots"]
         assert data["hello"] >= data["kem"] + data["ecdh"] + data["fallback"]
         assert data["handshake_feed"] >= data["shared"] + data["chain"] + data["cert_verify"]

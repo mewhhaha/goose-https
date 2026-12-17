@@ -60,10 +60,12 @@ def main():
     with tempfile.TemporaryDirectory() as tmp:
         directory = Path(tmp)
         certificates(directory)
-        (directory / "ca-certificates.crt").write_bytes((directory / "ca.pem").read_bytes())
-        strict = subprocess.run([binary, "--allow-files", directory, "--", directory, "strict"],
-                                capture_output=True, check=True, timeout=10)
-        assert not strict.stderr and strict.stdout == (directory / "ca.der").read_bytes()
+        pem_bytes = (directory / "ca.pem").read_bytes()
+        for size in (4095, 4096, 4097, 8192, 1048576):
+            (directory / "ca-certificates.crt").write_bytes(pem_bytes.ljust(size, b"\n"))
+            strict = subprocess.run([binary, "--allow-files", directory, "--", directory, "strict"],
+                                    capture_output=True, check=True, timeout=10)
+            assert not strict.stderr and strict.stdout == (directory / "ca.der").read_bytes()
         print("ok strict import clock window, inclusive boundaries and reuse")
         (directory / "trust").mkdir()
         bundle.installed(worker_binary, directory, worker, expected_worker, distro=pem)

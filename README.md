@@ -516,3 +516,8 @@ The D15 public command also checks
 [the gzip representation and per-request CPU](SPEC.md#b12-public-gzip-byte-and-cpu-accounting).
 The two encoders use different gzip OS bytes. The staged DD gate checks
 the full C34 wire digest and the exact DEFLATE stream independently.
+
+[B13](SPEC.md#b13-record-wait-and-snapshot-costs) splits authenticated
+record handling, buffer copies, framing, socket waits and trust reads.
+Run `python3 -B tests/dd/persistent.py --profile release --compare-baseline --count 24`
+to compare against 002cceb and stock DD/libcurl with identical record sizes.

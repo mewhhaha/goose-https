@@ -2,7 +2,6 @@
 import argparse
 from contextlib import ExitStack
 import gzip
-import io
 from hashlib import sha256
 from itertools import permutations
 from pathlib import Path
@@ -10,16 +9,14 @@ import select
 import socket
 from statistics import median
 import struct
-import subprocess
-import sys
-import tarfile
 import tempfile
 import time
 import zlib
 
 from bench import PACKET, endpoint, process_cpu, read_exact, resources
 from coding import fixed
-from native import BUILD, ROOT, build
+from baseline import baseline
+from native import BUILD, build
 from peer import closed, context, listener
 from persistent import connect
 from reference import CODINGS, URL, build_reference, certificates
@@ -85,21 +82,6 @@ def measure(directory, binary, before, rounds, mode, plain, wire):
                   f"cpu_ms={median(cpu):.3f}", f"peak_KiB={max(high)}", flush=True)
 
 
-def baseline(work):
-    revision = "4cc4fff55c830ea64564a9b11484256bbb3cdb00"
-    data = subprocess.check_output(["git", "archive", revision], cwd=ROOT)
-    with tarfile.open(fileobj=io.BytesIO(data)) as archive:
-        archive.extractall(work, filter="data")
-    (work/"build").mkdir()
-    (work/"build"/"deps").symlink_to(BUILD/"deps")
-    subprocess.run([sys.executable, "-B", "-c",
-                    "from native import build; build('release', 'bench_worker')"],
-                   cwd=work/"tests/dd", check=True)
-    binary = work/"build/bench_worker-tcp-release"
-    assert sha256(binary.read_bytes()).hexdigest() == "eb37795f1828253506a11b0a44b0a665f9a742aca6bca313ff5bfe180d72afc1"
-    return binary
-
-
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--rounds", type=int, default=6, choices=(6, 12, 18, 24))
@@ -109,7 +91,8 @@ def main():
     binary = build("release", "bench_worker")
     build_reference()
     with tempfile.TemporaryDirectory(dir=BUILD) as tmp, tempfile.TemporaryDirectory() as certs:
-        before = baseline(Path(tmp))
+        before = baseline(Path(tmp), "4cc4fff55c830ea64564a9b11484256bbb3cdb00",
+                          "eb37795f1828253506a11b0a44b0a665f9a742aca6bca313ff5bfe180d72afc1")
         for path in (before, binary):
             print(path.name, sha256(path.read_bytes()).hexdigest())
         assert binary.read_bytes() != before.read_bytes()

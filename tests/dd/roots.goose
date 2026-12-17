@@ -3,6 +3,24 @@ import std;
 import os;
 import trust;
 import pool;
+import linux.file;
+
+// Exercise the post-stat read with both stale extents on a real fd.
+fn check_extent(path: const u8[:]) {
+    var dir = linux::Directory {};
+    var file = linux::File {};
+    assert(linux::directory(path, dir) == 0);
+    assert(linux::open_readonly(dir, "ca-certificates.crt", file) == 0);
+    assert(linux::close(dir) == 0);
+    var info = linux::FileStat {};
+    assert(linux::stat(file, info) == 0);
+    var bytes: u8[>..] = [];
+    assert(!trustsource::read_extent(file, info.size - 1, bytes) && bytes.len == 0);
+    assert(!trustsource::read_extent(file, info.size + 1, bytes) && bytes.len == 0);
+    assert(trustsource::read_extent(file, info.size, bytes) && bytes.len == info.size);
+    assert(linux::close(file) == 0);
+}
+
 
 fn main() {
     var dir: u8[>..] = [];
@@ -10,6 +28,7 @@ fn main() {
     var s = trustsource::Snapshot {};
     var key: u8[>..] = [];
     if arg_count() == 3 {
+        check_extent(dir[..]);
         // Strict D5 hits have a finite window. Exercise the boundary
         // predicate without changing the process clock or TLS verifier.
         assert(trustsource::refresh(s, key, dir[..], false));
