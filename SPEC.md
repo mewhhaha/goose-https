@@ -2053,3 +2053,12 @@ or EOF. Reject a redirect outside the DD rule before resolution. Reject
 invalid signature, wrong EKU, expired leaf and mismatched SAN with matching
 CN. Independently check the name fixture with OpenSSL. Test coded header
 removal on gzip, incomplete EOF and overflow of the result packet.
+
+### D30 Independent stock EVP behavior
+
+Run [the reference](tests/dd/evp_reference.py) separately from candidate
+compilation in each profile. Require the pinned sources, loaded reference
+version, published vectors and rejection behavior listed in the
+[operation inventory](DD_ABI.md#d30-stock-webcrypto-reference). This tests
+DD's old native provider only. Keep D27, D28 and the explicit full-server
+blocker until a reviewed direct implementation passes independent tests.

@@ -170,3 +170,29 @@ an executable. No probe is executed. Unexpected success or diagnostic drift
 requires re-evaluation. CI uses `--manifest` and explicitly reports that
 the private Git comparison was omitted. A green blocker check establishes
 neither a successful full link nor runtime behavior.
+
+## D30 Stock WebCrypto reference
+
+Run `python3 -B tests/dd/evp_reference.py` with GCC and libssl-dev on
+Debian 13. The test verifies the DD archive and both source digests,
+builds a separate [native reference executable](tests/dd/evp_oracle.c)
+against the unmodified DD crypto.c, and checks the loaded OpenSSL version.
+Supported reference package builds are 3.5.7-1~deb13u3 and
+3.5.10-1~deb13u1. The active CA store comparison retains its own stricter
+image pin. These operations remain **unsupported in the direct provider**.
+
+| DD wrapper operation | Import | Stock evidence |
+|---|---|---|
+| 1–4 SHA-1, SHA-256, SHA-384, SHA-512 | evp_digest | FIPS SHA examples for abc, exact sizes and unknown ID |
+| 5 HMAC with IDs 1–4 | evp_hmac | RFC 2202 and RFC 4231 test 1, short outputs |
+| 6 AES-GCM seal and 7 open | evp_gcm | NIST zero block with 128 and 256 bit keys, truncated tags, modified tag with AAD and cleared output, key/IV/size errors |
+| 8 PBKDF2 | evp_pbkdf2 | RFC 6070 SHA-1 with two rounds, zero and overflowing rounds |
+| 9 HKDF | evp_hkdf | RFC 5869 A.1 SHA-256, unknown hash |
+
+These are compatibility vectors, including legacy algorithms and tiny
+round counts. Never infer deployment policy from them. The wrapper
+uses little-endian u32 lengths, restricts both KDF outputs to 1–1,048,576
+bytes and further caps HKDF at 255 digest blocks. Require independent
+wrapper framing, rejected parameter combinations, remaining KDF variants,
+work bounds, side-channel and memory review before registering any provider.
+No stock process is reachable from a worker.

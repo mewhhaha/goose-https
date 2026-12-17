@@ -35,6 +35,10 @@ supports an independent review. It is not an approval.
   the six source bindings. CI runs the real JS fetch subset. Require
   separate private L51 runs, inspect their five remaining EVP signatures,
   and require independently reviewed providers before full server testing.
+- [D30](DD_ABI.md#d30-stock-webcrypto-reference) checks only the old
+  native provider. Require candidate comparisons through DD's wrapper
+  and a successful full link separately. The standalone C oracle is
+  neither a dependency of the direct build nor a fallback.
 - [CI](https://github.com/mewhhaha/goose-https/actions/workflows/direct.yml)
   checks both direct profiles using fixed manifests. The generated
   packet's CI.json identifies the exact SHA, run, profiles and steps.

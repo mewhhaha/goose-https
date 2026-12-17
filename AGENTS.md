@@ -13,10 +13,10 @@ fixtures together.
 
 - **DD providers** keep [D27](DD_ABI.md) aligned with the pinned Linux
   registration inventory. Preserve D28 and D29 queue and delivery
-  tests while independently characterizing stock EVP operations. Keep
-  WebCrypto blocked pending a reviewed provider. Long term require
-  complete server JS delivery,
-  independent DNS and trust evidence and a reviewed WebCrypto owner.
+  tests. Next compare an independently reviewed WebCrypto provider with
+  the D30 stock vectors and D27 signatures when available. Long term
+  require a complete server, independent DNS and trust evidence, and
+  JS delivery through the admitted production launcher.
   Never satisfy an import with a placeholder or substitute TLS primitive.
 
 - **Recovery** test the broker against the existing direct admission and
