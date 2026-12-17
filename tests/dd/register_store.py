@@ -14,7 +14,9 @@ def install(src):
     code = replace(code,"    process::install_signals();", """    if arg_count() == 36 {
         var marker: u8[>..] = [];
         arg(8,marker);
-        assert(marker[..] == "dd-store-v1");
+        if marker[..] == "dd-prepared-v1" { ddhttp::publication_cut = 1; }
+        else if marker[..] == "dd-selected-v1" { ddhttp::publication_cut = 2; }
+        else { assert(marker[..] == "dd-store-v1"); }
         ddhttp::persistent = true;
         var grant: u8[>..] = [];
         assert(read_stdin(grant,40) && grant.len == 40);
@@ -25,12 +27,23 @@ def install(src):
     code = replace(code,"        let n = tcp::wait(poll, wait_ms);", """        if ddhttp::persistent { tcp::watch(poll, ddhost::generation_watch(), false); }
         let n = tcp::wait(poll, wait_ms);
         if ddhttp::persistent && !ddhttp::current() { break; }""")
+    # A control request may outlive the watch while blocked in storage.
+    # Do not process another pipelined request or ready socket in that turn.
+    code = replace(code,"        var repeated = false;", """        if ddhttp::persistent && !ddhttp::current() { break; }
+        var repeated = false;""")
+    code = replace(code,"        for i in poll.handles.len {", """        for i in poll.handles.len {
+            if ddhttp::persistent && !ddhttp::current() { break; }""")
+    code = replace(code,"        pump_js_http();\n        pump_fetches();\n        pump_drain();",
+                   """        if ddhttp::persistent && !ddhttp::current() { break; }
+        pump_js_http();
+        pump_fetches();
+        pump_drain();""")
     server.write_text("import http_owner;\nimport binary;\nimport worker_host;\nimport linux.poll;\n"+code)
     owner = src/"http_owner.goose"
     code = owner.read_text()
     assert code.count("arg_count() != 26") == 2
     code = code.replace("arg_count() != 26","arg_count() != (if persistent { 36 } else { 26 })")
-    owner.write_text(code)
+    owner.write_text(code+"\nvar publication_cut: i64 = 0;\n")
     host = src/"worker_host.goose"
     code = replace(host.read_text(),"assert(arg_count() == 26);","assert(arg_count() == 26 || arg_count() == 36);")
     host.write_text(replace(code,"arg_count() == 25 || arg_count() == 26",
@@ -105,7 +118,42 @@ fn rt_prepare_worker(""")
             js_abort(old,"deployment replaced");
         }
     }""")
-    worker.write_text("import http_owner;\nimport worker_host;\nimport fixture_dns;\nimport publication;\n"+code)
+    # The fault selector is supplied by the disposable launcher only.
+    # Both cuts are after successful JS initialization. Only the latter
+    # has changed the active SQL pointer. Never compensate by rolling back.
+    code = replace(code,"fn rt_deploy(",r"""fn publication_allowed(candidate: WorkerEntry, phase: i64, err: u8[>..]&) -> bool {
+    if !ddhttp::persistent { return true; }
+    if ddhttp::publication_cut == phase {
+        var event: u8[>..] = [];
+        event.append(if phase == 1 { "prepared " } else { "selected " });
+        event.append(g_rt.str_buf[candidate.name_off..candidate.name_off+candidate.name_len]);
+        event.push(' ');
+        event.append(g_rt.str_buf[candidate.dep_off..candidate.dep_off+candidate.dep_len]);
+        event.push('\n');
+        write_stdout(event[..]); flush_stdout();
+        // No continue command. Wait for authority loss or external process
+        // termination. A test timeout must fail, never publish the candidate.
+        assert(linux::wait_one(ddhost::generation_watch(),linux::READ,10000) > 0);
+    }
+    if ddhttp::current() { return true; }
+    retire_worker(candidate);
+    if ddhttp::publication_cut == phase { write_stdout("withheld\n"); flush_stdout(); }
+    if phase == 1 { err.append("deployment authority withdrawn before selection"); }
+    else { err.append("deployment selected but unpublished, reconcile before retry"); }
+    return false;
+}
+
+fn rt_deploy(""")
+    # ERR_STORAGE_UNAVAILABLE advertises retryable=true. A committed
+    # selection must instead require reconciliation even on a lost reply.
+    for marker in ("    if !ctrl_save_deployment(", "    let rc = ctrl_rollback("):
+        code = replace(code,marker,
+                       "    if !publication_allowed(candidate,1,err_out) { return ERR_CONFLICT; }\n"+marker)
+    publish = "    rt_publish_worker(name, candidate);"
+    assert code.count(publish) == 2
+    code = code.replace(publish,
+                        "    if !publication_allowed(candidate,2,err_out) { return ERR_CONFLICT; }\n"+publish)
+    worker.write_text("import linux.poll;\nimport http_owner;\nimport worker_host;\nimport fixture_dns;\nimport publication;\n"+code)
 
 
 if __name__ == "__main__":

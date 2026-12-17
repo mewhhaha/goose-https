@@ -2206,3 +2206,22 @@ release digests. Require expiry through a partition, explicit revocation
 and joined shutdown with no extra submission, DNS, TLS, client delivery
 or fallback. Report the storage size restriction separately. Only
 concurrent clients against DD's existing serialized writer are covered.
+
+### D44 Recovery between selection and publication
+
+Run the [D44 interruption cases](DD_ABI.md#d44-interrupted-sql-selection-and-runtime-publication)
+through the same D38 composed direct build. Require original history on
+loss after JS preparation and the selected SQL ID on loss after commit.
+Verify this with independent SQLite before recovery. A new controller
+must confirm a current grant and check the active row against that grant.
+A previous release is never an implicit fallback. Require zero launches
+on denied admission, supervised retirement within two seconds on live
+loss, no extra dispatch, no stale completion and no automatic replay.
+
+Exercise competing submissions, leader and process-group loss, signer
+rotation, explicit revocation, actual broker termination and offline
+admission. Repeat withdrawal on deploy and rollback. If a control error
+reaches the client after observed withdrawal it must indicate a
+non-retryable conflict. Missing replies require independent reconciliation.
+The test only covers the two named boundaries and ordinary process
+recovery on the pinned Linux and SQL stack.

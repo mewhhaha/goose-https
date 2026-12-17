@@ -581,7 +581,7 @@ provisioning, metadata provenance and key rotation need separate review.
 ## D43 Concurrent persistent publications
 
 Run [D38](#d38-shared-persistent-native-gate) in both profiles.
-[The lifecycle driver](tests/dd/deployed.py) runs D39 and then D43 in
+[The lifecycle driver](tests/dd/store_cases.py) runs D39 and then D43 in
 fresh disposable directories against the same complete native executable.
 No separate control writer participates. L59 installs its normal server
 and storage initialization and the private listener still checks DD's
@@ -646,3 +646,64 @@ isolates run trusted test modules. Cross-tenant security, hostile code
 containment, crash atomicity across the broker and DD database, whole-host
 suspension, physical durability, external fencing, real resolver and
 trust policy, production performance and independent review remain open.
+
+## D44 Interrupted SQL selection and runtime publication
+
+Use [D38](#d38-shared-persistent-native-gate) with both profiles.
+[The persistent entry point](tests/dd/store_cases.py) runs D39, D43
+and these cases in separate directories against the same native server.
+[The registration](tests/dd/register_store.py) adds two test pauses to
+the existing authenticated deploy and rollback handlers. Only the
+disposable launcher selects a pause. There is no HTTP or JS command to
+continue it. The wait ends on watch loss, process termination or a fatal
+test timeout. Normal launches only perform the authorization checks.
+
+| Pause | Exact location | Required result on recovery |
+|---|---|---|
+| Prepared | After DD initializes the candidate JS heap, before calling the control store | Prior active ID and history only |
+| Selected | After successful `ctrl_save_deployment` or `ctrl_rollback`, immediately before `rt_publish_worker` | New active ID in SQL. A deploy adds exactly one release. Rollback adds none. |
+
+Check the generation watch, authority sample and signed snapshot before
+selection and again before publication. If withdrawal is observed, retire
+the candidate and prevent further admission in the same event-loop turn.
+A client receiving DD's conflict response gets HTTP 409 with
+`retryable=false`. The post-selection error calls for reconciliation.
+A disconnect can conceal the SQL outcome. Never infer failure from a
+missing response, automatically retry a POST, or select an older release.
+
+Restart only under a fresh confirmed grant. Restore the exact active
+SQL row if its name, source, configuration and rule bytes are authorized
+under that grant. Otherwise leave the route unavailable, even if the
+policy allows a previous release. Reauthorize that active row explicitly
+to restore it. Do not copy a key, receipt or response into the new heap.
+
+### Local acceptance
+
+1. Use two overlapping private deployment requests on DD's serialized
+   event loop. Kill only the DD leader after preparation and use the L59
+   test subreaper for its remaining process group. In a separate run kill
+   the entire DD group after selection. Keep the external authority and
+   guard alive until verified retirement. Deny a competing supervisor.
+2. At every interruption hold four partial TLS responses, one queued
+   request and another public request submitted at the pause. Check the
+   precise submission sequence, all client and peer sockets, and no
+   additional DNS or TLS attempts. Require supervised reap or watched
+   join within two seconds. This bound depends on a running supervisor.
+3. Independently reopen stopped copies of the control database and WAL
+   with stock SQLite, check integrity, every historical row and both
+   active IDs. Require exactly one SQL winner at the selected crash.
+   Rotate the signer and allow only old releases. Require HTTP 404 for
+   the changed worker and verified HTTPS for its unchanged neighbor.
+4. Under renewed authorization exercise rollback while revoking the
+   grant and while killing the disposable broker. Require explicit
+   withholding of publication, persistent ownership through broker restart,
+   no takeover before joined release, and zero launcher calls when the
+   policy channel is offline. Check authorized restart with empty key
+   state and signatures matching Node. Revoke a deployment at both
+   boundaries and verify the exact SQL difference.
+
+The SQL evidence covers process loss, including an uncheckpointed stop.
+It does not prove device persistence, autonomous fencing of an unreachable
+host or a distributed atomic commit. The watch can change immediately
+after any check. Independent worker watch checks and bounded retirement
+remain essential. This harness injects no writes into DD's database.

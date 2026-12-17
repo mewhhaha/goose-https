@@ -56,7 +56,7 @@ def run(profile, linux, codecs, sqlite, *, webcrypto=False, exercise=False, sock
                        JS_CASES=str(Path(__file__).with_name("js_fetch.py").resolve()),JS_PROFILE=profile)
         if persist:
             env.update(STORE_SETUP=str(Path(__file__).with_name("register_store.py").resolve()),
-                       STORE_CASES=str(Path(__file__).with_name("deployed.py").resolve()))
+                       STORE_CASES=str(Path(__file__).with_name("store_cases.py").resolve()))
         # Cache only verified downloads, on the same filesystem as TMPDIR.
         options = ["--exercise-js"] if exercise else []
         if sockets:

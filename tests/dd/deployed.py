@@ -14,7 +14,6 @@ import secrets
 import select
 import struct
 import subprocess
-import sys
 import tempfile
 
 import dns_cases
@@ -22,7 +21,6 @@ from fencing import PARTITION_MS, joined, replica
 from js_fetch import Js, wrong_hostname
 from managed import issuer
 from assignments import release, row, signed
-from native import build
 from peer import context, closed, serve
 from reference import certificates, GZIP, PARTIAL
 from restart import Supervisor, provision
@@ -487,14 +485,3 @@ def multi(writer,binary,root,stack):
     assert not host.activate(rotated)
     stock_workers(host.grant,active,history)
     print("PASS revoked signer denied, joined all persistent workers, no replay or stale delivery",flush=True)
-
-
-if __name__ == "__main__":
-    if not __debug__ or len(sys.argv) != 4:
-        raise SystemExit("requires profile, persistent server, pinned Linux integration")
-    sys.path.insert(0,sys.argv[3])
-    import live_registered as live
-    writer = build(sys.argv[1],"admission")
-    for test in (run,multi):
-        with tempfile.TemporaryDirectory() as tmp, ExitStack() as stack:
-            test(writer,Path(sys.argv[2]).resolve(),Path(tmp),stack)

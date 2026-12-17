@@ -18,9 +18,11 @@ fixtures together.
   Preserve D39's real DD control plane and persistent JS lifecycle.
   Keep DNS answer parsing independent of sockets. Preserve D41–43
   signed assignments, concurrent publications, retained traffic and
-  authority withdrawal. Next interrupt DD between persistent selection
-  and publication. Reconcile the signed head and active row on restart
-  using the existing control provider. Test larger releases when the
+  authority withdrawal. Preserve D44 interruption before and after
+  selection. Next exercise loss inside the existing control transaction
+  and after heap publication before the client receives acknowledgement.
+  Verify recovery against the signed head without replay or a second
+  deployment journal. Test larger releases when the
   shared storage gate covers page splits and overflow. Do not split or
   re-encode application records in the transport to hide these limits. Keep the
   explicit pin set and physical route on the trusted side. Avoid a second
