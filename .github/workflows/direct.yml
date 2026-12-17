@@ -67,6 +67,11 @@ jobs:
           python3 -B tests/dd/isolation.py --profile "${{ matrix.profile }}"
           python3 -B tests/dd/lifecycle.py --profile "${{ matrix.profile }}" --mixed-rounds 1
           echo 'D11 uses independently generated SQLite backups. Stock DD admin handoff requires the separate pinned oracle.' >> "$GITHUB_STEP_SUMMARY"
+      - name: Require native Scriptw isolation and the same live HTTPS lifecycle
+        run: |
+          export PATH="$PWD/build/tools/goose-to-wasm-v2026.6-5-linux-x64/bin:$PWD/build/tools:$PATH"
+          python3 -B tests/dd/isolation.py --profile "${{ matrix.profile }}" --native-guest
+          python3 -B tests/dd/lifecycle.py --profile "${{ matrix.profile }}" --native-guest --mixed-rounds 1
       - name: Record DD thread queue capability separately
         run: |
           export PATH="$PWD/build/tools/goose-to-wasm-v2026.6-5-linux-x64/bin:$PWD/build/tools:$PATH"

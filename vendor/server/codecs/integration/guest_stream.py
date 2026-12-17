@@ -1,18 +1,22 @@
 """Pair the pinned DD public server loop with lane-owned codec workers."""
 import sys
 from consumer import DD, ROOT, install_codecs
-from worker_host import archive_linux
+from worker_host import LINUX, archive_linux
 
 
-def stage(work, checkout, *, sqlite=None):
-    linux = archive_linux(work, checkout)
+def stage(work, checkout, *, sqlite=None, revision=LINUX):
+    linux = archive_linux(work, checkout, revision)
     sys.path.insert(0, str(linux / "integration"))
     import test_event as ev
-    from event_loop import stage as server, block, cut, replace
     if ev.dd.REV != DD or ev.dd.ROOT != linux:
         raise ValueError("DD or private host revision mismatch")
     src = ev.full_dd.sources(work)
     ev.dd.install_tcp(src)
+    return ev, select_server(ev, src, sqlite=sqlite), ev.javascript(work)
+
+
+def select_server(ev, src, *, sqlite=None, native=False):
+    from event_loop import stage as server, block, cut, replace
     dd = (src / "dd_encoding.goose").read_text()
     install_codecs(src)
 
@@ -41,11 +45,14 @@ def stage(work, checkout, *, sqlite=None):
         return s + pool + (ROOT / "integration/stream_pool.goose").read_text()
 
     if sqlite is None:
-        entry = server(src, ev.LOADER, codecs=scheduler)
+        if native:
+            entry = server(src, ev.LOADER, codecs=scheduler, native=True)
+        else:
+            entry = server(src, ev.LOADER, codecs=scheduler)
     else:
         import test_routes
         test_routes.install_sqlite(src, sqlite)
-        entry = test_routes.build(src, codecs=scheduler)
+        entry = test_routes.build(src, codecs=scheduler, native=True) if native else test_routes.build(src, codecs=scheduler)
     text = replace(entry.read_text(), "    init_fetches();", "    init_fetches();\n    start_pool();")
     entry.write_text(replace(text, "    script_shutdown();", "    stop_pool();\n    script_shutdown();"))
-    return ev, entry, ev.javascript(work)
+    return entry

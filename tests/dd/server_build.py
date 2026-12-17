@@ -1,4 +1,4 @@
-"""Compose the shared L25/C32 stages and D9 worker in one trusted DD host."""
+"""Compose the shared L33/C37 stages and D9 worker in one trusted DD host."""
 from pathlib import Path
 import shutil
 import subprocess
@@ -14,7 +14,7 @@ VENDOR = ROOT / "vendor"
 SHARED = VENDOR / "server"
 
 
-def shared(work):
+def packages(work):
     for pkg in (SHARED, VENDOR/"goose-linux", VENDOR/"goose-codecs"):
         subprocess.run(["sha256sum", "--quiet", "-c", "SHA256SUMS"], cwd=pkg, check=True)
     linux, codecs = work / "linux-host", work / "codec-host"
@@ -29,14 +29,28 @@ def shared(work):
     import full_dd
     # Replace only private git archive acquisition with verified local
     # snapshots. The DD and Scriptw archive digests are checked upstream.
-    if (guest_stream.archive_linux.__globals__["LINUX"] != "3d2a742e0afb2fb75d0a230410420bb6f2d08376"
+    if (guest_stream.LINUX != "70e3f7ca6e51b432f5c70eea2161cc67326dadae"
             or test_event.dd.SQLITE_PIN != "dbe93e56f897e47c2c8084ce982a833032fb070b"):
         raise ValueError("shared fixture pins changed")
-    guest_stream.archive_linux = lambda work, checkout: linux
+    def local_linux(work, checkout, revision):
+        assert checkout == linux and revision == guest_stream.LINUX
+        return linux
+
+    guest_stream.archive_linux = local_linux
     test_routes.install_sqlite = lambda src, checkout: shutil.copytree(
         SHARED / "sqlite", src, dirs_exist_ok=True)
     full_dd.OUT = test_event.dd.OUT = BUILD / "server-inputs"
+    return linux, guest_stream, test_event
+
+
+def shared(work):
+    linux, guest_stream, _ = packages(work)
     ev, entry, guest = guest_stream.stage(work, linux, sqlite=SHARED/"sqlite")
+    retirement(entry)
+    return ev, entry, guest
+
+
+def retirement(entry):
     # Retire the entire Store on cancelled turns, even if guest code
     # catches the cancellation and returns a normally shaped response.
     from event_loop import replace
@@ -52,7 +66,6 @@ def shared(work):
     text = replace(text, "                finish_turn(lane,io,out,e);", """                if turn_cancelled || !wtype::err_is_ok(e) { budget = 0; }
                 finish_turn(lane,io,out,e);""")
     entry.write_text(text)
-    return ev, entry, guest
 
 
 def outbound(src):

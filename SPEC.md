@@ -1194,3 +1194,75 @@ observations with different run orders from the pre-L28 baseline.
 Next evaluate the shared compiler-generated native guest on the same
 wire contract. Neither staged result qualifies production trust or
 guest isolation without independent review.
+
+### D14 native Scriptw on the restored HTTPS server
+
+Run in the D11 environment with strace and the verified project tools.
+
+```sh
+python3 -B tests/dd/isolation.py --profile release --native-guest
+python3 -B tests/dd/lifecycle.py --profile release --native-guest --mixed-rounds 5
+```
+
+Repeat both on fast. CI requires both profiles with one mixed round per
+replica. Pass the D11 stock binary via `--stock` to use real deploy and
+rollback backups locally. Keep D13's interpreted guest as a separate
+control. The [native builder](tests/dd/native_guest.py) uses the shared
+[Linux and codecs sources](vendor/server/README.md). Linux c07e97c
+selects the native event driver for ordinary serving. The pinned 71cf57c
+adds the ninth command slot for restored startup validation. Only the
+eight asynchronous slots receive interrupt addresses. C37 selects the
+existing DD encoding workers. No listener, encoder or SQL implementation
+is replaced by an HTTP transcript.
+
+- Require the signed D11 startup barrier, D12 live relay, simultaneous
+  cancellation, partial POSTs, invalid content, restart and drain on the
+  same static host. No fallback to an interpreted guest on failure.
+  Stage transport modules in a separate package and use the 25-argument
+  supervisor entry. Keep native fault mode off and normal guest limits.
+  Require the shared build trace and ELF audit. The host and private
+  linker use direct goosew Wasm64 at -O0 or -O2 and the pinned wtime-aot
+  bootstrap. The native guest driver uses the shared x64 linker mode on
+  both profiles. Restrict the private resolver to this trusted fixture.
+- Require D13's two realms, distinct request echoes, JS counter, stale
+  encoder handle, cancelled turn retirement, six native opens and six
+  closes. In the separate fault build, report an impossible saved size
+  once and demand retirement. On four subsequent growths poison every
+  tail word, verify zeros after the driver's successful MADV_DONTNEED
+  and require the original protection change. Preserve the native
+  exception and live fiber checks. No fault injection in benchmarks.
+- Use B9's identical workloads, TLS verification, mirrored order, warmup,
+  hashes, headers, fresh connections and timer boundaries. Require
+  balanced native handles, a successful restore and positive saved
+  budget for every measured turn. Keep DD's existing 1,024-turn native
+  limit and the common continuation guard. This short workload never
+  reaches 1,024. Do not infer long-duration resource safety.
+
+#### Matched release observations
+
+Local x64, four-CPU quota, pinned stock DD admin backups, five rounds per
+replica. Each row has 50 requests per client across the same five codings.
+Times in ms. The two guest modes ran separately on a shared host.
+
+| Guest | Goose median / p95 | libcurl median / p95 | Guest median | Active resumes | Suspended | Measured init calls |
+|---|---:|---:|---:|---:|---:|---:|
+| L28 interpreted | 224.47 / 428.39 | 182.86 / 501.22 | 182.13 | 139.25 | 12.11 | 8 |
+| L33 native | 53.46 / 61.76 | 14.02 / 28.35 | 10.20 | 0.99 | 8.80 | 0 |
+
+Each native replica initialized during warmup. All 100 measured native
+restores succeeded. The cold traced native server build was 17.14 s
+with cached source archives, 25,298,542 Wasm and 64,900,632 ELF bytes.
+Guest speed benefits both clients. Goose still spent 30.00 ms through
+TLS and POST receipt versus 2.10 ms for libcurl. The corresponding
+producer-through-send medians were 11.19 and 11.00 ms. This interval
+includes waits for coding, reads and writes. Identity had a 20.93 ms
+remaining reply median for Goose versus 0.48 ms for libcurl. Separate
+record processing, framing, copies and IPC before attributing that cost.
+These are staged results only.
+
+No evidence here qualifies general untrusted native modules, live SQL,
+guest-visible streaming fetch, production multi-tenant scheduling, system
+trust policy, authenticated deployment authority, protected monotonic
+state or reliable time. Real filesystem power-loss recovery and independent
+review of TLS, the native resolver, memory isolation and rollback remain
+required. Keep existing consumer defaults and the pre-dispatch fallback.

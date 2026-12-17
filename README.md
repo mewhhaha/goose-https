@@ -485,3 +485,9 @@ Run `python3 -B tests/dd/isolation.py --profile release` for the
 [D13 growth and isolation probes](SPEC.md#d13-isolated-restoration-after-growth).
 B9 mirrors the two arms across two fresh producer processes and checks
 every guest reinitialization against DD's existing retirement limits.
+
+For [D14](SPEC.md#d14-native-scriptw-on-the-restored-https-server),
+add `--native-guest` to both isolation and lifecycle commands. This uses
+the pinned Linux compiler-generated Scriptw path in the same disposable
+server and requires `strace`. CI runs both guest modes on both profiles.
+No deployment or consumer setting selects this test path.

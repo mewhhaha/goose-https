@@ -16,12 +16,14 @@ fixtures together.
   Track excluded coverage explicitly. Fix the primary path before expanding
   features. A stock C-backed executable may serve as a separate oracle.
   Never substitute a C backend for a failing direct build.
-- **Next gate** adopt the shared L28 private image guard and profile
-  successful restores and refusals after real growth. Require dirty-tail
-  zeroing, alternating realm isolation, stale-handle rejection and cancellation.
-  Compare the compiler-produced native event path separately. Keep isolated
-  stores, fuel, driver ownership and no-replay checks in the long-term DD
-  contract. Never use a retained JS heap or change the guest to hide setup.
+- **Next gate** preserve D13 and D14 in both profiles. Compare the
+  shared native and interpreted guests using identical restored routes,
+  inputs and retirement accounting. Profile producer wait and receiver
+  costs separately for identity, gzip and deflate before tuning buffers.
+  Never extend the continuation limit or enable retained JS heaps to
+  hide setup. Require per-owner snapshots, fuel, zero-fill, stale-handle
+  rejection, cancellation and shutdown. Long term require independent
+  host and native resolver review and the same gates for live SQL and JS.
 - **Streaming** preserve D12 live coded response delivery across the D11
   barrier. Reuse the pinned Scriptw producer and the existing bounded
   decoders. Pause decoding on the same per-lane credit as identity and

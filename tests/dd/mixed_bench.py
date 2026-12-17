@@ -17,11 +17,21 @@ from test import REQUEST
 from wire import LIMIT, records
 
 
-def instrument(entry):
+def instrument(entry, *, native=False):
     # Lane-private wall clocks. Only the producer is instrumented, equally
     # for both arms. Never write payloads or secrets to the timing stream.
     from event_loop import replace
     text = entry.read_text()
+    reset = "            if !reset || budget == 0 {"
+    if native:
+        observe_reset = "            assert(io.native > 0);"
+        restore = "if dd_guest_step(io.native,guest::RESTORE,0,0,[]) != 0 { budget = 0; }"
+        observed = restore.replace("budget = 0;", "guest_restore = 6; budget = 0;") + " else { guest_restore = 7; }"
+    else:
+        observe_reset = """            guest_restore = if !reset { 1 } else if budget == 0 { 2 }
+                else if !s.mems[0].is_flat0 { 3 } else if image.len != s.fast_mem0.len { 4 } else { 5 };"""
+        restore = "} else if !restore_private_image(s,image[..]) { budget = 0; }"
+        observed = restore.replace("budget = 0;", "guest_restore = 6; budget = 0;")
     for before, after in [
         ("fn start_turn(io:", """var guest_start: i64 = 0;
 var guest_init: i64 = 0;
@@ -42,11 +52,8 @@ fn start_turn(io:"""),
         ('        let init = script_call(eng,s,io,"dd_init",empty);', """        let init_begin = clock_ns();
         let init = script_call(eng,s,io,"dd_init",empty);
         guest_init = clock_ns() - init_begin;"""),
-        ("            if !reset || budget == 0 {", """            guest_restore = if !reset { 1 } else if budget == 0 { 2 }
-                else if !s.mems[0].is_flat0 { 3 } else if image.len != s.fast_mem0.len { 4 } else { 5 };
-            if !reset || budget == 0 {"""),
-        ("} else if !restore_private_image(s,image[..]) { budget = 0; }",
-         "} else if !restore_private_image(s,image[..]) { guest_restore = 6; budget = 0; }"),
+        (reset, observe_reset+"\n"+reset),
+        (restore, observed),
         ('            r = script_call(eng,s,io,"dd_fetch",args);', '''            let before_fetch = clock_ns();
             guest_setup = before_fetch - guest_start;
             r = script_call(eng,s,io,"dd_fetch",args);
@@ -110,7 +117,7 @@ def summary(name, rows):
           "medians_ms", *(f"{v:.3f}" for v in medians), flush=True)
 
 
-def compare(ev, producer, directory, binary, trace, count):
+def compare(ev, producer, directory, binary, trace, count, *, native=False):
     modes = [r for r in records() if r["route"] == "bulk"]
     fields = FIELDS[:3] + [ev.BLOCK]
     packet = struct.pack("<5I", 5000, *map(len, fields)) + b"".join(fields)
@@ -159,12 +166,17 @@ def compare(ev, producer, directory, binary, trace, count):
         summary(f"{name} mix", sum(samples.values(), []))
     trace.seek(0)
     measured = []
-    reasons = ["other", "reset_failed", "no_snapshot", "non_flat", "growth_restored", "same_size", "rejected"]
+    reasons = ["other", "reset_failed", "no_snapshot", "non_flat", "growth_restored", "same_size", "rejected", "native_restored"]
     restores = dict.fromkeys(reasons, 0)
     rebuilt = 0
     timeline = [[], []]
     retire = {"continuations": 0, "limit": 0}
-    for line, (replica, turn, arm, mode) in zip(trace, order, strict=True):
+    lines = trace.readlines()
+    if native:
+        # Two startup realms and one public worker on each replica.
+        assert lines.count(b"opened\n") == lines.count(b"closed\n") == 6, lines[:8]
+        lines = [line for line in lines if line not in (b"opened\n", b"closed\n")]
+    for line, (replica, turn, arm, mode) in zip(lines, order, strict=True):
         tag, *values = line.split()
         assert tag == b"guest", line
         total, setup, fetch, resume, wait, init, reason, arena, budget = map(int, values)
@@ -174,7 +186,7 @@ def compare(ev, producer, directory, binary, trace, count):
         assert (init > 0) == (uses == 0), (line, uses)
         uses += 1
         timeline[replica].append((arm, mode, init > 0, arena))
-        if arena > 16384 or uses == 64:
+        if arena > 16384 or uses == (1024 if native else 64):
             retire["continuations" if arena > 16384 else "limit"] += 1
             uses = 0
         assert 0 < wait <= resume and 0 < setup+fetch+resume <= total
@@ -189,6 +201,6 @@ def compare(ev, producer, directory, binary, trace, count):
     print("producer ms: turn, dd_init, other setup, dd_fetch, active resumes, published waits, remainder")
     summary("Scriptw", measured)
     print("dd_init calls", rebuilt, "restore decisions", restores, flush=True)
-    # DD retires a Store every 64 turns, or earlier for a large continuation arena.
-    assert restores["growth_restored"] == len(measured)
+    # Refusal counts as a failed gate even if a later turn succeeds.
+    assert restores["native_restored" if native else "growth_restored"] == len(measured)
     assert rebuilt < len(measured), "no warm turn"

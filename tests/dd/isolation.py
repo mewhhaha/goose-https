@@ -13,14 +13,43 @@ import zlib
 from server_build import shared, compile_server, BUILD
 
 
-def observe(entry):
+def native_probe(entry):
+    from event_loop import replace
+    # Only the disposable driver sees the injected bad size and poison.
+    # Inspect all discarded pages before restoring their no-access mapping.
+    driver = entry.parent/"guest/driver.goose"
+    text = replace(driver.read_text(), "let D_IMAGE:", "var refused = false;\nlet D_IMAGE:")
+    text = replace(text, "        let saved = load(h+D_SIZE);", r"""        if !refused && size > load(h+D_SIZE) {
+            refused = true;
+            save(h+D_SIZE,size+1);
+            write_stderr("bad size\n");
+        }
+        let saved = load(h+D_SIZE);""")
+    text = replace(text, "            if advise(mem+saved,size-saved,4) != 0 || protect(mem+saved,size-saved,0) != 0 { return -1; }",
+                   r"""            assert((size-saved)%65536 == 0 && saved > 0);
+            var pos = mem+saved;
+            while pos < mem+size { save(pos,0x12345678); pos += 8; }
+            if advise(mem+saved,size-saved,4) != 0 { return -1; }
+            pos = mem+saved;
+            while pos < mem+size { assert(load(pos) == 0); pos += 8; }
+            if protect(mem+saved,size-saved,0) != 0 { return -1; }
+            write_stderr("grew\n");""")
+    driver.write_text(text)
+    marker = '        let init = script_call(eng,s,io,"dd_init",empty);'
+    entry.write_text(replace(entry.read_text(), marker, '        write_stderr("init\\n");\n'+marker))
+
+
+def observe(entry, *, native=False):
     from event_loop import replace
     import test_snapshot
-    test_snapshot.observe(entry)
+    if native:
+        native_probe(entry)
+    else:
+        test_snapshot.observe(entry)
     text = entry.read_text()
     # At a recycled public socket index, submit one old encoder completion
     # through the real queue. It must never release or write the newer socket.
-    for old, new in [
+    changes = [
         ("fn admit_fetch(", """var old_socket: i64 = -1;
 var old_index: i64 = -1;
 var injected = false;
@@ -52,6 +81,16 @@ fn admit_fetch("""),
                     write_stderr(line[..]);
                 }
                 finish_turn(lane,io,out,e);'''),
+    ]
+    if not native:
+        changes += dense_probe()
+    for old, new in changes:
+        text = replace(text, old, new)
+    entry.write_text(text)
+
+
+def dense_probe():
+    return [
         ("    let mem = s.mems[0];\n    let bytes = (image.len as u64)*4;", r'''    let mem = s.mems[0];
     let bytes = (image.len as u64)*4;
     // Exercise a real refusal once per process, before the shared probe
@@ -62,12 +101,10 @@ fn admit_fetch("""),
         write_stderr("bad size\n");
     }'''),
         ("fn restore_private_image(", "var refused = false;\nfn restore_private_image("),
-    ]:
-        text = replace(text, old, new)
-    entry.write_text(text)
+    ]
 
 
-def verify(ev, binary, directory):
+def verify(ev, binary, directory, *, native=False):
     data = [random.Random(i).randbytes(32768) for i in range(6)]
     with tempfile.TemporaryFile() as log:
         with ev.server(binary, b"", 13, cwd=directory, stderr=log) as (port, result):
@@ -95,6 +132,8 @@ def verify(ev, binary, directory):
         events = log.read().splitlines()
         print("isolation events", events, flush=True)
         assert events.count(b"stale rejected") == events.count(b"bad size") == events.count(b"retired") == 1
+        if native:
+            assert events.count(b"opened") == events.count(b"closed") == 6
         assert events.count(b"grew") == 4
         turns = [tuple(map(int, e.split()[1:])) for e in events if e.startswith(b"turn ")]
         assert len(turns) == 13
@@ -112,15 +151,21 @@ def main():
         raise SystemExit("assertions required")
     parser = argparse.ArgumentParser()
     parser.add_argument("--profile", required=True, choices=("fast", "release"))
+    parser.add_argument("--native-guest", action="store_true")
     args = parser.parse_args()
     with tempfile.TemporaryDirectory(dir=BUILD) as tmp:
         work = Path(tmp)
-        ev, entry, _ = shared(work)
-        observe(entry)
-        binary = compile_server(args.profile, entry, "isolation")
+        if args.native_guest:
+            from native_guest import compile_host
+            ev, entry, binary = compile_host(work, args.profile, lambda path: observe(path, native=True),
+                                             isolation=True)
+        else:
+            ev, entry, _ = shared(work)
+            observe(entry)
+            binary = compile_server(args.profile, entry, "isolation")
         subprocess.run(["/usr/bin/python3", "-B", Path(__file__).with_name("images.py"),
                         entry.parent, work, "--isolation"], check=True)
-        verify(ev, binary, work)
+        verify(ev, binary, work, native=args.native_guest)
 
 
 if __name__ == "__main__":

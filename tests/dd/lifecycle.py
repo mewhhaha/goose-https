@@ -331,6 +331,7 @@ def main():
         raise SystemExit("Tests require assertions")
     parser = argparse.ArgumentParser()
     parser.add_argument("--profile", choices=("fast", "release"), required=True)
+    parser.add_argument("--native-guest", action="store_true")
     parser.add_argument("--stock", type=Path)
     parser.add_argument("--rounds", type=int, default=0, help="paired public workload rounds per arm")
     parser.add_argument("--mixed-rounds", type=int, default=0, help="matched live bulk rounds per coding")
@@ -346,17 +347,26 @@ def main():
         arm = build(args.profile, "bench_worker")
     with tempfile.TemporaryDirectory(dir=BUILD) as tmp:
         work = Path(tmp)
-        ev, entry, _ = shared(work)
-        outbound(entry.parent)
-        integrate(entry)
         mixed = None
         if args.mixed_rounds:
             import mixed_bench
-            mixed_bench.instrument(entry)
 
             def mixed(producer, trace):
-                mixed_bench.compare(ev, producer, work, arm, trace, args.mixed_rounds)
-        binary = compile_server(args.profile, entry)
+                mixed_bench.compare(ev, producer, work, arm, trace, args.mixed_rounds, native=args.native_guest)
+
+        def stage(entry):
+            outbound(entry.parent)
+            integrate(entry)
+            if mixed:
+                mixed_bench.instrument(entry, native=args.native_guest)
+
+        if args.native_guest:
+            from native_guest import compile_host
+            ev, entry, binary = compile_host(work, args.profile, stage)
+        else:
+            ev, entry, _ = shared(work)
+            stage(entry)
+            binary = compile_server(args.profile, entry)
         command = ["/usr/bin/python3", "-B", Path(__file__).with_name("images.py"), entry.parent, work]
         if args.stock:
             command.append(args.stock)
