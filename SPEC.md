@@ -1332,3 +1332,44 @@ Stock serves additional functions. These timings do not imply a general
 speed advantage or measure outbound TLS. The repeatable gzip difference
 merits splitting encoder CPU from queue and socket waits using the shared
 codecs fixture before changing compression or backpressure settings.
+
+### D16 combined private fixture gate
+
+Run with read-only access to local Git repositories containing the
+[exact pins](vendor/server/README.md). No checkout of a moving branch is
+needed. The three paths are the Linux, codecs and SQLite repositories.
+
+```sh
+for profile in fast release; do
+  python3 -B tests/dd/combined.py --profile "$profile" \
+    --sources ../goose-linux ../goose-codecs ../goose-sqlite || exit 1
+done
+```
+
+Require every selected source blob at its specified commit to match
+byte for byte, including the trusted runner, codec modules and read-only
+SQLite inputs. Missing objects, changed files, unexpected extra inputs,
+unverified tools, disabled assertions, timeouts and child test failures
+are fatal. CI explicitly uses `--vendored` instead of `--sources` because
+its token cannot read the sibling repositories. That mode checks file
+membership and SHA-256 manifests only. It provides no Git comparison.
+Both modes require interpreted and compiler-generated guest isolation,
+the restored server lifecycle and one mirrored mixed round in the
+selected direct profile. Neither mode counts a stock server comparison
+or external review as passed.
+
+Use the Linux pre-fork immutable native templates and generation-specific
+command stamps. Keep cold validation and guest instances private. Native
+disconnect handling follows the supervisor's pre-stream drain branch.
+Use the shared codec operation serial and require slot, connection,
+handle and serial to match before consuming a pending credit. On a
+recycled index inject a stale handle with a current serial and a current
+handle with a stale serial. Require both to be discarded, then verify
+the actual encoded result, all joins and zero outstanding operations.
+
+This composition retains the signed shutdown-before-admission barrier.
+The sibling C41 concurrent listener handoff is a separate experiment.
+It cannot authorize overlap between HTTPS trust generations. The SQLite
+selection remains the tested read-only deployment snapshot. Live SQL,
+trusted time, independent monotonic publication, physical power loss
+and independent TLS and native review remain open.

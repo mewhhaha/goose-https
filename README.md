@@ -497,3 +497,8 @@ combine `--rounds 20 --native-guest` with both `--stock` for the admin
 backup and `--native-stock` for the timed native DD executable. The
 original backup oracle lacks the embedded native guest. The B9 transport
 comparison uses a single shared producer and needs no second DD binary.
+
+The [combined private gate](SPEC.md#d16-combined-private-fixture-gate)
+checks exact source objects with `--sources` and runs both interpreted
+and native Scriptw against the verified DD HTTPS fixture. CI uses
+explicit `--vendored` mode. Neither mode needs production keys.

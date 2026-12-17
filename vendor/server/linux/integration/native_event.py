@@ -56,26 +56,69 @@ export fn gl_interrupt(lane: i64) -> i64 {
         (dest / (name+".goose")).write_text(modules(text))
     host = modules((src / "event_server.goose").read_text())
     host = replace(host, '    let mode = "0";', '    let mode = "required";')
-    host = cut(host, '        let native = task.native;', '        while task.key == key {', '''
-        assert(task.native == 0 && task.code_len > 0);
-        let code = task.data[..task.code_len];
-        let module, err = wrt::engine_compile_module(eng,code);
-        assert(wtype::err_is_ok(err) && !eng.modules[0].has_start &&
-               eng.modules[0].memories_len == 1 && eng.modules[0].imported_tags == 0 &&
-               eng.modules[0].imports_len == 4);
-        var native: i64 = 0;
+    # All routes are immutable for the lifetime of the listener. Compile
+    # once before clone. Workers resolve a key in their own private copy.
+    host = cut(host, "    while script_cache.modules.len >= SCRIPT_MODULES", "    let native: i64 = 0;", """
+    if bytes.len > COLD_MAX || script_cache.modules.len >= SCRIPT_MODULES ||
+       script_cache.bytes.len + bytes.len > SCRIPT_CODE_LIMIT {
+        err.append("immutable route set too large");
+        return false;
+    }
+""")
+    host = replace(host, "    let native: i64 = 0;\n    let tag: u64 = 0;", """
+    var native: i64 = 0;
+    var tag: u64 = 0;
+    if !eng.modules[0].has_start && eng.modules[0].memories_len == 1 &&
+        eng.modules[0].imported_tags == 0 && eng.modules[0].imports_len == 4 {
         for ex in eng.pool.exports {
             if ex.kind == wtype::ExternalKind.Tag && wdec::mod_slice(eng.pool,ex.name) == "dd_bridge" {
-                native = wcapi::dd_dispatch(0,guest::OPEN,ex.index,0,wcapi::address(code),code.len as u64);
+                tag = ex.index;
+                native = wcapi::dd_dispatch(0,guest::OPEN,tag,0,wcapi::address(bytes),bytes.len as u64);
+                break;
             }
+        }
+    }
+    if native <= 0 { err.append("native template unavailable"); return false; }""")
+    host = replace(host, "    script_cache.bytes.append(bytes);", """    script_cache.bytes.append(bytes);
+    inherited = [Template {};8];
+    for item,i in script_cache.modules { inherited[i] = Template { item.key,item.native,item.tag }; }""")
+    host = replace(host, "    assert(entry.native == 0);",
+                   "    assert(wcapi::dd_dispatch(entry.native as u64,guest::CLOSE,0,0,0,0) == 0);")
+    host = cut(host, "        if msg.native == 0 {", "        return true;", """
+        script_cache.native_loads += 1;
+""")
+    host = cut(host, '        let native = task.native;', '        while task.key == key {', """
+        assert(task.native == 0 && task.code_len == 0);
+        var module = wrt::ModuleHandle {};
+        let err = wtype::err_ok();
+        var native: i64 = 0;
+        for entry in inherited {
+            if entry.key != key { continue; }
+            native = wcapi::dd_dispatch(entry.native as u64,guest::OPEN,entry.tag,0,0,0);
+            break;
         }
         assert(native > 0);
         write_stderr("opened\\n");
-''')
+""")
+    # Validation precedes publication. A fresh process sees the newly
+    # prepared generation, with no stale globals from earlier validations.
+    host = replace(host, '    script_unpack(reply.message,a,b,c);', """
+    let stop = ScriptTask { key: -1, .. };
+    script_send(SYNC_LANE,stop);
+    thread_wait(script_threads[SYNC_LANE]);
+    script_threads[SYNC_LANE] = -1;
+    script_keys[SYNC_LANE] = 0;
+    script_unpack(reply.message,a,b,c);""")
+    host = replace(host, "    var task = script_receive(lane);",
+                   "    owned = received[lane];\n    var task = script_receive(lane);")
     host = replace(host, "        assert(native == 0);",
                    '        assert(wcapi::dd_dispatch(native as u64,guest::CLOSE,0,0,0,0) == 0);\n        write_stderr("closed\\n");')
+    drop = "    while script_cache.modules.len > 0 { script_remove(script_cache.modules.len-1); }"
+    host = replace(host, drop, "")
+    host = replace(host, "        script_threads[lane] = -1;\n    }\n}",
+                   "        script_threads[lane] = -1;\n    }\n"+drop+"\n}")
     host = sequences(host, src)
-    host = fault_probe(host)
+    host = disconnect(fault_probe(host))
     host += (ROOT / "integration/native_event.goose").read_text()
     wasm = exit_module()
     host = replace(host, "// EXIT_MODULE", f"let wasm: u8[{len(wasm)}] = {list(wasm)};")
@@ -100,18 +143,18 @@ def sequences(host, src):
     resume_for: i64 = 0,''')
     host = replace(host, 'struct ScriptResult {', 'struct ScriptResult {\n    stamp: i64,')
     host = replace(host, 'ScriptResult { lane, op,', 'ScriptResult { owned, lane, op,')
-    host = replace(host, 'key: msg.key, status: msg.status, code_len:',
-                   'key: msg.key, stamp: msg.stamp, status: msg.status, code_len:')
-    host = replace(host, "        script_send(lane,msg);", """        assert(sent[lane] == received[lane] && sent[lane] < 9223372036854775807);
+    host = replace(host, "        script_send(lane,msg);", """        assert(sent[lane] == received[lane] && sent[lane] < 9223372036854775791);
         if key == 0 { msg.resume_for = received[lane]; }
-        sent[lane] += 1;
+        sent[lane] = if sent[lane] == 0 { 16+lane } else { sent[lane]+16 };
         msg.stamp = sent[lane];
         if lane != SYNC_LANE { wcapi::save32(gl_interrupt(lane),0); }
         script_send(lane,msg);""")
     host = replace(host, '    let reply = qget<SyncResult>();', """    let reply = qget<SyncResult>();
     assert(reply.message.lane == SYNC_LANE && reply.message.stamp == sent[SYNC_LANE]);
     received[SYNC_LANE] = reply.message.stamp;""")
-    host = replace(host, 'fn script_receive(lane: i64)', 'fn assemble(lane: i64)')
+    host = replace(host, "fn script_send(lane: i64, msg: const ScriptTask&) {",
+                   """fn script_send(lane: i64, msg: const ScriptTask&) {
+    assert(msg.code_len == 0 && msg.native == 0 && msg.data.len <= MODULE_PART);""")
     host = replace(host, 'let reply = script_receive(lane);', 'let reply = next_command(lane,true);')
     assert host.count("task = script_receive(lane);") == 3
     host = host.replace("task = script_receive(lane);", "task = next_command(lane,false);")
@@ -142,14 +185,17 @@ def fault_probe(s):
             var stale = ScriptTask { stamp: msg.stamp, resume_for: msg.resume_for-1,
                                      lane: lane, key: 0, status: -3, .. };
             script_send(lane,stale);
-            stale.stamp -= 1;
+            stale.stamp -= 16;
             script_send(lane,stale);
         }
         script_send(lane,msg);''')
     s = replace(s, '        assert(qput(msg));', '''        if probing {
             var stale = copy(msg);
-            stale.stamp -= 1;
+            stale.stamp -= 16;
             stale.op = -1;
+            assert(qput(stale));
+            stale = copy(msg);
+            stale.lane = 1-msg.lane;
             assert(qput(stale));
         }
         assert(qput(msg));''')
@@ -175,3 +221,30 @@ def exit_module():
             b"\3" + vec(b"\1\1") + b"\5" + vec(b"\1\0\1") +
             b"\7" + vec(b"\1" + vec(b"dd_fetch")+b"\0\1") +
             b"\x0a" + vec(b"\1" + vec(bytes.fromhex("00 41 0d 10 00 42 00 0b"))))
+
+
+def disconnect(host):
+    host = replace(host, "if status == -3 { cancelled", "if status == -3 && !g_fetch.jobs[slot].aborted { cancelled")
+    host = replace(host, '    interrupted: bool = false,', '''    interrupted: bool = false,
+    client: i64 = -1,
+    aborted: bool = false,''')
+    host = replace(host, "    g_fetch.active += 1;", "    g_fetch.jobs[slot].client = g_pool.conns[cidx].handle;\n    g_fetch.active += 1;")
+    host = replace(host, '        watch_fetch_writes(poll);',
+                   '        watch_fetch_writes(poll);\n        watch_running(poll);')
+    host = replace(host, '        for i in poll.handles.len {',
+                   '        check_running(poll);\n        for i in poll.handles.len {')
+    # Keep the descriptor and lane reserved until the terminal reply. A
+    # suspension racing the signal must still consume one cancellation.
+    host = replace(host, '    if op < 0 || op == 5 { complete_fetch', '''    if g_fetch.jobs[slot].aborted && op >= 0 && op != 5 {
+        submit_fetch(slot, 0, "", -3);
+        return;
+    }
+    if op < 0 || op == 5 { complete_fetch''')
+    host = replace(host, '    if job.stream_handle < 0 && executor::expired(job.deadline) {',
+                   '''    if job.aborted {
+        if job.stream_handle >= 0 { finish_fetch(slot,job,-1,"","",""); }
+        else if g_pool.conns[job.conn].handle == job.client { pool_close_conn(g_pool,job.conn); }
+    } else if job.stream_handle < 0 && executor::expired(job.deadline) {''')
+    host = replace(host, '    if job.wake_id > 0 { return; }',
+                   '    if job.aborted && probing { write_stderr("reset-reaped\\n"); }\n    if job.aborted || job.wake_id > 0 { return; }')
+    return host

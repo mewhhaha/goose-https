@@ -50,30 +50,39 @@ def observe(entry, *, native=False):
     # At a recycled public socket index, submit one old encoder completion
     # through the real queue. It must never release or write the newer socket.
     changes = [
-        ("fn admit_fetch(", """var old_socket: i64 = -1;
+        ("fn issue_encode(", """var old_socket: i64 = -1;
 var old_index: i64 = -1;
+var old_sid: i64 = 0;
 var injected = false;
-fn admit_fetch("""),
-        ("    assert(slot >= 0);\n    g_fetch.idle_since", """    assert(slot >= 0);
-    if !injected && cidx == old_index {
-        assert(old_socket >= 0 && old_socket != g_pool.conns[cidx].handle);
-        assert(reserve_encoding());
-        g_encoding.pending += 1;
-        var late = Encoded { slot:ENCODE_END, conn:cidx, handle:old_socket, .. };
-        late.wire.append("late bytes");
-        assert(qput(late));
-        injected = true;
-        dd_notify();
-    }
-    g_fetch.idle_since"""),
-        ("        if !live { continue; }", r'''        if !live {
-            if done.wire[..] == "late bytes" {
-                assert(injected && conn.active && conn.handle != done.handle);
-                write_stderr("stale rejected\n");
+fn issue_encode("""),
+        ("        work.sid = encode_serial;", """        work.sid = encode_serial;
+        if !injected && old_index == work.conn && old_socket != work.handle {
+            assert(old_socket >= 0 && old_sid > 0 && old_sid != work.sid);
+            // One stale socket with the right serial and one stale serial
+            // with the right socket. Neither may consume the new credit.
+            var late = Encoded { sid:work.sid, slot:work.slot, conn:work.conn, handle:old_socket, .. };
+            late.wire.append("late bytes");
+            assert(qput(late));
+            late.sid = old_sid;
+            late.handle = work.handle;
+            assert(qput(late));
+            injected = true;
+            dd_notify();
+        }"""),
+        ("        if !accept_encoded(done) { continue; }", """        if !accept_encoded(done) {
+            assert(injected && done.wire[..] == "late bytes" && g_encoding.pending > 0);
+            let live_conn = g_pool.conns[done.conn];
+            assert(live_conn.active && live_conn.handle != old_socket);
+            if done.sid == old_sid {
+                assert(done.handle == live_conn.handle);
+                write_stderr("serial rejected\\n");
+            } else {
+                assert(done.handle == old_socket);
+                write_stderr("stale rejected\\n");
             }
             continue;
         }
-        if old_socket < 0 { old_socket = done.handle; old_index = done.conn; }'''),
+        if old_socket < 0 { old_socket = done.handle; old_index = done.conn; old_sid = done.sid; }"""),
         ("                finish_turn(lane,io,out,e);", r'''                if lane != SYNC_LANE {
                     var line: u8[>..] = [];
                     format(line,"turn ",lane," ",key," ",if budget > 0 { 1 } else { 0 },"\n");
@@ -142,7 +151,7 @@ def verify(ev, binary, directory, *, native=False):
         log.seek(0)
         events = log.read().splitlines()
         print("isolation events", events[:24], "...", events[-7:], flush=True)
-        assert events.count(b"stale rejected") == events.count(b"bad size") == events.count(b"retired") == 1
+        assert events.count(b"serial rejected") == events.count(b"stale rejected") == events.count(b"bad size") == events.count(b"retired") == 1
         if native:
             assert events.count(b"opened") == events.count(b"closed") == 6
         assert events.count(b"grew") == 4

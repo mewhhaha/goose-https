@@ -51,7 +51,13 @@ def compile_host(work, profile, stage, *, isolation=False):
         adapter = linux/"integration/native_event.py"
         text = adapter.read_text()
         assert text.count("    let expected = setting(1);") == 2
-        adapter.write_text(text.replace("    let expected = setting(1);", "    if !start_generation() { exit(2); }"))
+        text = text.replace("    let expected = setting(1);", "    if !start_generation() { exit(2); }")
+        # Preserve the supervisor's pre-stream drain before native reset
+        # handling. The latter still owns live socket resets and deadlines.
+        text = replace(text, "'    if job.stream_handle < 0 && executor::expired(job.deadline) {'",
+                       "'    } else if job.stream_handle < 0 && executor::expired(job.deadline) {'")
+        text = replace(text, "    if job.aborted {", "    } else if job.aborted {")
+        adapter.write_text(text)
         driver = linux/"integration/native_event.goose"
         driver.write_text(replace(driver.read_text(), "if arg_count() == 3", "if arg_count() == 25"))
     with patch.dict(os.environ, GOOSE_OPT="-O0" if profile == "fast" else "-O2"):
