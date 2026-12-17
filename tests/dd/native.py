@@ -60,7 +60,9 @@ def linker(stage, opt, *, probe=False, bindings=None, large=False):
 def build(profile, name="worker", *, costs=False, control=None, cuts=False):
     subprocess.run([sys.executable, ROOT / "tests/check-tools.py"], check=True)
     subprocess.run([sys.executable, ROOT / "scripts/prepare.py"], check=True)
-    stage_worker(session=name in ("dd_serial", "dd_managed"), managed=name == "dd_managed")
+    original_json = costs and name == "dd_managed" and control == "original-json"
+    stage_worker(session=name in ("dd_serial", "dd_managed"),
+                 managed=name == "dd_managed", pool=name == "dd_pool", original_json=original_json)
     for package in ("goose-linux", "goose-codecs"):
         vendor = ROOT / "vendor" / package
         subprocess.run(["sha256sum", "-c", "SHA256SUMS"], cwd=vendor, check=True)
@@ -87,7 +89,9 @@ def build(profile, name="worker", *, costs=False, control=None, cuts=False):
     if cuts:
         assert name == "state"
         binary = binary.with_name(binary.name + "-cuts")
-    if control is not None:
+    if original_json:
+        binary = binary.with_name(binary.name + "-original-json")
+    elif control is not None:
         # Compare each change independently. All arms retain explicit trust.
         changes = {
             "single": ["x25519-return.patch"],
@@ -100,7 +104,11 @@ def build(profile, name="worker", *, costs=False, control=None, cuts=False):
             subprocess.run(["patch", "--batch", "--reverse", "--fuzz=0", "-p1", "-i",
                             ROOT / "scripts" / patch], cwd=BUILD, check=True)
         binary = binary.with_name(binary.name + "-" + control)
-    if costs:
+    if costs and name == "dd_managed":
+        from queue_bench import trace
+        trace(BUILD)
+        binary = binary.with_name(binary.name + "-costs")
+    elif costs:
         if not probe:
             raise ValueError("cost instrumentation requires bench_worker")
         import instrument

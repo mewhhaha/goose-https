@@ -521,3 +521,9 @@ the full C34 wire digest and the exact DEFLATE stream independently.
 record handling, buffer copies, framing, socket waits and trust reads.
 Run `python3 -B tests/dd/persistent.py --profile release --compare-baseline --count 24`
 to compare against 002cceb and stock DD/libcurl with identical record sizes.
+
+[B14](SPEC.md#b14-bounded-queued-json-and-wakeups) checks byte-exact
+queued DD JSON and lease retirement on overflow. Run
+`python3 -B tests/dd/queue_bench.py --profile release --costs --count 12`
+to separate serialization from queue submission, publication and wakeup.
+Add `--compare-baseline` for paired timings against DD's original encoder.

@@ -14,8 +14,5 @@ fn http_close() {}
 // L13 permits 65,536 packed bytes including packet metadata. Keep 4 KiB
 // in reserve. No partial JSON or replay if a completed response cannot fit.
 fn bound_result(done: TransferResult&) {
-    if done.bytes.len > 61440 {
-        done.bytes.clear();
-        done.bytes.append("{\"error\":\"result exceeds queue limit\"}");
-    }
+    if done.bytes.len > RESULT_LIMIT { result_too_large(done.bytes); }
 }

@@ -16,6 +16,12 @@ fixtures together.
   Track excluded coverage explicitly. Fix the primary path before expanding
   features. A stock C-backed executable may serve as a separate oracle.
   Never substitute a C backend for a failing direct build.
+- **Queue** measure DD submission through receipt on the real four-worker
+  pump. Preserve the exact JSON boundary and reject oversize completions
+  before Base64 allocation, only after full verification and decoding.
+  Prefer this over increasing queue capacity or fragmenting atomic results.
+  Long term use the same owned delivery and cancellation contract for the
+  guest, with independent review of scheduler and cryptographic costs.
 - **Next gate** preserve D16–D17 generation ownership and B10 cost
   attribution. Split record authentication from copies, framing,
   wait time, trust reads and bounded queue delivery. Retain full source

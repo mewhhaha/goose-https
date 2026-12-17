@@ -1592,3 +1592,78 @@ and cancellation checks, isolation, saturation and B10 mixed traces.
 The C43 selector is available in the staged source. This gate exercises
 the restored stream workers only. It does not verify live SQL, affinity,
 a different queue format or a production native interrupt authority.
+
+### B14 bounded queued JSON and wakeups
+
+Keep P4 and D9–D12. In the staged four-worker adapter only, compute
+the exact padded Base64 length **after** verified dispatch, framing,
+decoding, and formatting the URL and each header with DD's JSON writer.
+Include the closing quote and brace. Above 61,440 bytes discard the
+prefix and send only the existing bounded error. Otherwise encode the
+RFC 4648 body directly into the result. Its alphabet includes no JSON
+control, quote or backslash. Retain the final limit check for all paths
+including errors. Never change the independent 8 MiB single-transfer
+contract or the incremental endpoint. No queue limit or lease changes.
+
+The [queue harness](tests/dd/queue_bench.py) uses the staged signed
+publication, four native workers and DD pump branch. Hold three TLS
+handshakes open to identify a single owner. Require exact POST, SNI,
+slot, serial, realm, lane, response bytes and handshake counts. Compare
+against independent Python JSON and Base64, including escaped header
+values, an empty body and each padding count at 61,440 and 61,441 bytes.
+Require retirement on oversize even on a persistent connection, no
+extra connection and joined shutdown. CI exercises this in both profiles.
+
+For local comparisons, use a full checkout containing 510e114. Run
+each arm with its own supervisor, sockets and workers. Discard a warmup,
+alternate order and measure the owner plus its four workers for CPU.
+Wall time includes the Python fixture. Use a 32 KiB reply on fresh and
+reused connections and a 256 KiB rejected reply on fresh connections.
+
+```sh
+python3 -B tests/dd/queue_bench.py --profile release --compare-baseline --count 12
+python3 -B tests/dd/queue_bench.py --profile release --compare-baseline --costs --count 12
+```
+
+The uninstrumented control is the digest-checked 510e114 binary.
+The diagnostic pair uses the original pinned DD encoder or B14 with
+identical clock hooks, no additional queue payload and a readiness
+barrier before sending a reply. Measure submit through worker pickup,
+JSON through bounding, completion qput, notification syscall path,
+publication through owner wake, drain through queue fetch and owner
+delivery. Signal and wake overlap. Keep diagnostic results separate
+from uninstrumented timings. This is one active lane with a test
+controller, not a four-lane throughput or live SQL measurement.
+
+### B13 and B14 release observations
+
+Three local runs per uninstrumented comparison gave these ranges of
+within-run paired median wall savings in milliseconds. Negative values
+indicate the candidate took longer. No timing threshold gates CI.
+
+| Fixture | Pairs per run | Fresh | Reused |
+| --- | ---: | ---: | ---: |
+| B13 installed 3 B | 24 | −0.61 to 1.91 | 0.39 to 0.52 |
+| B13 installed 64 KiB | 24 | −0.12 to 1.44 | 0.29 to 0.98 |
+| B14 signed queue 32 KiB | 12 | −0.86 to 0.49 | 0.18 to 0.49 |
+| B14 signed queue 256 KiB rejected | 12 | 1.10 to 3.14 | connection retired |
+
+No consistent fresh success improvement. B13 reused 64 KiB medians
+were 6.76–7.45 ms against 0.47–0.53 ms on DD/libcurl. Fresh medians
+were 33.73–36.06 ms against 2.43–2.59 ms. With five records a separate
+24-sample diagnostic gave 5.56 ms for authenticated opens, about 19 µs
+for copies, 3.3 µs for framing, 86 µs in poll and 0.96 ms to read trust.
+With 65 records the opens took 5.79 ms and copies about 62 µs.
+In a 12-pair B14 trace, reused serialization fell from 292 to 169 µs.
+Submission took 38 µs, completion qput 40 µs, notification 12 µs,
+publication to wake 36 µs, drain and fetch 27 µs and delivery 25 µs.
+Oversize serialization fell from 2,266 to 7 µs. Do not add B13 and
+B14 savings across different hosts and trust modes.
+
+The remaining record gap calls for independently reviewed upstream
+AES-GCM and native code generation work, with known-answer, tamper,
+side-channel and interoperability checks. Fresh P-256 verification
+remains a separate upstream cost. Keep production blocked on the
+[review checklist](SECURITY_REVIEW.md), trusted authority and time,
+physical durability, supported host policy, runtime review and full
+live consumer integration. The speed comparisons grant no approval.

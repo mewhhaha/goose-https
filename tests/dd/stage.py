@@ -35,7 +35,7 @@ if __name__ == "__main__":
     fetch()
 
 
-def stage_worker(session=False, managed=False):
+def stage_worker(session=False, managed=False, pool=False, original_json=False):
     """Stage pinned DD policy, JSON boundary and request/response helpers."""
     fetch()
     build = DD.parent
@@ -72,6 +72,21 @@ def stage_worker(session=False, managed=False):
         entry = ("import https;\nimport worker_tcp;\n" +
                  entry.replace(signature, "fn transfer_one(c: https::Client&, lease: ddtcp::Lease&, slot: i64,")
                       .replace(call, "client::dispatch(req, method[..], url[..], body[..], res, c, lease)"))
+    # Change only the queued body suffix, never the independent stock
+    # JSON oracle or single-transfer driver. fetch() checks all source hashes.
+    if managed or pool:
+        if not original_json:
+            # Refuse to remove any additional operation at this boundary.
+            suffix = r"""    var rb64: u8[>..] = [];
+    base64::encode(rb64, res.body[..]);
+    out.append("],\"body_b64\":");
+    json::format_string(out, rb64[..]);
+    out.push('}');
+}"""
+            if not entry.rstrip().endswith(suffix):
+                raise ValueError("DD response body encoding changed")
+            entry = entry.rstrip().removesuffix(suffix) + "    finish_result(out, res.body[..]);\n}\n"
+        entry += (ROOT / "integrations/dd/result.goose").read_text()
     (build / "worker_entry.goose").write_text(
         "import std;\nimport json;\nimport base64;\nimport ascii;\nimport worker_http;\n"
         "fn http_authority(url: const u8[:], dst: u8[:]) -> i64 { client::authority(url, dst) }\n"

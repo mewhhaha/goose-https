@@ -57,6 +57,7 @@ jobs:
         run: |
           export PATH="$PWD/build/tools/goose-to-wasm-v2026.6-5-linux-x64/bin:$PWD/build/tools:$PATH"
           python3 -B tests/dd/managed.py --profile "${{ matrix.profile }}"
+          python3 -B tests/dd/queue_bench.py --profile "${{ matrix.profile }}" --costs --count 2
       - name: Verify generation commit and restart across process crashes
         run: |
           export PATH="$PWD/build/tools/goose-to-wasm-v2026.6-5-linux-x64/bin:$PWD/build/tools:$PATH"
