@@ -207,7 +207,7 @@ def saturation(ev, server, root, stack):
     return old
 
 
-def cases(ev, binary, writer, root):
+def cases(ev, binary, writer, root, benchmark=None):
     certificates(root)
     keys = [issuer(root, name+".key") for name in ("first", "second")]
     current, rollback = [Policy(i, public, sign(key, (root/"ca.pem").read_bytes(), i))
@@ -263,6 +263,8 @@ def cases(ev, binary, writer, root):
             peer.sendall(FIXED)
             with ev.response(sock) as reply:
                 assert reply.read() == b"x\0y"
+        if benchmark:
+            benchmark(server)
         host.drain()
         assert server.stats.finished == 1
         print("ok supervisor SIGKILL with 16 transfers, confirmed restart and route rollback without replay")
@@ -274,7 +276,10 @@ def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--profile", choices=("fast", "release"), required=True)
     parser.add_argument("--stock", type=Path)
+    parser.add_argument("--rounds", type=int, default=0, help="paired public workload rounds per arm")
     args = parser.parse_args()
+    if args.rounds and (not args.stock or not 1 <= args.rounds <= 100):
+        parser.error("--rounds requires --stock and 1 to 100 rounds")
     writer = build(args.profile, "state")
     with tempfile.TemporaryDirectory(dir=BUILD) as tmp:
         work = Path(tmp)
@@ -286,7 +291,13 @@ def main():
         if args.stock:
             command.append(args.stock)
         subprocess.run(command, check=True, timeout=120)
-        cases(ev, binary, writer, work)
+        benchmark = None
+        if args.rounds:
+            from route_bench import compare
+
+            def benchmark(server):
+                compare(ev, server, args.stock, entry.parent, args.rounds)
+        cases(ev, binary, writer, work, benchmark)
 
 
 if __name__ == "__main__":

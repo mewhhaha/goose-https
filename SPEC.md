@@ -947,3 +947,38 @@ external authority. The staged public loop omits live SQL, the private
 admin listener, full JS delivery, unrelated DD services and arbitrary
 destinations. Production activation, reliable time refresh, performance
 under representative load and independent review remain open.
+
+#### D11 matched traffic
+
+Append `--rounds 20` to the release lifecycle command with `--stock`.
+The [paired driver](tests/dd/route_bench.py) deploys the identical
+`first-version` Scriptw source to a second stock process and uses the
+restored rollback deployment in the candidate. Compare persistent servers
+with fresh loopback HTTP/1.1 connections. Each POST sends the same
+32 KiB seeded binary input. Require eight copies back and check the coding
+and all 262,144 decoded bytes. Alternate arm order on each round, discard
+two warmup rounds per arm and mode, and time connect through the last
+response byte. Decompression and comparison are outside the timer. One
+round at two clients includes two requests. Report per-request latency,
+including queuing. Guest and input digests are printed by the driver.
+
+One Linux x64 run at a four-CPU quota produced these values in ms.
+Each cell gives the median and nearest-rank p95. No release threshold or
+production throughput inference is implied.
+
+| Clients | Coding | Requests per arm | Stock DD | Staged public loop |
+| --- | --- | ---: | ---: | ---: |
+| 1 | identity | 20 | 77.29 / 252.70 | 402.76 / 421.09 |
+| 1 | gzip | 20 | 90.60 / 222.01 | 423.93 / 459.99 |
+| 2 | identity | 40 | 150.71 / 327.49 | 785.86 / 816.68 |
+| 2 | gzip | 40 | 151.74 / 325.21 | 797.26 / 851.14 |
+
+These requests exercise common restored Scriptw traffic. Stock DD has no
+D11 relay. To isolate outbound HTTPS use
+`python3 -B tests/dd/persistent.py --profile release --count 24`. The B7
+driver measured 64 KiB medians of 38.36 ms Goose and 2.52 ms libcurl
+with fresh connections, and 8.25 ms Goose and 0.57 ms libcurl on a
+reused connection. Both arms check the same CA file, TCP_NODELAY and
+response contract. B7 excludes D11 activation and public routing. Keep
+both performance gates open. Profile the common guest scheduler and
+copy costs independently of the outstanding TLS signature work.
