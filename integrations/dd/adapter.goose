@@ -58,7 +58,10 @@ fn send(req: const Request&, method: const u8[:], url: const u8[:], body: const 
 fn dispatch(req: const Request&, method: const u8[:], url: const u8[:], body: const u8[:],
             res: Response&, c: https::Client&, lease: ddtcp::Lease&) -> bool {
     let ok = attempt(req, method, url, body, res, c, lease);
-    if !ok { ddtcp::release(lease, c); }
+    if !ok {
+        res.body.clear();
+        ddtcp::release(lease, c);
+    }
     return ok;
 }
 
@@ -97,7 +100,10 @@ fn attempt(req: const Request&, method: const u8[:], url: const u8[:], body: con
     } else {
         https::start_pool(c, host, port, ddhost::snapshot.pool, method, target, fields[..], body, out, advertise, lease.enabled);
     }
-    var content = coding::Content {};
+    // DD owns a private result until dispatch returns. Keep the borrow
+    // local to this exchange, including on persistent connections.
+    assert(res.body.len == 0);
+    var content = coding::Content { plain:res.body, .. };
     if !ddhost::drive(lease, content, c, out, req.timeout_ms, req.cancel_slot, res.error) { return false; }
     if c.state != https::COMPLETE {
         if c.state == https::TLS_ERROR { res.error.append("TLS verification or handshake failed"); }
@@ -109,7 +115,5 @@ fn attempt(req: const Request&, method: const u8[:], url: const u8[:], body: con
     res.headers.append(c.response.headers[..]);
     res.url.append(url);
     res.decoded = content.kind != 0;
-    if res.decoded { res.body.append(content.plain[..]); }
-    else { res.body.append(c.response.body[..]); }
     return true;
 }

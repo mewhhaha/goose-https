@@ -156,6 +156,15 @@ def compare(binary, directory, profile):
         actual = worker(binary, directory, PARTIAL, **opts)
         assert actual["error"].startswith(error), actual
         print("ok DD worker failure class", name)
+    # A legal first chunk crosses several TLS reads. Even though its
+    # parser buffer has been consumed, it counts against the next chunk.
+    chunk = bytes(range(256)) * 256
+    prefix = b"HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n10000\r\n" + chunk + b"\r\n"
+    assert worker(binary, directory, prefix + b"7f0001\r\n") == {"error": "invalid or unsupported exchange"}
+    assert worker(binary, directory, prefix + b"!\r\n") == {"error": "invalid or unsupported exchange"}
+    complete = prefix + b"0\r\n\r\n"
+    assert worker(binary, directory, complete) == expected_worker(oracle(directory, complete))
+    print("ok atomic DD result after multi-record chunk, cumulative overflow and bad framing")
     assert oracle(directory, GZIP).body == b"zipped"
     decoded = worker(binary, directory, GZIP, mode="decode")
     assert decoded == dict(status=200, url=URL, headers=[], body_b64="emlwcGVk"), decoded

@@ -30,7 +30,7 @@ root struct Content {
     selected: bool = false,
     kind: i64 = 0,
     decoder: codecs::Decoder = codecs::decoder(codecs::GZIP, http1::MAX_BODY, http1::MAX_BODY),
-    plain: u8[>..] = [],
+    plain: u8[>..]&,
 }
 
 fn abort_content(state: Content&, br: brread::Reader&, zs: zsread::Reader&) {
@@ -69,7 +69,15 @@ fn drain_content(state: Content&, br: brread::Reader&, zs: zsread::Reader&, c: h
         }
         state.selected = true;
     }
-    if state.kind == 0 { return true; }
+    if state.kind == 0 {
+        // Streaming consumes parser chunks on credit. Atomic replies
+        // accumulate in DD, while the parser keeps its own byte total.
+        if !c.streaming {
+            state.plain.append(c.response.body[..]);
+            c.response.body.clear();
+        }
+        return true;
+    }
     if state.kind == BROTLI { return drain(br, state.plain, state.progress, c, cancel, deadline, error); }
     if state.kind == ZSTD { return drain(zs, state.plain, state.progress, c, cancel, deadline, error); }
     return drain(state.decoder, state.plain, state.progress, c, cancel, deadline, error);

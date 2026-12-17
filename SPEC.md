@@ -1444,3 +1444,57 @@ re-exercise slot zero on the paused POST after changing the layout.
 Retain all D11–D16 gates. This covers staged read-only restored routes.
 It does not establish full live SQL, authenticated production overlap,
 or real publication durability.
+
+### B11 bounded atomic response ownership
+
+A DD caller provides a fresh private Response per dispatch. The adapter
+borrows its body only for that exchange. For coded replies decode into
+that destination. For identity consume each parser batch into the same
+destination. The HTTP parser retains its cumulative byte count even as
+the batch empties. Never store the borrow in the lease or TLS session.
+Commit metadata only after successful completion. Clear provisional
+bytes on every failed dispatch before returning to DD. This removes one
+full-size allocation and final copy. D12 streaming still waits for each
+credit and releases each provisional part. Its terminal result cannot
+repeat those bytes. No change to the 8 MiB wire and decoded limits or
+the separate smaller DD queue limit.
+
+Require an empty body at the actual DD error branch in every staged
+worker. Test a legal multi-record identity chunk followed by malformed
+framing and a next chunk one byte beyond the remaining budget. Check
+the complete control against DD/libcurl. Retain the coding suite for
+late checksum failure, truncated and excessive output, cancellation,
+deadlines, host policy and zero fallback calls after dispatch. B10
+`content` now includes incremental identity transfer and `to_reply`
+measures metadata publication only.
+
+Run `python3 -uB tests/dd/buffer_bench.py --rounds 6` from a checkout
+containing commit `4cc4fff55c830ea64564a9b11484256bbb3cdb00`.
+The script builds that revision from a Git archive, checks its release
+executable digest and builds current HEAD's working tree. Use the same
+pinned direct tools and stock DD transport as B9. Each arm has a fresh
+process per coding and size, one excluded warmup and all six permutations
+of execution order. Send a three-byte POST on a new verified TLS
+connection every time. Compare exact body bytes, ordered fields, status,
+URL and request, and reject extra connections. The payload repeats
+0–255 and compresses readily. This isolates result ownership at the
+transport boundary, separate from B9's public producer and JSON overhead.
+
+Three Linux x64 release runs gave these worker VmHWM ranges in KiB
+at 8 MiB decoded. Each run measured six replies per arm and case.
+
+| Coding | Previous | Single destination | DD/libcurl |
+|---|---:|---:|---:|
+| identity | 24344–24348 | 16192–16196 | 24960 |
+| gzip | 24348 | 16164–16168 | 24960 |
+| deflate | 24348–24352 | 16164–16168 | 24960 |
+| br | 25308–25312 | 17124–17128 | 25964 |
+| zstd | 26448 | 18260–18264 | 27360 |
+
+At 256 KiB gzip the corresponding peaks were 8404–8408, 8152–8156
+and 9088 KiB. The stable improvement was memory. At 8 MiB gzip,
+median wall time was 79.17–83.02, 78.49–79.97 and 18.61–19.66 ms.
+CPU time was 74.88–79.64, 75.05–76.31 and 16.02–16.74 ms.
+Timing ranges overlap between candidate revisions. Do not infer a
+general latency gain or parity with stock. These measurements cover
+one worker, excluding the controller, producer and JSON expansion.

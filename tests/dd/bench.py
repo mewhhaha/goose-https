@@ -11,7 +11,7 @@ import statistics
 import struct
 import subprocess
 import tempfile
-from time import perf_counter_ns
+from time import clock_gettime_ns, perf_counter_ns
 
 from instrument import COUNTS, FRAME, SIGNATURE, TIMES
 from native import build
@@ -86,6 +86,12 @@ def transfer(channel, sock, ctx, reply, costs, reparse, installed_roots, *, reus
         assert data["record_bytes"] >= b and data["body_bytes"] == b
         costs.append(samples)
     return stamps
+
+
+def process_cpu(pid):
+    # Linux MAKE_PROCESS_CPUCLOCK(pid, CPUCLOCK_SCHED). Includes all
+    # threads of this process. Fork children need their own clocks.
+    return clock_gettime_ns((~int(pid) << 3) | 2)
 
 
 def resources(pid):

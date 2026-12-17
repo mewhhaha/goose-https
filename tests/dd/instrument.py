@@ -123,7 +123,7 @@ def stage(build, *, reparse):
                 after += " costs::record_bytes += out.len;"
             if counter == "body_copy":
                 after += (" costs::body_appends++;"
-                          " costs::body_bytes = d.body.len;")
+                          " costs::body_bytes += n;")
             if counter == "issuer_scan":
                 begin = text.index("\n", text.index(marker)) + 1
                 marker = text[begin:text.index("    return out;", begin)].rstrip()
@@ -151,7 +151,7 @@ def stage(build, *, reparse):
         path.write_text(text)
     for name, begin, end, metric in [
         ("worker_tcp", "        if c.state >= 0 && !coding::drain_content", "\n    }\n}", "content"),
-        ("worker_http", "    if res.decoded { res.body.append", "\n    return true;", "to_reply"),
+        ("worker_http", "    res.status = c.response.status;", "\n    return true;", "to_reply"),
     ]:
         path = build / (name+".goose")
         text = path.read_text()

@@ -58,6 +58,10 @@ def stage_worker(session=False, managed=False):
         "import https;\nimport worker_tcp;\nimport worker_host;\nimport fallback;\nimport content;\n" + api + helpers + legacy + adapter)
     outbound = (DD / "dd_outbound.goose").read_text()
     entry = outbound[outbound.index("fn allowed_destination("):outbound.index("thread_fn transfer_worker")]
+    failed = "    if !client::send(req, method[..], url[..], body[..], res) {"
+    if entry.count(failed) != 1:
+        raise ValueError("DD failure path changed")
+    entry = entry.replace(failed, failed + "\n        assert(res.body.len == 0);")
     if session:
         # One serial owner for a fixed realm and grant. Preserve DD's
         # complete parsing, destination check and response serialization.

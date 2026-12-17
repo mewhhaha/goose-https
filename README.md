@@ -506,3 +506,8 @@ explicit `--vendored` mode. Neither mode needs production keys.
 Use `python3 -uB tests/dd/lifecycle.py --profile release --native-guest --mixed-rounds 5 --trace-mixed`
 to [trace paired public producer and HTTPS costs](SPEC.md#b10-native-mixed-trace).
 Use the D15 command separately for uninstrumented native stock DD timing.
+
+Run `python3 -uB tests/dd/buffer_bench.py --rounds 6` for the
+[B11 bounded reply comparison](SPEC.md#b11-bounded-atomic-response-ownership).
+It requires local Git history through the pinned baseline, the release
+compiler tools and the stock test dependencies.
