@@ -11,6 +11,15 @@ fixtures together.
 
 ## Plan
 
+- **Operational admission** put the independently provisioned policy and
+  time checks at the existing generation barrier. Exercise cold start,
+  replay, key changes, uncertain confirmation and deliberate preselection
+  with private disposable peers. Do not derive approval from local state
+  or grant an authority handle to workers. Long term require an audited
+  remote or hardware authority, revocation of running generations, durable
+  trusted time and independent deployment review. A second local head
+  or an implicit stock retry would defeat that design.
+
 - **Now** keep the specification and independent local reference harness
   reproducible on pinned goosew direct WebAssembly and wtime-aot Linux x64.
   Track excluded coverage explicitly. Fix the primary path before expanding

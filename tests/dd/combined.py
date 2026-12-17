@@ -8,8 +8,8 @@ import sys
 HERE = Path(__file__).resolve().parent
 VENDOR = HERE.parents[1]/"vendor"
 PINS = {
-    "linux": "5283154318f5681fc4da8299fa6519a8a77bdd1e",
-    "codecs": "690e04993466c9b3820a20104554d89d12b42b1e",
+    "linux": "cf2ab243fb5e868f842b7fd3a2e5df9bac649342",
+    "codecs": "94380025eb5b06cc889c7b591f65e02a17e7cf02",
     "sqlite": "dbe93e56f897e47c2c8084ce982a833032fb070b",
 }
 

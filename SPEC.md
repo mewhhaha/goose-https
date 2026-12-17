@@ -1689,3 +1689,14 @@ As the shared objects feed both worker binaries, repeat the measurements
 on the selected pins before using them for capacity planning. Historical
 ELF comparisons include all changes since each baseline. The B14
 instrumented encoder comparison holds the shared versions fixed.
+
+### D20 native owner registry
+
+Keep the D16–D19 gate on Linux cf2ab24 and codecs 9438002.
+Use the shared registry for process-local guest identifiers and lane
+ownership. Exercise the same restored fixtures on the native and
+interpreted paths, including stale handles, cross-request and cross-realm
+isolation, dirty pages, interrupted responses and joined shutdown. Run
+the two D16 source comparisons before updating the private snapshots.
+These cases use pinned read-only route images. The newer siblings' own
+SQL creation and WAL tests do not grant live SQL coverage here.
