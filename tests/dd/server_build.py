@@ -36,7 +36,23 @@ def shared(work):
     test_routes.install_sqlite = lambda src, checkout: shutil.copytree(
         SHARED / "sqlite", src, dirs_exist_ok=True)
     full_dd.OUT = test_event.dd.OUT = BUILD / "server-inputs"
-    return guest_stream.stage(work, linux, sqlite=SHARED/"sqlite")
+    ev, entry, guest = guest_stream.stage(work, linux, sqlite=SHARED/"sqlite")
+    # Retire the entire Store on cancelled turns, even if guest code
+    # catches the cancellation and returns a normally shaped response.
+    from event_loop import replace
+    text = replace(entry.read_text(), "fn start_turn(io:", "var turn_cancelled = false;\nfn start_turn(io:")
+    text = replace(text, "    io.deadline = task.deadline;", "    turn_cancelled = false;\n    io.deadline = task.deadline;")
+    text = replace(text, "            io.reply.append(reply.data);", """            if reply.status < 0 { turn_cancelled = true; }
+            io.reply.append(reply.data);""")
+    text = replace(text, "            let reset = script_state(eng,s,io,0);", """            if turn_cancelled || executor::expired(io.deadline) {
+                budget = 0;
+                return wtype::err_ok();
+            }
+            let reset = script_state(eng,s,io,0);""")
+    text = replace(text, "                finish_turn(lane,io,out,e);", """                if turn_cancelled || !wtype::err_is_ok(e) { budget = 0; }
+                finish_turn(lane,io,out,e);""")
+    entry.write_text(text)
+    return ev, entry, guest
 
 
 def outbound(src):
@@ -59,10 +75,10 @@ def outbound(src):
         (src / name).write_text(text)
 
 
-def compile_server(profile, entry):
+def compile_server(profile, entry, name="event-https"):
     subprocess.run([sys.executable, ROOT / "tests/check-tools.py"], check=True)
     opt = "-O0" if profile == "fast" else "-O2"
-    binary = BUILD / ("event-https-" + profile)
+    binary = BUILD / (name+"-"+profile)
     wasm = binary.with_suffix(".wasm")
     begin = time.perf_counter()
     subprocess.run([GOOSEW, entry, "--target", "wasm-direct", "--no-daemon",

@@ -45,6 +45,8 @@ fn start_turn(io:"""),
         ("            if !reset || budget == 0 {", """            guest_restore = if !reset { 1 } else if budget == 0 { 2 }
                 else if !s.mems[0].is_flat0 { 3 } else if image.len != s.fast_mem0.len { 4 } else { 5 };
             if !reset || budget == 0 {"""),
+        ("} else if !restore_private_image(s,image[..]) { budget = 0; }",
+         "} else if !restore_private_image(s,image[..]) { guest_restore = 6; budget = 0; }"),
         ('            r = script_call(eng,s,io,"dd_fetch",args);', '''            let before_fetch = clock_ns();
             guest_setup = before_fetch - guest_start;
             r = script_call(eng,s,io,"dd_fetch",args);
@@ -59,7 +61,7 @@ fn start_turn(io:"""),
         ("                finish_turn(lane,io,out,e);", r'''                if task.data.len - task.code_len >= 32768 {
                     let spent = clock_ns() - guest_start;
                     var sample: u8[>..] = [];
-                    format(sample,"guest ",spent," ",guest_setup," ",guest_fetch," ",guest_resume," ",guest_suspend," ",guest_init," ",guest_restore,"\n");
+                    format(sample,"guest ",spent," ",guest_setup," ",guest_fetch," ",guest_resume," ",guest_suspend," ",guest_init," ",guest_restore," ",store.cont_vals.len," ",budget,"\n");
                     write_stderr(sample[..]);
                 }
                 finish_turn(lane,io,out,e);'''),
@@ -108,7 +110,7 @@ def summary(name, rows):
           "medians_ms", *(f"{v:.3f}" for v in medians), flush=True)
 
 
-def compare(ev, server, directory, binary, trace, count):
+def compare(ev, producer, directory, binary, trace, count):
     modes = [r for r in records() if r["route"] == "bulk"]
     fields = FIELDS[:3] + [ev.BLOCK]
     packet = struct.pack("<5I", 5000, *map(len, fields)) + b"".join(fields)
@@ -130,21 +132,25 @@ def compare(ev, server, directory, binary, trace, count):
             command = ([binary, "--allow-files", directory, "--", directory/"ca.der", "-", "-", port,
                         "5000", str(cancel.fileno()), "goose-coded", "on", "fresh"]
                        if name == "goose" else [DD/"transport", port, directory/"ca.pem", "coded", "on"])
-            pipe, _ = stack.enter_context(endpoint(name, command, cancel, (count+1)*len(modes)))
+            pipe, _ = stack.enter_context(endpoint(name, command, cancel, 2*(count+1)*len(modes)))
             arms[name] = pipe, sock
             rows[name] = {m["coding"]: [] for m in modes}
-        for turn in range(count+1):
-            for i in range(len(modes)):
-                index = (i+turn) % len(modes)
-                item = modes[index]
-                headers = []
-                for name in list(arms)[::(-1 if (index+turn)%2 else 1)]:
-                    stamps, head = transaction(ev, server.port, item, *arms[name], ctx, packet, expected)
-                    headers.append(head)
-                    order.append((turn, name, item["coding"]))
-                    if turn:
-                        rows[name][item["coding"]].append(stamps)
-                assert headers[0] == headers[1], headers
+        # Each replica begins from the same snapshot. Reverse the arm
+        # at every position so compulsory retirements hit both equally.
+        for replica in range(2):
+            with producer() as port:
+                for turn in range(count+1):
+                    for i in range(len(modes)):
+                        index = (i+turn) % len(modes)
+                        item = modes[index]
+                        headers = []
+                        for name in list(arms)[::(-1 if (index+turn+replica)%2 else 1)]:
+                            stamps, head = transaction(ev, port, item, *arms[name], ctx, packet, expected)
+                            headers.append(head)
+                            order.append((replica, turn, name, item["coding"]))
+                            if turn:
+                                rows[name][item["coding"]].append(stamps)
+                        assert headers[0] == headers[1], headers
         assert names == ["fixture.test"] * len(order)
     print("wall ms: total, request through TLS, producer through last send, remaining reply")
     for name, samples in rows.items():
@@ -153,19 +159,36 @@ def compare(ev, server, directory, binary, trace, count):
         summary(f"{name} mix", sum(samples.values(), []))
     trace.seek(0)
     measured = []
-    reasons = ["other", "reset_failed", "no_snapshot", "non_flat", "size_changed", "restored"]
+    reasons = ["other", "reset_failed", "no_snapshot", "non_flat", "growth_restored", "same_size", "rejected"]
     restores = dict.fromkeys(reasons, 0)
     rebuilt = 0
-    for line, (turn, arm, mode) in zip(trace, order, strict=True):
+    timeline = [[], []]
+    retire = {"continuations": 0, "limit": 0}
+    for line, (replica, turn, arm, mode) in zip(trace, order, strict=True):
         tag, *values = line.split()
         assert tag == b"guest", line
-        total, setup, fetch, resume, wait, init, reason = map(int, values)
+        total, setup, fetch, resume, wait, init, reason, arena, budget = map(int, values)
+        assert budget > 0
+        if not timeline[replica]:
+            uses = 0
+        assert (init > 0) == (uses == 0), (line, uses)
+        uses += 1
+        timeline[replica].append((arm, mode, init > 0, arena))
+        if arena > 16384 or uses == 64:
+            retire["continuations" if arena > 16384 else "limit"] += 1
+            uses = 0
         assert 0 < wait <= resume and 0 < setup+fetch+resume <= total
         if turn:
             assert 0 <= init <= setup and 0 <= reason < len(reasons)
             restores[reasons[reason]] += 1
             rebuilt += int(init > 0)
             measured.append((total, init, setup-init, fetch, resume-wait, wait, total-setup-fetch-resume))
+    for left, right in zip(*timeline, strict=True):
+        assert left[0] != right[0] and left[1:] == right[1:], (left, right)
+    print("retirements incl warmup", retire, "peak continuation values", max(x[3] for x in timeline[0]))
     print("producer ms: turn, dd_init, other setup, dd_fetch, active resumes, published waits, remainder")
     summary("Scriptw", measured)
     print("dd_init calls", rebuilt, "restore decisions", restores, flush=True)
+    # DD retires a Store every 64 turns, or earlier for a large continuation arena.
+    assert restores["growth_restored"] == len(measured)
+    assert rebuilt < len(measured), "no warm turn"

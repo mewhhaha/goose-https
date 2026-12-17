@@ -1083,7 +1083,7 @@ Run these commands in the pinned D11 environment. CI sets
 does not establish a performance trend.
 
 ```sh
-python3 -B tests/dd/lifecycle.py --profile release --mixed-rounds 10
+python3 -B tests/dd/lifecycle.py --profile release --mixed-rounds 5
 python3 -B tests/dd/persistent.py --profile release --count 24
 ```
 
@@ -1123,7 +1123,7 @@ relay route itself. Keep the D12 public lifecycle checks separate.
   streaming nor D12 relay traffic opts into socket reuse. Keep both
   comparisons independent of performance claims about production DD.
 
-#### B9 observations
+#### B9 observations before L28 (72c9b49)
 
 One Linux x64 run with a four-CPU quota and stock DD admin backups
 produced the following latency in milliseconds. B9 includes a live
@@ -1152,8 +1152,45 @@ not explain the whole difference between the two clients. The request
 through TLS phase alone measured 31.49 ms for Goose and 2.58 ms for
 libcurl. No verification or snapshot guard was removed.
 
-The next producer experiment is a shared host test for isolated restore
-after guest memory growth. Verify a clean logical memory size, zeroed
-pages, handles, fuel, timers and absence of cross-request state before
-timing any optimization. Do not truncate guest memory or enable retained
-JS heaps in this adapter. Review any shared runtime change independently.
+### D13 isolated restoration after growth
+
+Run `python3 -B tests/dd/isolation.py --profile fast` and repeat with
+`release`. Both are required in CI alongside D11, D12 and B9. Use the
+[shared L28 guard](vendor/server/linux/integration/restore_dense.goose)
+from Linux 70e3f7c only for the pinned compiler-owned guest. Keep the
+live JS heap option off. Require successful globals reset, a saved image
+with positive remaining fuel, one private flat I32 memory and consistent
+page, view and accounting bounds. A failed reset, bad size, expired turn,
+negative resume or guest error discards the Store before another request.
+Never retry a completed fetch. Preserve DD's 64-turn and 16,384-value
+continuation retirement rules. This does not authorize shrinking arbitrary
+guest memory or sharing snapshots between owners.
+
+[The separate probe](tests/dd/isolation.py) runs the restored public
+loop with two SQLite deployments. It corrupts size accounting once,
+requires reinitialization, poisons discarded words and checks every word
+after four real regrowths. Require distinct bulk echoes and a JS counter
+starting at zero each time. Inject a late encoder result at a recycled
+socket index and require rejection by handle. Park a slow stream, switch
+realms on the second lane, reset the stream and wait for its cancellation
+before the next fetch. Check the lane, module, retirement and initialization
+sequence and worker joins. No fault injection runs in timed traffic.
+
+B9 now starts two restored replicas in succession. Reverse the arm at
+each position on replica two, discard a warmup pair per coding on each
+replica, then require identical coding, initialization and continuation
+counts at every position. Five rounds give 50 measured requests per arm.
+Check each initialization against the previous retirement decision.
+
+In one release run with pinned stock admin backups the 100 measured
+turns restored after growth 100 times. Each turn added 1,197 continuation
+values. Each fourteenth hit 16,758 and retired the Store. All eight
+measured initializations followed these retirements, four per client.
+The earlier single-replica 110-turn diagnostic had seven such boundaries.
+Keep that safety limit. Guest median fell to 182.13 ms, with 139.25 ms
+in active resumes, 22.03 ms in fetch and 12.11 ms waiting. Mixed medians
+were 224.47 ms Goose and 182.86 ms libcurl. These are noisy local
+observations with different run orders from the pre-L28 baseline.
+Next evaluate the shared compiler-generated native guest on the same
+wire contract. Neither staged result qualifies production trust or
+guest isolation without independent review.

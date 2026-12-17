@@ -64,6 +64,7 @@ jobs:
       - name: Verify restored public DD lifecycle with live coded HTTPS and worker drain
         run: |
           export PATH="$PWD/build/tools/goose-to-wasm-v2026.6-5-linux-x64/bin:$PWD/build/tools:$PATH"
+          python3 -B tests/dd/isolation.py --profile "${{ matrix.profile }}"
           python3 -B tests/dd/lifecycle.py --profile "${{ matrix.profile }}" --mixed-rounds 1
           echo 'D11 uses independently generated SQLite backups. Stock DD admin handoff requires the separate pinned oracle.' >> "$GITHUB_STEP_SUMMARY"
       - name: Record DD thread queue capability separately

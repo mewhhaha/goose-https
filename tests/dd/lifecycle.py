@@ -1,7 +1,7 @@
 """D11. DD public poll loop with restored routes, signed epochs and real HTTPS."""
 import argparse
 import base64
-from contextlib import ExitStack
+from contextlib import ExitStack, contextmanager
 from dataclasses import dataclass
 import hashlib
 import http.client
@@ -315,9 +315,15 @@ def cases(ev, binary, writer, receiver, root, benchmark=None, mixed=None):
         print("ok supervisor SIGKILL with 16 transfers, confirmed restart and route rollback without replay")
         if mixed:
             with tempfile.TemporaryFile() as trace:
-                assert host.activate(rollback)
-                mixed(host.running, trace)
-                host.drain()
+                @contextmanager
+                def producer():
+                    assert host.activate(rollback)
+                    try:
+                        yield host.running.port
+                    finally:
+                        host.drain()
+
+                mixed(producer, trace)
 
 
 def main():
@@ -348,8 +354,8 @@ def main():
             import mixed_bench
             mixed_bench.instrument(entry)
 
-            def mixed(server, trace):
-                mixed_bench.compare(ev, server, work, arm, trace, args.mixed_rounds)
+            def mixed(producer, trace):
+                mixed_bench.compare(ev, producer, work, arm, trace, args.mixed_rounds)
         binary = compile_server(args.profile, entry)
         command = ["/usr/bin/python3", "-B", Path(__file__).with_name("images.py"), entry.parent, work]
         if args.stock:

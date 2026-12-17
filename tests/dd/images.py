@@ -15,7 +15,7 @@ import test_event
 SOURCE = "2024-08-13 09:16:08 c9c2ab54ba1f5f46360f1b4f35d849cd3f080e6fc2b6c60e91b16c63f69aalt1"
 with closing(sqlite3.connect(":memory:")) as db:
     assert db.execute("select sqlite_source_id()").fetchone() == (SOURCE,)
-    if len(sys.argv) == 4:
+    if len(sys.argv) == 4 and sys.argv[3] != "--isolation":
         from test_handoff import snapshots
         for path, expected in snapshots(src, Path(sys.argv[3]).resolve()):
             (target / expected.decode()).write_bytes(path.read_bytes())
@@ -32,6 +32,18 @@ with closing(sqlite3.connect(":memory:")) as db:
         insert = query("INSERT INTO deployments (")
         activate = query("INSERT INTO active_deployments (")
         lookup = query("SELECT a.worker_name, d.deployment_id,")
+        if sys.argv[3:] == ["--isolation"]:
+            source = source.replace("export default", "let turns = 0; export default")
+            source = source.replace("async fetch(req) {",
+                                    'async fetch(req) { if (++turns !== 1) throw new Error("dirty heap");')
+            for i, name in enumerate(("fixture", "other")):
+                cfg = '{"runtime":"scriptw","public":true,"bindings":[]}'
+                db.execute(insert, (name, name, source.replace("fallback", name), cfg, "[]", "[]", None, i, 0, None))
+                db.execute(activate, (name, name, i))
+            db.commit()
+            with closing(sqlite3.connect(target/"control.db")) as image:
+                db.backup(image)
+            sys.exit(0)
         for i, version in enumerate(("first-version", "second-version", "hidden")):
             public = version != "hidden"
             cfg = json.dumps(dict(runtime="scriptw", public=public, bindings=[]), separators=(",", ":"))

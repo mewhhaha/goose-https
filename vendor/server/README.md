@@ -3,8 +3,8 @@
 Private CI has no cross-repository credentials. Keep this repository
 private. Copy only the listed files unchanged from these revisions.
 
-- [goose-linux 3d2a742](https://github.com/mewhhaha/goose-linux/tree/3d2a742e0afb2fb75d0a230410420bb6f2d08376)
-  supplies the L25/L26 server, restore, TCP, Scriptw and handoff fixtures.
+- [goose-linux 70e3f7c](https://github.com/mewhhaha/goose-linux/tree/70e3f7ca6e51b432f5c70eea2161cc67326dadae)
+  supplies the L25/L26, L28 and L30 server, restore, TCP, Scriptw and handoff fixtures.
 - [goose-codecs 012edff](https://github.com/mewhhaha/goose-codecs/tree/012edfff58c2eda1e311004977ad879ee9cda534)
   supplies the C32 stream selector and encoder workers.
 - [goose-sqlite dbe93e5](https://github.com/mewhhaha/goose-sqlite/tree/dbe93e56f897e47c2c8084ce982a833032fb070b)

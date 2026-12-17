@@ -476,7 +476,12 @@ sides under load. Only the staged `/relay-coded` route returns provisional
 chunks. The DD JSON adapter continues to require complete validation.
 
 For [B9 paired live traffic](SPEC.md#b9-live-mixed-compression), append
-`--mixed-rounds 10` to the release lifecycle command. The same staged
+`--mixed-rounds 5` to the release lifecycle command. The same staged
 producer serves the Goose and libcurl workers. Use
 `python3 -B tests/dd/persistent.py --profile release --count 24` for
 matched fixed-length connection reuse. Streaming reuse stays disabled.
+
+Run `python3 -B tests/dd/isolation.py --profile release` for the
+[D13 growth and isolation probes](SPEC.md#d13-isolated-restoration-after-growth).
+B9 mirrors the two arms across two fresh producer processes and checks
+every guest reinitialization against DD's existing retirement limits.
