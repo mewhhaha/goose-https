@@ -1,0 +1,35 @@
+# Independent HTTPS release review
+
+**Open. No production approval.** CI can demonstrate selected outcomes
+and accounting. It cannot establish security, distribution policy parity,
+side-channel resistance or safety of a traffic switch. Keep system trust
+and rollback on libcurl. A reviewer independent of implementation must
+record the exact source and toolchain SHAs, environment, evidence, findings,
+remediation and retest for each item below before any recommendation.
+
+- [ ] Trace DD policy through redirects, resolution, permissions and the
+  physical route. Attempt to influence host, SNI, trust, mode and rollback
+  through untrusted input. Confirm no retries after any attempted exchange.
+- [ ] Authenticate the supervisor and updates. Inspect owner, mount, grants,
+  directory lifetime, symlinks, atomic file replacement and recovery. Check
+  active enabled and distrusted anchors against each target system's actual
+  libcurl configuration, including local overrides, p11-kit and revocation.
+  Define the deadline for removal and cancellation of in-flight generations.
+- [ ] Review D5–D7 bounds, complete parse and rejection, duplicate subjects,
+  expired and renewed anchors, clock changes, historical self-signature labels,
+  CA constraints, EKU, critical extensions, name constraints, DNS identity and
+  alternative paths. Differentially test ambiguous and malformed chains.
+- [ ] Audit the pinned verifier, TLS transcript, key exchange, signatures,
+  entropy, record limits, alerts, shutdown, secret lifetime and generated
+  native code. Evaluate timing and memory safety independently.
+- [ ] Exercise concurrent rotation, hostile input sizes, read errors,
+  cancellation, slow files, memory pressure and worker shutdown. Measure
+  peak resident memory and tail latency with representative production
+  chains, traffic and update frequency. Check all descriptor lifetimes.
+- [ ] Review framing, decompression limits and externally visible partial
+  output on failure. Rehearse pre-dispatch rollback and observe denied,
+  cancelled and rejected requests without logging secrets or user data.
+
+Use [SPEC.md](SPEC.md) for reproducible checks and scope. Track unresolved
+risks explicitly with an owner and disposition. Passing a fixture does not
+close any item here.

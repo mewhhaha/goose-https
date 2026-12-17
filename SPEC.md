@@ -458,3 +458,62 @@ every exchange. Keep matched TCP_NODELAY, cold and persistent processes,
 149 loader parses, 149 root-pool parses and the five other parses of
 the B4 candidate, preserving both signature checks. Require both direct
 profiles in CI. See [measurements](BENCHMARKS.md#installed-ca-file-b5).
+
+### D7. Worker-owned trust generations
+
+**Target contract.** Apply DD policy before resolving a source. The trusted
+supervisor chooses exactly one dispatch policy, fixed for a worker's life.
+
+1. Keep system trust, unsupported configurations and rollback on preselected
+   libcurl. Never infer permission to use it from a failed candidate request.
+2. An explicit DER source, strict D5 directory or installed D6 directory
+   overrides distribution discovery. Do not merge. A missing or invalid
+   explicit source cannot fall through to a distribution file.
+3. With no override, support only a configured Debian layout
+   (`/etc/ssl/certs/ca-certificates.crt`) or extracted RHEL PEM layout
+   (`/etc/pki/ca-trust/extracted/pem/tls-ca-bundle.pem`) under D6. The
+   fixture substitutes a private prefix for `/etc` and grants only the
+   selected leaf directory. This tests layout selection, not RHEL policy.
+   Never probe alternates, read environment overrides or follow leaf links.
+   Unknown configurations reject unless the supervisor already chose stock.
+
+Open the selected immutable file once per dispatch, including queued work
+when a worker starts it. The successful open fixes the generation, even
+if a rename happens during the read. Require atomic rename within the same
+trusted directory. Directory replacement, in-place edits, network filesystems
+and mutation by untrusted writers are unsupported. Compare all bounded bytes,
+source identity and policy. Never use timestamps or a hash alone. Enforce
+the aggregate import time window on hits, including clock rollback. Leave
+every selected-path check to the unchanged verifier on **every** exchange.
+
+Keep one immutable parsed pool per isolated serial worker. Build replacements
+privately, publish in one assignment after complete validation and give
+each TLS client its own copy. Do not hold a descriptor between requests.
+Allow at most D5's 1 MiB of logical source bytes and 512 DER entries plus
+16 bytes of pool metadata per unique entry per generation. Count duplicate
+blocks before pool deduplication. Budget separately for the pending read,
+replacement, TLS copy, parser scratch and allocator capacity. Failure to
+open, read, close or validate invalidates the worker's selection and rejects
+before TCP. Neither a stale pool nor an automatic retry is permitted.
+Already acquired exchanges may complete with their earlier generation.
+This is per-open consistency, not simultaneous global revocation.
+
+**Required evidence.** Both direct profiles must compare decisions to
+fresh stock handles against the pinned D6 package plus isolated authorities.
+Exercise layout isolation, precedence, equal-size same-mtime replacement,
+old and new connections in flight, malformed and missing replacements,
+recovery, rejected paths, no replay and descriptor cleanup in P4. Count
+actual certificate parses on warm dispatches. Independent assessment in
+[SECURITY_REVIEW.md](SECURITY_REVIEW.md) remains mandatory.
+
+### B6. Cold and reused trust
+
+Supersede the historical B5 parse counts. Measure identical D6 files,
+workload, verification, socket options and full handshakes in new processes
+and long-lived workers. Give stock its normal CA cache opportunity and
+retain a forced-reload comparison. Neither TLS session nor connection reuse
+is permitted. Record cold import and warm recheck separately in instrumented
+runs. Require one parse per supplied root on import and zero import parses
+on a hit, in addition to the five B4 path and peer parses and both signature
+checks. Time uninstrumented transfers separately. Report the limitations
+of a local single-chain benchmark and the stock cache's refresh semantics.
