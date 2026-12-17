@@ -2344,3 +2344,28 @@ Always check URL, headers, body, handshake count, descriptor stability
 and no extra connection. Only accept an optimization with repeatable
 request-level improvements and no fresh regression. See
 [the complete measurements](docs/benchmarks/b16.txt).
+
+### Recursive DNS answers for the standalone DD host
+
+The independent `integrations/dd/resolver.goose` parser handles a single
+recursive IPv4 question on a trusted TCP connection. It checks the ID,
+question, opcode, status, truncation and message boundaries, follows at
+most 16 aliases and returns only matching answer records. Compressed names
+use backward references with bounded expansion. The host enforces egress,
+address policy, cancellation and deadlines before connecting. Existing
+signed assignments and their authoritative DNS parser remain separate.
+This parser neither authenticates the resolver nor grants access to an IP.
+
+The following Linux x64 check passed both direct profiles on an unordered
+compressed chain with unrelated glue, all truncations, mismatched header
+and question fields, bad lengths and cycles.
+
+```sh
+dir=$(mktemp -d)
+cp integrations/dd/resolver.goose tests/dd/check_resolver.goose "$dir"
+for opt in -O0 -O2; do
+  goosew "$dir/check_resolver.goose" --target wasm-direct --wasm-memory64 --no-daemon "$opt" -o "$dir/check.wasm"
+  wtime-aot "$dir/check.wasm" --backend x64 -o "$dir/check"
+  "$dir/check"
+done
+```
