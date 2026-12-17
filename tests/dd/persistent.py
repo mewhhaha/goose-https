@@ -13,7 +13,7 @@ from time import perf_counter_ns
 
 from bench import LARGE, PACKET, endpoint, process_cpu, read_exact, resources
 from distro import package
-from instrument import FRAME, TIMES, COUNTS
+from instrument import FRAME, TIMES, COUNTS, B15_FRAME, B15_COUNTS, check_record_paths
 from baseline import baseline
 from native import BUILD, build
 from peer import closed, context, listener
@@ -43,7 +43,7 @@ def request(peer, keep=True):
     assert body == b"a\0b"
 
 
-def result(channel, reply, costs, fresh, first, records):
+def result(channel, reply, costs, fresh, first, records, *, historical):
     status, u, h, b = struct.unpack("<4I", read_exact(channel, 16))
     assert status == 200 and u == len(URL) and h <= 65536 and b <= 65536
     assert read_exact(channel, u) == URL.encode()
@@ -52,8 +52,16 @@ def result(channel, reply, costs, fresh, first, records):
     assert headers in (raw + b"\r\n\r\n", raw.split(b"\r\n", 1)[1] + b"\r\n")
     assert read_exact(channel, b) == body
     if costs:
-        values = FRAME.unpack(read_exact(channel, FRAME.size))
-        d = dict(zip(TIMES + COUNTS, values, strict=True))
+        frame, counts = (B15_FRAME, B15_COUNTS) if historical else (FRAME, COUNTS)
+        values = frame.unpack(read_exact(channel, frame.size))
+        d = dict(zip(TIMES + counts, values, strict=True))
+        if not historical:
+            check_record_paths(d)
+            if not fresh:
+                # The peer emits no TLS padding or post-handshake control
+                # records here. Each application record adds 5 + 1 + 16.
+                assert d["direct_bytes"] + d["staged_bytes"] == len(reply) + 22 * records
+                assert d["direct_records"] <= records
         assert d["ca_checks"] == d["cv_checks"] == int(fresh), d
         assert d["cert_parses"] == 149 * first + 5 * fresh, d
         assert (d["hello"] > 0) == fresh and d["trust_read"] > 0
@@ -117,7 +125,8 @@ def paired(directory, binary, keep, count, reply, costs, record_size, before):
                 request(peer, keep)
                 for fragment in fragments:
                     peer.sendall(fragment)
-                data = result(channel, reply, name in trace and costs, fresh, i == 0, expected_records)
+                data = result(channel, reply, name in trace and costs, fresh, i == 0, expected_records,
+                              historical=name == "before")
                 end = perf_counter_ns()
                 if i:
                     cpu[name].append((process_cpu(pid) - ticks)/1e6)
@@ -157,9 +166,10 @@ def paired(directory, binary, keep, count, reply, costs, record_size, before):
             for name, rows in trace.items():
                 assert len(rows) == count
                 print(name, "median_us", *(f"{k}={statistics.median(r[k] for r in rows)/1e3:.3f}" for k in keys))
-                print(name, "counts", *(f"{k}={statistics.median(r[k] for r in rows)}" for k in COUNTS))
+                counts = B15_COUNTS if name == "before" else COUNTS
+                print(name, "counts", *(f"{k}={statistics.median(r[k] for r in rows)}" for k in counts))
             if before:
-                for key in ("trust_match", "trust_read"):
+                for key in ("trust_match", "trust_read", "receive_copy", "stage_copy", "body_feed", "open_aead"):
                     delta = [(a[key]-b[key])/1e3 for a,b in zip(trace["before"], trace["goose"], strict=True)]
                     print(key, "before-minus-goose", f"median_us={statistics.median(delta):.3f}",
                           f"positive={sum(x>0 for x in delta)}/{count}")
@@ -178,19 +188,23 @@ def main():
     cuts = parser.add_mutually_exclusive_group()
     cuts.add_argument("--record-size", type=int, choices=(256, 1024, 4096, 16384), default=16384)
     cuts.add_argument("--published", action="store_true", help="B7 server sends each response in one call")
+    parser.add_argument("--borrow-records", action="store_true",
+                        help="B16 rejected staging experiment, benchmark workers only")
     controls = parser.add_mutually_exclusive_group()
     controls.add_argument("--compare-baseline", action="store_true")
     controls.add_argument("--compare-snapshot", action="store_true", help="also measure e8c98dd on each pair")
+    controls.add_argument("--compare-b15", action="store_true", help="also measure acaff70 on each pair")
     opts = parser.parse_args()
     if opts.compare_baseline and (opts.costs or opts.profile != "release" or opts.count % 6):
         parser.error("baseline requires uninstrumented release and a multiple of six samples")
-    if opts.compare_snapshot and (opts.profile != "release" or opts.count % 6):
+    if (opts.compare_snapshot or opts.compare_b15) and (opts.profile != "release" or opts.count % 6):
         parser.error("snapshot comparison requires release and a multiple of six samples")
     if opts.rounds < 1:
         parser.error("expected a positive number of rounds")
     if not __debug__ or not 1 <= opts.count <= 63:
         raise SystemExit("Use assertions and 1..63 samples per lease")
-    binary = build(opts.profile, "bench_worker", costs=opts.costs)
+    control = "borrow" if opts.borrow_records else None
+    binary = build(opts.profile, "bench_worker", costs=opts.costs, control=control)
     build_reference()
     with tempfile.TemporaryDirectory() as tmp, tempfile.TemporaryDirectory(dir=BUILD) as work:
         before = None
@@ -201,13 +215,17 @@ def main():
             digest = ("beac5ac4312894ed8f0e288535ed6edec306fc5220ad000dbb9da0b1175ad095" if opts.costs else
                       "b5bab3a99c21491d2eb7b1e49832c93005e9a5c3c03a44bf8c3550154daf3957")
             before = baseline(Path(work), "e8c98dded14feb73b0f8314c13ff5712625bb3d7", digest, costs=opts.costs)
+        if opts.compare_b15:
+            digest = ("3e612dfcdcc728e4825f66701e60a486bacc75811cf58805d43a119fcedfcf90" if opts.costs else
+                      "7ae82d7da74e7c54f30f5e278e9929294945f5080d72aab86309e598ec6b6071")
+            before = baseline(Path(work), "acaff70e0c7ec9f0b9093646afa70e412ad7cbbf", digest, costs=opts.costs)
         directory = Path(tmp)
         certificates(directory)
         trust = directory / "trust"
         trust.mkdir()
         (trust / "ca-certificates.crt").write_bytes(package()[2] + (directory / "ca.pem").read_bytes())
         for index in range(opts.rounds):
-            print(f"round={index+1} published={opts.published} instrumented={opts.costs}", flush=True)
+            print(f"round={index+1} published={opts.published} instrumented={opts.costs} borrow={opts.borrow_records}", flush=True)
             for reply in (FIXED, LARGE):
                 for keep in (False, True):
                     paired(directory, binary, keep, opts.count, reply, opts.costs,

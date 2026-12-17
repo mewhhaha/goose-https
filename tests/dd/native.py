@@ -93,6 +93,11 @@ def build(profile, name="worker", *, costs=False, control=None, cuts=False):
         binary = binary.with_name(binary.name + "-cuts")
     if original_json:
         binary = binary.with_name(binary.name + "-original-json")
+    elif probe and control == "borrow":
+        # Rejected B16 experiment. Never applied by scripts/prepare.py.
+        subprocess.run(["patch", "--batch", "--forward", "--fuzz=0", "-p1", "-i",
+                        ROOT / "tests/dd/borrow-record.patch"], cwd=BUILD, check=True)
+        binary = binary.with_name(binary.name + "-borrow")
     elif control is not None:
         # Compare each change independently. All arms retain explicit trust.
         changes = {
@@ -114,7 +119,7 @@ def build(profile, name="worker", *, costs=False, control=None, cuts=False):
         if not probe:
             raise ValueError("cost instrumentation requires bench_worker")
         import instrument
-        instrument.stage(BUILD, reparse=control == "reparse")
+        instrument.stage(BUILD, reparse=control == "reparse", borrow=control == "borrow")
         binary = binary.with_name(binary.name + "-costs")
     module = binary.with_suffix(".wasm")
     opt = "-O0" if profile == "fast" else "-O2"

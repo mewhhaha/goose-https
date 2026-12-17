@@ -12,8 +12,10 @@ TIMES += ("trust_fill", "trust_io", "trust_match", "receive_copy", "stage_copy",
 SIGNATURE = ("curve", "der", "decode", "scalars", "generator_mul", "peer_mul", "affine")
 TIMES += ("leaf", "issuer_scan", "issuer", "path", "chain_sig", "expiry", "cv_leaf")
 TIMES += tuple(f"{phase}_{stage}" for phase in ("ca", "cv") for stage in SIGNATURE)
-COUNTS = ("record_bytes", "body_appends", "body_bytes", "key_copies", "cert_parses",
-          "ca_checks", "cv_checks", "socket_reads", "polls", "app_records", "app_bytes", "opens")
+B15_COUNTS = ("record_bytes", "body_appends", "body_bytes", "key_copies", "cert_parses",
+              "ca_checks", "cv_checks", "socket_reads", "polls", "app_records", "app_bytes", "opens")
+B15_FRAME = struct.Struct(f"<{len(TIMES)+len(B15_COUNTS)}Q")
+COUNTS = B15_COUNTS + ("direct_records", "direct_bytes", "staged_bytes")
 FRAME = struct.Struct(f"<{len(TIMES)+len(COUNTS)}Q")
 
 
@@ -68,7 +70,7 @@ def signatures(build):
         path.write_text(text)
 
 
-def stage(build, *, reparse):
+def stage(build, *, reparse, borrow=False):
     # Generate both sides of the fixed-width frame from the same ordered schema.
     counters = TIMES + COUNTS
     template = Path(__file__).with_name("costs.goose").read_text()
@@ -126,6 +128,9 @@ def stage(build, *, reparse):
         text = path.read_text()
         imports = "import costs;\n" + ("" if "import os;" in text else "import os;\n")
         text = text.replace("import std;", imports + "import std;")
+        if borrow and name == "handshake":
+            text = surround(text, "if full > 0 {", "",
+                            "costs::direct_records++; costs::direct_bytes += full;")
         for index, (marker, counter) in enumerate(points):
             before = f"let tick{index} = clock_ns();"
             after = f"costs::{counter} += clock_ns() - tick{index};"
@@ -140,6 +145,8 @@ def stage(build, *, reparse):
                 after += " costs::polls++;"
             if marker.startswith("let n = linux::read"):
                 after += " costs::socket_reads++;"
+            if counter == "stage_copy":
+                after += " costs::staged_bytes += rec.len;"
             if counter == "app_copy":
                 after += " costs::app_records++; costs::app_bytes += payload.len;"
             if counter == "open_aead":
@@ -192,3 +199,10 @@ def stage(build, *, reparse):
     text = worker.read_text().replace("import std;", "import std;\nimport costs;")
     line, = (line for line in text.splitlines() if line.strip().startswith("write_stdout(res.body"))
     worker.write_text(surround(text, line, "", "costs::report();"))
+
+
+def check_record_paths(data):
+    """Complete input avoids staging. Fragments must still take both copies."""
+    assert (data["direct_records"] > 0) == (data["direct_bytes"] > 0)
+    assert (data["receive_copy"] > 0) == (data["stage_copy"] > 0) == (data["staged_bytes"] > 0)
+    assert data["direct_bytes"] + data["staged_bytes"] >= data["record_bytes"] > 0

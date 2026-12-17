@@ -13,7 +13,7 @@ import subprocess
 import tempfile
 from time import clock_gettime_ns, perf_counter_ns
 
-from instrument import COUNTS, FRAME, SIGNATURE, TIMES
+from instrument import COUNTS, FRAME, SIGNATURE, TIMES, check_record_paths
 from native import build
 from peer import context, listener, serve
 from reference import FIXED, URL, build_reference
@@ -71,7 +71,9 @@ def transfer(channel, sock, ctx, reply, costs, reparse, installed_roots, *, reus
         data = dict(zip(TIMES + COUNTS, samples, strict=True))
         # The optimized build has no expiry-only parse to time.
         assert (data["expiry"] > 0) == reparse
-        optional = {"expiry", "http_reset"}
+        check_record_paths(data)
+        assert data["direct_records"] == 0
+        optional = {"expiry", "http_reset", "direct_records", "direct_bytes"}
         if not installed_roots:
             optional.update(("trust_fill", "trust_match", "trust_io"))
         assert all(value for key, value in data.items() if key not in optional), data

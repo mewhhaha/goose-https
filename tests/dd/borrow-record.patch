@@ -1,0 +1,20 @@
+--- a/handshake.goose
++++ b/handshake.goose
+@@ -2891,6 +2891,17 @@
+     while off < input.len {
+         if c.state == ST_FAILED { return -1; }
+         if c.state == ST_CLOSED { return 0; }
++        // A whole input record can be borrowed through handle_record.
++        // Partial records still use the original bounded accumulator.
++        if c.inbuf.len == 0 && input.len - off >= 5 {
++            let full = record_length(input[off..], c.version == VERSION_TLS12);
++            if full > 0 {
++                let rc = handle_record(c, cfg, input[off..off+full], out, app, F);
++                if rc != 0 { return rc; }
++                off += full;
++                continue;
++            }
++        }
+         // Collect the header, then the rest of one record.
+         var need = 5 - c.inbuf.len;
+         if c.inbuf.len >= 5 {

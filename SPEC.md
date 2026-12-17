@@ -2324,3 +2324,23 @@ second tag in a coalesced input. Require the peer to receive the fatal
 bad_record_mac alert and the client to report TLS failure, wiped keys,
 no response status and no buffered body. Keep all existing hostname,
 issuer, validity, usage and streaming tests.
+
+#### Record staging experiment
+
+The shipped worker uses the original pinned record accumulator.
+[The rejected variant](tests/dd/borrow-record.patch) is only selectable
+through `tests/dd/persistent.py --borrow-records` on a disposable benchmark
+worker. It feeds complete, checked, immutable input slices directly to the
+same synchronous record handler when no prefix is pending. Partial and
+invalid records still enter the original bounded accumulator. Never move
+authentication, parsing, sequence checks or plaintext delivery outside
+the existing handler. Keep this control separate from the library build.
+
+With `--costs`, check direct and staged bytes against the exact wire
+length on each reused response. The controlled peer uses no padding or
+post-handshake messages. Count the five-byte header, inner type and
+16-byte tag per record. Keep the B15 trace schema for historical controls.
+Always check URL, headers, body, handshake count, descriptor stability
+and no extra connection. Only accept an optimization with repeatable
+request-level improvements and no fresh regression. See
+[the complete measurements](docs/benchmarks/b16.txt).
