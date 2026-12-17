@@ -14,7 +14,9 @@ fixtures together.
 - **Fencing** give one confirmed launcher exclusive ownership per scope.
   Test direct AOT revocation, partition expiry and confirmed retirement
   across two independent supervisor directories. Keep this on the existing
-  DD shutdown and worker join paths. Never let timeout or a lost socket
+  DD shutdown and worker join paths. Check watch loss in workers before
+  dispatch and during I/O. Slot-by-slot cancellation alone lets a newly
+  awakened worker race the sweep. Never let timeout or a lost socket
   stand in for a join. Long term require an authenticated, durable broker
   and an independent deployment fence before takeover of an unreachable host.
 

@@ -133,14 +133,16 @@ def managed_workers(lifecycle):
     parked: bool = false,""")
     change("thread_fn transfer_worker() {", """thread_fn transfer_worker(lane: i64) {
     var c = https::Client {};
-    var lease = ddtcp::Lease { enabled: true, .. };
+    var lease = ddtcp::Lease { enabled: true, watch_fd: ddhost::generation_watch(), .. };
     var previous: i64 = 0;""")
     change("if task.slot < 0 { http_close();", "if task.slot < 0 { ddtcp::release(lease, c); http_close();")
     change("var done = TransferResult { slot: task.slot, .. };",
            "var done = TransferResult { serial: task.serial, lane: lane, slot: task.slot, .. };")
     change("        transfer_one(task.slot, task.bytes[task.split..], task.bytes[..task.split], done.bytes);",
            """        let rules = task.bytes[..task.split];
-        if ddtcp::assign(lease, c, task.realm, task.head, rules,
+        if ddtcp::withdrawn(lease) {
+            done.bytes.append("{\\"error\\":\\"cancelled\\"}");
+        } else if ddtcp::assign(lease, c, task.realm, task.head, rules,
                          previous > 0 && task.receipts[lane] == previous) {
             transfer_one(c, lease, task.slot, task.bytes[task.split..], rules, done.bytes);
         } else { done.bytes.append("{\\"error\\":\\"missing policy assignment\\"}"); }

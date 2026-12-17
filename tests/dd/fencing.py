@@ -1,7 +1,10 @@
 """Deterministic D22 races. Each launch uses fresh AOT processes and a private lock."""
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import ExitStack
+import os
 from pathlib import Path
+import select
+import signal
 from threading import Barrier
 import struct
 import time
@@ -90,6 +93,34 @@ def quiet(host, peers):
     assert not host.running.pipe.recv(1)
 
 
+def suspended_revoke(host):
+    # The partial POST worker can otherwise wake between the controller's
+    # first and last slot cancels. Stop only the controller process so the
+    # workers have to see watch loss independently of every slot eventfd.
+    ctrl = host.running
+    pid = ctrl.proc.pid
+    os.kill(pid, signal.SIGSTOP)
+    try:
+        assert os.WIFSTOPPED(os.waitpid(pid, os.WUNTRACED)[1])
+        start = time.monotonic()
+        assert host.services.policy.command(b"V") == b"Y"
+        assert host.guard.wait(timeout=JOIN_SECONDS) == 0
+        while ctrl.credits < 16:
+            remaining = max(0, start + JOIN_SECONDS - time.monotonic())
+            ready, _, _ = select.select([ctrl.sock, ctrl.events[0]], [], [], remaining)
+            assert ctrl.sock not in ready, "queued connection after withdrawal"
+            assert ctrl.events[0] in ready, "worker waited for suspended controller"
+            ctrl.credits += os.eventfd_read(ctrl.events[0])
+        assert ctrl.credits == 16
+        assert not select.select(ctrl.events[1:], [], [], 0)[0]
+        assert not select.select([ctrl.pipe], [], [], 0)[0]
+        ctrl.quiet()
+    finally:
+        os.kill(pid, signal.SIGCONT)
+    joined(host, start, "explicit revocation")
+    print("ok suspended controller, 16 completions before slot cancels, no queued connection")
+
+
 def cases(binary, managed, directory, first, second, rotated):
     with ExitStack() as stack:
         one = directory/"one"
@@ -152,9 +183,7 @@ def cases(binary, managed, directory, first, second, rotated):
         recover(a)
         assert a.activate(rotated)
         peers = saturate(a.running, directory)
-        start = time.monotonic()
-        assert services.policy.command(b"V") == b"Y"
-        joined(a, start, "explicit revocation")
+        suspended_revoke(a)
         quiet(a, peers)
         a.drain()
         assert not b.activate(rotated)

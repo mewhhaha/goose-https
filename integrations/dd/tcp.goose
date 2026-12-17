@@ -15,6 +15,9 @@ import linux.poll;
 
 struct Lease {
     enabled: bool = false,
+    // Generation-wide, poll-only shutdown descriptor. The launcher owns
+    // the writer. Per-slot cancellation can arrive later or independently.
+    watch_fd: i64 = -1,
     fd: i64 = -1,
     route: i64 = 0,
     owner: publication::Owner = publication::Owner {},
@@ -77,10 +80,19 @@ fn prepare(lease: Lease&, c: https::Client&, host: const u8[:], port: i64, targe
     return false;
 }
 
-fn await_io(fd: i64, event: i64, cancel: i64, deadline: i64, error: u8[>..]&) -> bool {
+fn withdrawn(lease: const Lease&) -> bool {
+    return lease.watch_fd != -1 && linux::wait_one(lease.watch_fd, linux::READ, 0) != 0;
+}
+
+fn await_io(fd: i64, event: i64, cancel: i64, watch_fd: i64, deadline: i64, error: u8[>..]&) -> bool {
     var set = linux::PollSet {};
     let sock = linux::watch(set, fd, event);
     let wake = linux::watch(set, cancel, linux::READ);
+    let generation = if watch_fd == -1 { -1 } else { linux::watch(set, watch_fd, linux::READ) };
+    if watch_fd != -1 && generation < 0 {
+        error.append("invalid shutdown descriptor");
+        return false;
+    }
     loop {
         let left = linux::remaining_ms(deadline, clock_ns());
         if left == 0 { error.append("timeout"); return false; }
@@ -88,20 +100,23 @@ fn await_io(fd: i64, event: i64, cancel: i64, deadline: i64, error: u8[>..]&) ->
         if count == linux::INTR { continue; }
         if count < 0 { error.append("poll failed"); return false; }
         if count == 0 || clock_ns() >= deadline { error.append("timeout"); return false; }
-        if linux::ready(set, wake) != 0 { error.append("cancelled"); return false; }
+        if (generation >= 0 && linux::ready(set, generation) != 0) || linux::ready(set, wake) != 0 {
+            error.append("cancelled");
+            return false;
+        }
         if linux::ready(set, sock) != 0 { return true; }
     }
 }
 
 fn pump(lease: const Lease&, body: coding::Content&, br: brread::Reader&, zs: zsread::Reader&,
         fd: i64, cancel: i64, deadline: i64, c: https::Client&, out: u8[>..]&, error: u8[>..]&) -> bool {
-    if !await_io(fd, linux::WRITE, cancel, deadline, error) { return false; }
+    if !await_io(fd, linux::WRITE, cancel, lease.watch_fd, deadline, error) { return false; }
     if linux::socket_error(fd) != 0 { error.append("connect failed"); return false; }
     var buf: u8[18437] = [0; 18437];
     loop {
         var sent: i64 = 0;
         while sent < out.len {
-            if !await_io(fd, linux::WRITE, cancel, deadline, error) { return false; }
+            if !await_io(fd, linux::WRITE, cancel, lease.watch_fd, deadline, error) { return false; }
             // A slow handshake or partial send can cross the lease
             // boundary after dispatch. Never retry on expiry.
             if lease.enabled && c.state == https::READING &&
@@ -122,7 +137,7 @@ fn pump(lease: const Lease&, body: coding::Content&, br: brread::Reader&, zs: zs
         }
         out.clear();
         if !https::active(c) { return true; }
-        if !await_io(fd, linux::READ, cancel, deadline, error) { return false; }
+        if !await_io(fd, linux::READ, cancel, lease.watch_fd, deadline, error) { return false; }
         let n = linux::read(fd, buf);
         if n == linux::AGAIN || n == linux::INTR { continue; }
         if n <= 0 { https::stop(c, false); return true; }
@@ -144,6 +159,11 @@ fn exchange(lease: Lease&, body: coding::Content&, c: https::Client&, out: u8[>.
         if state == linux::INTR && clock_ns() < deadline { continue; }
         https::stop(c, true);
         if state < 0 { error.append("poll failed"); } else { error.append("cancelled"); }
+        return false;
+    }
+    if withdrawn(lease) {
+        https::stop(c, true);
+        error.append("cancelled");
         return false;
     }
     let fd = if lease.fd >= 0 { lease.fd } else { linux::start_connect(ip, port) };

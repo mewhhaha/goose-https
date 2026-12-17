@@ -1876,3 +1876,29 @@ also preserves D11 supervisor SIGKILL and D12 live codec checks.
 Neither these cases nor the timer gives an end-to-end delivery guarantee
 for bytes already on the wire. Keep DD's pre-dispatch stock option
 separate. Never replay a cancelled or interrupted operation.
+
+### D24 worker withdrawal during a controller pause
+
+The D22 slot cancellation sweep is sequential. Waking one worker can
+let it dequeue another job before the controller reaches that slot.
+Every managed worker must therefore check the generation watch before
+assignment and connection, including reuse. Poll the same watch alongside
+the socket and slot on every I/O wait. Readiness, EOF or error defeats
+socket readiness. Workers never consume from or close the shared watch.
+The controller still owns slot cancellation, result disposal, the parked
+lease decision and join. Never acknowledge retirement on watch loss.
+
+In the explicit withdrawal case stop just the managed controller with
+SIGSTOP and confirm the stop via waitpid. Leave the watchdog and workers
+scheduled. Withdraw the grant while one POST is partial, three connections
+are parked and twelve jobs are queued. Before SIGCONT require all 16 local
+completion notifications, zero signalled slot eventfds, no upstream
+connection and no consumer output. Resume, discard, close the parked
+leases and require join within the original two seconds including the
+pause. Run with both direct profiles in [restart.py](tests/dd/restart.py).
+
+This probes a specific cancellation ordering. It cannot retract a syscall
+already authorized by the last readiness check or provide an atomic
+network fence. A paused host or unresponsive controller can keep a grant
+unavailable indefinitely. Require proven join or independent egress
+isolation before handoff.

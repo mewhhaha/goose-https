@@ -49,6 +49,17 @@ fn option(index: i64, limit: i64) -> i64 {
     return http1::length(value[..], 10, limit);
 }
 
+fn generation_watch() -> i64 {
+    // The restored server inherits its watch on stdin. The managed
+    // controller has a separate command channel and passes the watch last.
+    if arg_count() == 24 { return 0; }
+    if arg_count() == 25 { return -1; } // D9 without external admission
+    assert(arg_count() == 26);
+    let fd = option(25, 2147483647);
+    assert(fd >= 3);
+    return fd;
+}
+
 fn cancel_fd(slot: i64) -> i64 {
     if (arg_count() == 25 || arg_count() == 26) && slot >= 0 && slot < 16 { return option(9 + slot, 2147483647); }
     if slot == 0 { return option(6, 2147483647); }
