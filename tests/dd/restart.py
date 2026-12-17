@@ -212,7 +212,8 @@ def reject_cases(writer, root, first, second, key, replacement):
 
 class Supervisor:
     """Test launcher with a private lock and independent, in-memory head."""
-    def __init__(self, stack, root, writer, managed, initial):
+    def __init__(self, stack, root, writer, managed, initial, controller=Controller):
+        self.controller = controller
         self.state = root / "authority"
         self.grant = root / "public"
         self.state.mkdir(mode=0o700)
@@ -248,7 +249,7 @@ class Supervisor:
             self.proposal = target
             return False
         self.anchor = target
-        ctrl = Controller(self.stack, self.managed, self.grant, assignment.signer,
+        ctrl = self.controller(self.stack, self.managed, self.grant, assignment.signer,
                           floor=assignment.epoch, observed=observed)
         ctrl.advance(assignment.epoch, assignment.blob)
         self.running = ctrl

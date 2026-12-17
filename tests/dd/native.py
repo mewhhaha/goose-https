@@ -16,7 +16,7 @@ from test import BUILD, GOOSEW
 from wtime.check import REV, checkout
 
 
-def linker(stage, opt, *, probe=False, bindings=None):
+def linker(stage, opt, *, probe=False, bindings=None, large=False):
     # Use the same support build as goose-linux. The release wtime-aot
     # bootstraps this private linker but cannot resolve wt_socket itself.
     data = subprocess.check_output(["git", "-C", checkout(), "archive", REV, "src", "scripts"])
@@ -35,6 +35,16 @@ def linker(stage, opt, *, probe=False, bindings=None):
     spec = importlib.util.spec_from_file_location("wtime_build", stage / "scripts/build.py")
     wtime = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(wtime)
+    if large:
+        # Same sparse compiler regions and trusted-host decode limit as
+        # goose-linux build.py --large-host. Never change guest limits.
+        wtime.AOT_PAGES = "4194304"
+        features = stage / "src/types/features.goose"
+        text = features.read_text()
+        marker = "max_instructions: i64 = 10000000,"
+        if text.count(marker) != 1:
+            raise ValueError("unexpected private decoder configuration")
+        features.write_text(text.replace(marker, "max_instructions: i64 = 16000000,"))
     driver = stage / "wtime-aot"
     wtime.build_goose(str(GOOSEW), "src/wtime_aot.goose", [
         "--target", "wasm-direct", "--wasm-memory64", "--wasm-max-pages",

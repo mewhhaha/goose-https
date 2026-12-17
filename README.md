@@ -451,3 +451,15 @@ through DD’s staged transfer pump, including instance retirement, worker
 drain, key rotation, missing time and a lost external acknowledgement.
 Only a separately preselected legacy request may use libcurl. Combined
 Scriptw routing, JS execution, live SQL and production control remain open.
+
+### Restored DD public server
+
+Run `python3 -B tests/dd/lifecycle.py --profile fast` and repeat with
+`--profile release`. The [D11 gate](SPEC.md#d11-public-loop-and-admission-boundary)
+runs HTTPS workers inside the restored DD poll loop alongside Scriptw
+and streaming compression. It tests a scoped loopback relay, failed
+startup, saturation, disconnect, timeout, supervisor death and restart
+under a new signed policy. The required CI cases use independent SQLite
+backups. Add `--stock /absolute/path/to/out/dd_server` to use the pinned
+stock server’s live deploy and rollback backups. SQL access remains
+offline in the candidate. No public or production deployment is included.

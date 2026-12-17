@@ -1,0 +1,293 @@
+"""D11. DD public poll loop with restored routes, signed epochs and real HTTPS."""
+import argparse
+import base64
+from contextlib import ExitStack
+from dataclasses import dataclass
+import hashlib
+import http.client
+import os
+from pathlib import Path
+import select
+import signal
+import socket
+import struct
+import subprocess
+import sys
+import tempfile
+import time
+import zlib
+
+from managed import connect, context, issuer, post, retired, sign
+from peer import listener
+from reference import certificates, FIXED, PARTIAL
+from restart import Policy, Supervisor, durable
+from server_build import BUILD, shared, outbound, integrate, compile_server
+from native import build
+
+
+@dataclass
+class Stats:
+    served: int
+    started: int
+    emitted: int
+    timers: int
+    waits: int
+    parallel: int
+    cancelled: int
+    peak: int
+    parts: int
+    max_part: int
+    full: int
+    stopped: int
+    finished: int
+    blocked: int
+
+
+def terminate(proc):
+    if proc.poll() is None:
+        os.killpg(proc.pid, signal.SIGKILL)
+
+
+class Server:
+    def __init__(self, stack, binary, grant, key, floor, observed, image, budget=4500):
+        self.image = image
+        self.sock = stack.enter_context(listener())
+        events = []
+        for _ in range(17):
+            fd = os.eventfd(0, os.EFD_NONBLOCK | os.EFD_CLOEXEC)
+            stack.callback(os.close, fd)
+            events.append(fd)
+        self.stack = stack
+        self.events = events
+        self.grant = grant
+        self.floor = floor
+        self.observed = observed
+        self.key = key
+        self.binary = binary
+        self.budget = budget
+
+    def advance(self, epoch, artifact, *, interrupt=False, reject=False):
+        assert epoch == self.floor
+        control, child = socket.socketpair()
+        # A separate process owns the sole live end of the control link.
+        # Its death must be visible even when all workers are blocked.
+        with control:
+            self.supervisor = self.stack.enter_context(subprocess.Popen(
+                [sys.executable, "-c", "import sys; sys.stdin.buffer.read(1)"],
+                stdin=subprocess.PIPE, pass_fds=(control.fileno(),)))
+        self.stack.callback(lambda: self.supervisor.kill() if self.supervisor.poll() is None else None)
+        header = struct.pack("<q", self.observed)+hashlib.sha256(artifact).digest()
+        header += hashlib.sha256(self.image).digest()
+        args = [self.binary, "--allow-files", ".", "--", ".", str(epoch), self.key,
+                str(self.sock.getsockname()[1]), str(self.budget), base64.b64encode(header).decode(),
+                "goose-managed", *map(str, self.events)]
+        with child:
+            self.proc = self.stack.enter_context(subprocess.Popen(
+                args, cwd=self.grant, stdin=child, stdout=subprocess.PIPE, pass_fds=self.events,
+                start_new_session=True))
+        self.stack.callback(terminate, self.proc)
+        if interrupt:
+            self.supervisor.kill()
+            assert self.supervisor.wait(timeout=5) == -signal.SIGKILL
+        assert select.select([self.proc.stdout], [], [], 30)[0], "no ready event"
+        line = self.proc.stdout.readline()
+        if reject or interrupt:
+            assert not line and self.proc.wait(timeout=8) == 2, (line, self.proc.poll())
+            assert not select.select([self.sock], [], [], 0)[0]
+            return
+        assert line, ("startup failed", self.proc.wait(timeout=5))
+        self.port, size = map(int, line.split())
+        assert 65536 < size <= 4*48*49152
+        assert self.image == (self.grant/"control.db").read_bytes()
+
+    def stop(self):
+        if self.supervisor.poll() is None:
+            self.supervisor.stdin.close()
+            assert self.supervisor.wait(timeout=4) == 0
+        assert self.proc.wait(timeout=12) == 0
+        self.stats = Stats(*map(int, self.proc.stdout.read().split()))
+        assert self.stats.max_part <= 65536 and self.stats.peak <= 65536
+        assert self.image == (self.grant/"control.db").read_bytes()
+        assert not select.select([self.sock], [], [], 0)[0], "extra upstream connect"
+        print("joined", self.stats, flush=True)
+
+
+def relay(ev, server, root, slow=False):
+    sock = ev.request(server.port, "relay", body=b"a\0b", slow=slow)
+    peer = connect(server.sock, context(root))
+    post(peer)
+    return sock, peer
+
+
+def incomplete(reply):
+    try:
+        reply.read()
+    except http.client.IncompleteRead:
+        return
+    raise AssertionError("unexpected successful terminator")
+
+
+def reset(sock):
+    sock.setsockopt(socket.SOL_SOCKET, socket.SO_LINGER, struct.pack("ii", 1, 0))
+    sock.close()
+
+
+def chunks(data):
+    return f"{len(data):x}\r\n".encode() + data + b"\r\n"
+
+
+CHUNKED = b"HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n"
+
+
+def streams(ev, server, root):
+    assert ev.read(server.port, "ok") == b"second-version"
+    ev.read(server.port, "relay", 404, host="internal.example.com", body=b"x")
+    ev.read(server.port, "relay", 404, host="unknown.example.com", body=b"x")
+    assert not select.select([server.sock], [], [], 0)[0]
+    sock, peer = relay(ev, server, root)
+    with sock, peer:
+        peer.sendall(CHUNKED + chunks(ev.FIRST))
+        with ev.response(sock) as reply:
+            assert reply.chunked and reply.read(len(ev.FIRST)) == ev.FIRST
+            # The upstream has not even sent the tail yet. Exercise a
+            # restored Scriptw guest and the shared codec pool concurrently.
+            with ev.request(server.port, "stream", "gzip") as s, ev.response(s) as guest:
+                assert guest.chunked and guest.getheader("Content-Encoding") == "gzip"
+                assert zlib.decompress(guest.read(), 31) == ev.FIRST + ev.TAIL
+            data = ev.BLOCK * 12
+            peer.sendall(chunks(data) + b"0\r\n\r\n")
+            assert reply.read() == data
+    sock, peer = relay(ev, server, root)
+    with sock, peer:
+        peer.sendall(CHUNKED + chunks(b"prefix"))
+        with ev.response(sock) as reply:
+            assert reply.read(6) == b"prefix"
+            peer.sendall(b"invalid\r\n")
+            incomplete(reply)
+    sock, peer = relay(ev, server, root)
+    with sock, peer:
+        peer.sendall(b"HTTP/1.1 200 OK\r\nContent-Length: 8388609\r\n\r\n")
+        with ev.response(sock, 500) as reply:
+            assert b"upstream failed" in reply.read()
+    print("ok restored route, concurrent gzip guest, incremental 384 KiB HTTPS, malformed tail, bound")
+
+
+def stop_cases(ev, server, root):
+    sock, peer = relay(ev, server, root, slow=True)
+    peer.sendall(CHUNKED + chunks(ev.BLOCK * 10))
+    with ev.response(sock) as reply:
+        assert reply.read(1) == ev.BLOCK[:1]
+        time.sleep(.15)
+        assert ev.read(server.port, "ok") == b"second-version"
+        reset(sock)
+    # The peer can have unread encrypted records when the relay cancels.
+    retired(peer)
+    sock, peer = relay(ev, server, root)
+    with sock:
+        peer.sendall(CHUNKED + chunks(b"a"))
+        with ev.response(sock) as reply:
+            assert reply.read(1) == b"a"
+            incomplete(reply)
+    retired(peer)
+    print("ok downstream reset, upstream stall deadline and continued service")
+
+
+def saturation(ev, server, root, stack):
+    old = []
+    for _ in range(4):
+        sock, peer = relay(ev, server, root)
+        stack.enter_context(sock)
+        peer.sendall(CHUNKED + chunks(b"a"))
+        resp = stack.enter_context(ev.response(sock))
+        assert resp.read(1) == b"a"
+        old.append((peer, resp))
+    for _ in range(12):
+        stack.enter_context(ev.request(server.port, "relay", body=b"a\0b"))
+    ev.read(server.port, "relay", 503, body=b"a\0b")
+    return old
+
+
+def cases(ev, binary, writer, root):
+    certificates(root)
+    keys = [issuer(root, name+".key") for name in ("first", "second")]
+    current, rollback = [Policy(i, public, sign(key, (root/"ca.pem").read_bytes(), i))
+                         for i, (key, public) in enumerate(keys, 10)]
+    with ExitStack() as stack:
+        def launch(resources, exe, grant, key, floor, observed):
+            image = root / ("second-version" if floor == 10 else "first-version")
+            durable(grant, "control.db", image.read_bytes())
+            return Server(resources, exe, grant, key, floor, observed, image.read_bytes(), budget=3500)
+
+        host = Supervisor(stack, root, writer, binary, current, controller=launch)
+        durable(host.grant, "managed.bin", current.blob)
+        for interrupt in (False, True):
+            with ExitStack() as startup:
+                candidate = launch(startup, binary, host.grant, current.signer, 10, int(time.time()))
+                if not interrupt:
+                    durable(host.grant, "control.db", (root/"first-version").read_bytes())
+                candidate.advance(10, current.blob, interrupt=interrupt, reject=not interrupt)
+        print("ok unapproved backup and interrupted startup before public readiness")
+        assert host.activate(current)
+        server = host.running
+        streams(ev, server, root)
+        stop_cases(ev, server, root)
+        old = saturation(ev, server, root, stack)
+        slow = stack.enter_context(ev.request(server.port, "bulk", "gzip", ev.BLOCK, slow=True))
+        parked = stack.enter_context(ev.response(slow))
+        assert parked.read(1)
+        time.sleep(.12)
+        # Only the control owner is killed. DD must stop and join its own
+        # workers without help from the next generation or any new client.
+        server.supervisor.kill()
+        assert server.supervisor.wait(timeout=5) == -signal.SIGKILL
+        assert server.proc.wait(timeout=12) == 0
+        for peer, reply in old:
+            retired(peer)
+            incomplete(reply)
+        assert not host.activate(rollback, confirm=False)
+        assert host.running is None
+        assert server.stats.full == 16 and server.stats.stopped >= 16
+        assert server.stats.parts >= 13 and server.stats.blocked > 0
+        assert server.stats.started >= 2 and server.stats.timers and server.stats.emitted
+        assert server.stats.waits and server.stats.cancelled
+        incomplete(parked)
+        assert not host.activate(current)
+        assert host.proposal[:113] == rollback.record(1)[:113]
+        host.anchor, host.proposal = host.proposal, None
+        assert host.activate(rollback)
+        server = host.running
+        assert ev.read(server.port, "ok") == b"first-version"
+        assert not select.select([server.sock], [], [], 0)[0]
+        sock, peer = relay(ev, server, root)
+        with sock, peer:
+            peer.sendall(FIXED)
+            with ev.response(sock) as reply:
+                assert reply.read() == b"x\0y"
+        host.drain()
+        assert server.stats.finished == 1
+        print("ok supervisor SIGKILL with 16 transfers, confirmed restart and route rollback without replay")
+
+
+def main():
+    if not __debug__:
+        raise SystemExit("Tests require assertions")
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--profile", choices=("fast", "release"), required=True)
+    parser.add_argument("--stock", type=Path)
+    args = parser.parse_args()
+    writer = build(args.profile, "state")
+    with tempfile.TemporaryDirectory(dir=BUILD) as tmp:
+        work = Path(tmp)
+        ev, entry, _ = shared(work)
+        outbound(entry.parent)
+        integrate(entry)
+        binary = compile_server(args.profile, entry)
+        command = ["/usr/bin/python3", "-B", Path(__file__).with_name("images.py"), entry.parent, work]
+        if args.stock:
+            command.append(args.stock)
+        subprocess.run(command, check=True, timeout=120)
+        cases(ev, binary, writer, work)
+
+
+if __name__ == "__main__":
+    main()

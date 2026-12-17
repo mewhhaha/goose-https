@@ -64,7 +64,7 @@ Run `tests/dd/compare.py` in both profiles. See P4 for the staged pool,
 separate startup and queue limits, and shutdown.
 
 The [reproducer](tests/dd/thread_probe.py) runs a typed queue on the
-private [goose-linux L21 scheduler](https://github.com/mewhhaha/goose-linux/blob/759659c856050f2e190236805a83abcc06685e79/SPEC.md).
+private [goose-linux L21 scheduler](https://github.com/mewhhaha/goose-linux/blob/3d2a742e0afb2fb75d0a230410420bb6f2d08376/SPEC.md).
 Its Linux clone workers have separate Wasm memories. This does not
 establish shared-memory threading or DD notification-loop correctness.
 
@@ -96,7 +96,7 @@ goosew tests/dd/thread_marker.goose --target wasm-direct --wasm-memory64 --wasm-
 wtime-aot build/marker.wasm --backend x64 -o build/marker
 ```
 
-The third linker loads [goose-linux L21](https://github.com/mewhhaha/goose-linux/tree/759659c856050f2e190236805a83abcc06685e79)
+The third linker loads [goose-linux L21](https://github.com/mewhhaha/goose-linux/tree/3d2a742e0afb2fb75d0a230410420bb6f2d08376)
 in a fresh build tree. [affinity.py](tests/dd/affinity.py) uses an independent
 memory64 import fixture to prevent folding of the single-program expression.
 Require rejection of the wrong i32 result signature and successful i64
@@ -123,7 +123,7 @@ and clean shutdown with its notification mechanism before claiming parity.
 
 ### P4. Full DD worker startup and queues
 
-The shared [goose-linux L21 runner](https://github.com/mewhhaha/goose-linux/tree/759659c856050f2e190236805a83abcc06685e79)
+The shared [goose-linux L21 runner](https://github.com/mewhhaha/goose-linux/tree/3d2a742e0afb2fb75d0a230410420bb6f2d08376)
 accepts a 262,144-byte packed startup snapshot. Ordinary queue packets
 remain capped at 65,536 bytes. The compiled DD worker captured 156,171
 bytes in both profiles at [2ff41ea](https://github.com/mewhhaha/goose-https/tree/2ff41ea73d826207d7927d67f47991ac834d5073).
@@ -200,14 +200,14 @@ trusted runner's socket imports to untrusted Wasm.
 | F1 | Select the established adapter before dispatch for rollback or when the caller requires other decoding or system trust. Policy applies to both. Reject unknown modes. No replay on a handshake, HTTP, I/O or decoding failure. Verify the old path with the same local peer. | tests/dd/compare.py observes per-process legacy dispatch counts and rejects extra connections, including after failures. It verifies timeout and cancel errors through the selected fallback. Production switch and default trust-store success remain open |
 | B1 | Match request, listener, CA, TLS version, HTTP version, body and connection lifetime. Measure fresh processes separately from repeated transfers in persistent processes. Validate every result. Disclose remaining differences and unsupported reuse. | tests/dd/bench.py in both profiles. See BENCHMARKS.md for the matched cold and warm results. TLS pooling excluded |
 
-Use [goose-linux L2–L4](https://github.com/mewhhaha/goose-linux/blob/759659c856050f2e190236805a83abcc06685e79/SPEC.md)
+Use [goose-linux L2–L4](https://github.com/mewhhaha/goose-linux/blob/3d2a742e0afb2fb75d0a230410420bb6f2d08376/SPEC.md)
 for nonblocking connect, SO_ERROR, bounded borrowed reads and writes, poll,
 negative errno and descriptor ownership. The trusted runner is built with
 the pinned wtime source. Avoid a second syscall layer here.
 
 ### D3. Bounded content decoding at the worker boundary
 
-The private [goose-codecs C14–C17 snapshot](https://github.com/mewhhaha/goose-codecs/tree/056a41653e488c33ee757451979fecb775c7cc93)
+The private [goose-codecs C14–C17 snapshot](https://github.com/mewhhaha/goose-codecs/tree/012edfff58c2eda1e311004977ad879ee9cda534)
 provides the readers. The DD host owns negotiation and draining. Verify its unchanged source digests
 before building. The standalone TLS and framing APIs return representation
 bytes. Only the opt-in DD adapter decodes them. The host can explicitly
@@ -352,7 +352,7 @@ arbitrary server response. Keep system trust on the established path.
 
 **Scope.** Only the trusted test supervisor selects `goose-bundle` and
 grants a dedicated directory. Apply DD policy first. Open the fixed leaf
-`ca-certificates.crt` with the unchanged [goose-linux L8 file API](https://github.com/mewhhaha/goose-linux/blob/759659c856050f2e190236805a83abcc06685e79/src/linux/file.goose).
+`ca-certificates.crt` with the unchanged [goose-linux L8 file API](https://github.com/mewhhaha/goose-linux/blob/3d2a742e0afb2fb75d0a230410420bb6f2d08376/src/linux/file.goose).
 Require a regular file, no final symlink, a read-only handle, exact size
 through EOF and closed descriptors. Require a trusted local directory
 and atomic replacement of immutable files. Same-size in-place mutation,
@@ -887,3 +887,63 @@ retire or cancel old work, collect bounded messages and join all owners
 before opening the next generation. Test queued work, backpressure,
 disconnected clients, stalled peers and deadlines. A restored database
 is never authority for a new trust policy. No automatic replay.
+
+#### D11 public loop and admission boundary
+
+Run `python3 -B tests/dd/lifecycle.py --profile fast` and repeat with
+`--profile release`. CI requires both. Use Debian 13 x64 with
+`/usr/bin/python3` linked to the tested SQLite 3.46.1 source ID. The
+[builder](tests/dd/server_build.py) verifies [shared snapshots](vendor/server/README.md)
+before staging the pinned DD and Scriptw sources. Only the trusted host
+and build-time linker use the large sparse memory and instruction limits
+from the Linux build. Guest limits stay unchanged. All candidate execution
+uses direct Wasm64 and the native wtime-aot backend.
+
+The required CI input is a pair of independent SQLite Online Backups made
+from DD's own schema, active lookup and real Scriptw source. For the
+additional stock admin handoff run each profile with
+`--stock /absolute/path/to/out/dd_server`. Require the L26 Debian binary
+SHA-256 `38ab9ebcaff9c8696d4026b0a59167ed4518f2dcd498faa689808e5cb3a86179`.
+The [stock fixture](vendor/server/linux/integration/test_handoff.py)
+deploys two public versions and a private route over loopback, confirms
+the live public result, takes an isolated backup, invokes admin rollback
+and takes a second backup. Never run the native builder for the candidate.
+CI without this binary does not establish the stock admin handoff.
+
+D10 commits a new signed epoch even for a rollback to an older Scriptw
+deployment. The private launcher also pins the exact expected backup
+digest independently of the writable store. Require the generation,
+signed authorization, live supervisor and route image to pass before
+listening. Read only the validated bytes. Reject a different, otherwise
+valid backup. Production must durably bind this deployment decision to
+the external authority. Fixture process arguments and ephemeral launch
+state do not provide that service.
+
+Use DD's restored public lookup, request parser, poll loop, connection
+pool, Scriptw suspend and resume, lane-owned compression, D9 transfer
+queue, completion branch and joined shutdown in one server. A fixture-only
+`POST /relay` on the public `fixture` worker maps to realm 7, a fixed
+loopback TLS endpoint, explicit DD egress rules and an identity POST.
+The route intercepts after public lookup. Normal Scriptw requests still
+execute their restored program. This does not implement a general guest
+fetch API. Streaming is limited to a single nonpersistent downstream
+request with 1–40,960 input bytes, a 200 identity upstream response and
+the 8 MiB framing cap. Do not forward arbitrary fields. Deny new work on
+loss of the supervisor or expiry of the 30-second trusted time sample.
+A new launch supplies fresh time. The D9 JSON result limit remains intact.
+
+| Requirement | Evidence in [lifecycle.py](tests/dd/lifecycle.py) |
+| --- | --- |
+| Admission | Refuse a mismatched image and loss of control during startup before readiness. Private and unknown hosts produce 404 and no outbound connection |
+| Incremental delivery | Read a verified prefix before the peer sends the tail. Run the restored gzip guest concurrently. Require exact binary content for another 384 KiB, a failed oversized length and no terminator for malformed framing |
+| Ownership | Match transfer ID, slot, worker and tagged socket. Each of four workers may offer one part up to 49,152 bytes. Return credit only after the public write drains or cancellation is signalled. Require the actual encoded frame to fit 65,536 bytes |
+| Expiry and disconnect | Include queue time in the monotonic deadline. Require an upstream stall to truncate the stream. Reset a backpressured client and require upstream closure and continued service |
+| Drain | Fill all 16 transfers, reject the seventeenth, block a gzip writer and kill the sole control-link owner. Require four upstream closures, no extra connection, no queued replay, terminal slot accounting, zero pins, joined transfer, Scriptw and codec workers, and no live public connections |
+| Replacement | Withhold activation confirmation, refuse the prior generation, then confirm independently and restore the older deployment under a new key. Only a new explicit request may reach the peer |
+
+These cases use a control-link owner separate from the test coordinator.
+They do not prove recovery after physical machine failure or loss of the
+external authority. The staged public loop omits live SQL, the private
+admin listener, full JS delivery, unrelated DD services and arbitrary
+destinations. Production activation, reliable time refresh, performance
+under representative load and independent review remain open.

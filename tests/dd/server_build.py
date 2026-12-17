@@ -1,0 +1,171 @@
+"""Compose the shared L25/C32 stages and D9 worker in one trusted DD host."""
+from pathlib import Path
+import shutil
+import subprocess
+import sys
+import tempfile
+import time
+
+from native import BUILD, GOOSEW, ROOT, linker
+from stage import stage_worker
+import affinity
+
+VENDOR = ROOT / "vendor"
+SHARED = VENDOR / "server"
+
+
+def shared(work):
+    for pkg in (SHARED, VENDOR/"goose-linux", VENDOR/"goose-codecs"):
+        subprocess.run(["sha256sum", "--quiet", "-c", "SHA256SUMS"], cwd=pkg, check=True)
+    linux, codecs = work / "linux-host", work / "codec-host"
+    for package, dest, name in (("linux", linux, "linux"), ("codecs", codecs, "codecs")):
+        shutil.copytree(SHARED / package, dest)
+        (dest / "src").mkdir()
+        (dest / "src" / name).symlink_to(VENDOR / ("goose-"+package) / name)
+        sys.path.insert(0, str(dest / "integration"))
+    import guest_stream
+    import test_routes
+    import test_event
+    import full_dd
+    # Replace only private git archive acquisition with verified local
+    # snapshots. The DD and Scriptw archive digests are checked upstream.
+    if (guest_stream.archive_linux.__globals__["LINUX"] != "3d2a742e0afb2fb75d0a230410420bb6f2d08376"
+            or test_event.dd.SQLITE_PIN != "dbe93e56f897e47c2c8084ce982a833032fb070b"):
+        raise ValueError("shared fixture pins changed")
+    guest_stream.archive_linux = lambda work, checkout: linux
+    test_routes.install_sqlite = lambda src, checkout: shutil.copytree(
+        SHARED / "sqlite", src, dirs_exist_ok=True)
+    full_dd.OUT = test_event.dd.OUT = BUILD / "server-inputs"
+    return guest_stream.stage(work, linux, sqlite=SHARED/"sqlite")
+
+
+def outbound(src):
+    sys.path.insert(0, str(ROOT / "scripts"))
+    import prepare
+    prepare.prepare()
+    stage_worker(session=True, managed=True)
+    names = [p.name for p in (ROOT/"src").glob("*.goose")]
+    for pkg, sha in prepare.PINS.items():
+        names += [n for n, _ in prepare.snapshot(pkg, sha)]
+    for name in names + [k+".goose" for k in ("slots", "pump", "worker_entry", "worker_http",
+                                             "worker_host", "worker_tcp", "content", "trust",
+                                             "publication", "fallback")]:
+        text = (BUILD/name).read_text().replace("import ascii;", "import platform.ascii;")
+        if name in ("worker_entry.goose", "worker_http.goose"):
+            text = text.replace("namespace client;", "namespace outboundclient;").replace(
+                "client::", "outboundclient::")
+        if (src / name).exists():
+            raise ValueError(f"unexpected shared module {name}")
+        (src / name).write_text(text)
+
+
+def compile_server(profile, entry):
+    subprocess.run([sys.executable, ROOT / "tests/check-tools.py"], check=True)
+    opt = "-O0" if profile == "fast" else "-O2"
+    binary = BUILD / ("event-https-" + profile)
+    wasm = binary.with_suffix(".wasm")
+    begin = time.perf_counter()
+    subprocess.run([GOOSEW, entry, "--target", "wasm-direct", "--no-daemon",
+                    "--wasm-memory64", "--wasm-max-pages", "1048576", opt, "-o", wasm],
+                   check=True, timeout=240)
+    middle = time.perf_counter()
+    with tempfile.TemporaryDirectory(dir=BUILD) as tmp:
+        driver = linker(Path(tmp), opt, bindings=affinity.install, large=True)
+        flags = ["--baseline"] if profile == "fast" else []
+        subprocess.run([driver, wasm, "--backend", "x64", "--guard-pages",
+                        *flags, "-o", binary], check=True, timeout=240)
+    print("server", profile, "goosew", round(middle-begin,3), "wtime-aot including linker",
+          round(time.perf_counter()-middle,3), "seconds", binary.stat().st_size, "bytes", flush=True)
+    return binary
+
+
+def integrate(entry):
+    """Install the test-only route and barrier at the existing scheduler boundaries."""
+    from event_loop import block, replace
+    src = entry.parent
+    here = Path(__file__).parent
+    slots = src / "slots.goose"
+    text = slots.read_text()
+    receipts = (here / "managed_queue.goose").read_text()
+    (src / "relay_queue.goose").write_text((here / "relay_queue.goose").read_text() + receipts)
+    text = replace(text, receipts, "")
+    # Before the listener opens, create all four owners so no listener or
+    # accepted socket can be inherited across a generation boundary.
+    startup = block(text, "    if transfer_threads.len == 0 {", "    var slot = 0;")
+    text = replace(text, startup, "    assert(transfer_threads.len == 4);\n")
+    text += "\nfn start_transfers() {\n    qlimit<RelayPart>(4);\n" + startup + "}\n"
+    text = replace(text, "struct Transfer {", "struct Transfer {\n    expires: i64 = 0,")
+    text = replace(text, "var task = Transfer { realm:", "var task = Transfer { expires:relay_expiry, realm:")
+    text = replace(text, "        let rules = task.bytes", """        relay_owner = RelayPart { slot:task.slot, serial:task.serial, lane:lane, .. };
+        relay_expiry = task.expires;
+        relay_wake = ddhost::option(8,2147483647);
+        let rules = task.bytes""")
+    text = replace(text, "        previous = task.serial;", """        assert(lease.fd < 0);
+        c.streaming = false;
+        previous = task.serial;""")
+    slots.write_text("import relay_queue;\n"+text)
+
+    tcp = src / "worker_tcp.goose"
+    text = replace(tcp.read_text(), "    let ok = pump(", "    c.streaming = true;\n    let ok = pump(")
+    text = replace(text, "    let deadline = clock_ns() + budget * 1000000;",
+                   """    let deadline = min(relay_expiry,clock_ns() + budget * 1000000);
+    if clock_ns() >= deadline || linux::wait_one(0,linux::READ,0) != 0 {
+        https::stop(c,true);
+        error.append("cancelled");
+        return false;
+    }""")
+    text = replace(text, "            let n = linux::write(fd, out[sent..]);",
+                   """            if linux::wait_one(0,linux::READ,0) != 0 { error.append("cancelled"); return false; }
+            let n = linux::write(fd, out[sent..]);""")
+    text = replace(text, "        if c.state >= 0 && !coding::drain_content(body, br, zs, c, cancel, deadline, error) {",
+                   """        if c.state >= 0 && (!coding::drain_content(body, br, zs, c, cancel, deadline, error) ||
+            body.kind != 0 || !offer_part(c,cancel)) {""")
+    tcp.write_text("import relay_queue;\n"+text)
+    text = entry.read_text()
+    for old, new in [
+        ("fn dd_notify() { assert(linux::notify(wake) == 0); }", ""),
+        ("    // Direct Scriptw responses", """    if req_path == "/relay" && worker_idx == rt_find_worker("fixture") {
+        relay_begin(cidx,req);
+        return;
+    }
+    // Direct Scriptw responses"""),
+        ("    let db, err = sqlite::open(image);",
+         """    let digest = bignum::sha256(image[..]);
+    if digest[..] != route_pin[..] { return false; }
+    let db, err = sqlite::open(image);"""),
+        ('    g_srv.public_listener = tcp::listen("127.0.0.1:0");',
+         """    if linux::wait_one(0,linux::READ,0) != 0 {
+        stop_transfers();
+        stop_pool();
+        script_shutdown();
+        exit(2);
+    }
+    g_srv.public_listener = tcp::listen("127.0.0.1:0");"""),
+        ("    let expected = setting(1);", "    if !start_generation() { exit(2); }"),
+        ("    g_srv.script_timeout_ms = setting(2);", "    g_srv.script_timeout_ms = setting(5);"),
+        ("    wake = linux::wakeup();", "    wake = ddhost::option(8,2147483647);"),
+        ("    init_fetches();", "    init_fetches();\n    start_transfers();"),
+        ("    write_stdout(line);\n        var poll", "    write_stdout(line);\n    flush_stdout();\n    var poll"),
+        ("        tcp::watch(poll, g_srv.public_listener, false);", """        if !stopping {
+            tcp::watch(poll,0,false);
+            tcp::watch(poll,g_srv.public_listener,false);
+        }"""),
+        ("        let n = tcp::wait(poll, wait_ms);", """        wait_ms = relay_watch(poll,wait_ms);
+        let n = tcp::wait(poll, wait_ms);
+        // Observe control loss before processing any newly readable client.
+        if !stopping && linux::wait_one(0,linux::READ,0) != 0 { begin_drain(); }"""),
+        ("            if h == g_srv.public_listener {", """            if stopping || relay_ready(h,flags) { continue; }
+            if h == g_srv.public_listener {"""),
+        ("        if served >= expected && g_fetch.active == 0 && pool_active_count(g_pool) == 0 { break; }",
+         """        relay_pump();
+        if stopping && transfer_count == 0 && g_fetch.active == 0 && g_encoding.pending == 0 { break; }"""),
+        ("    assert(served == expected && g_fetch.active == 0 && g_fetch.input_bytes == 0);\n    tcp::close(g_srv.public_listener);",
+         """    assert(stopping && transfer_count == 0 && g_fetch.active == 0 && g_fetch.input_bytes == 0);
+    assert(finished == transfer_seq && js_slots[7].pins == 0);
+    for c, idx in g_pool.conns { if c.active { pool_close_conn(g_pool,idx); } }
+    stop_transfers();
+    assert(pool_active_count(g_pool) == 0);"""),
+        ('cancelled," ",peak,"\\n");', '''cancelled," ",peak," ",parts_sent," ",max_part," ",full," ",stopped," ",finished," ",blocked,"\\n");'''),
+    ]:
+        text = replace(text, old, new)
+    entry.write_text(text + (here / "relay.goose").read_text())
