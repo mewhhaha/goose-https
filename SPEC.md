@@ -2099,7 +2099,7 @@ private evidence distinct. Live deployment remains out of scope.
 
 ### D34 Shared native registration
 
-Run D28 and D33 through the pinned Linux L56 selector in [DD_ABI.md](DD_ABI.md).
+Run D28 and D33 through the pinned Linux L59 selector in [DD_ABI.md](DD_ABI.md).
 Preserve Linux's import and compiler audit, static server usage, fragmented
 encoder probe, 32 registered replies, batched KV resume and cancellation
 of proposal 43 followed by readback of 42. Require all child processes to
@@ -2130,8 +2130,16 @@ activity, surviving child or outstanding service lease is acceptable.
 
 ### D37 Composed socket gate
 
-Require the [L56 socket variant](DD_ABI.md#d37-companion-socket-probe)
+Require the [L59 socket variant](DD_ABI.md#d37-companion-socket-probe)
 in addition to D34's registered KV run. Run the same D36 executable
 checks and the unmodified sibling socket suite on both profiles.
 Keep the guest's disposable write permissions separate. An HTTP-only
 link, a partial socket suite or an absent JS result must fail.
+
+### D38 Warm deployment and rollback
+
+Use [L59 and SQLite's nine-column historical lookup](DD_ABI.md#d38-shared-persistent-native-gate)
+in both profiles. Require the real private API, original deployment IDs,
+a drained live generation, independent stock recovery and the same full
+native executable for both the persistent selector and JS controls.
+Keep writable state confined to disposable fixtures.
