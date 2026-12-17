@@ -70,6 +70,9 @@ fn installed_anchor(cert: const x509::Cert&, now: i64) -> bool {
 // source key separately, and publish the time bounds and pool together.
 struct Snapshot {
     installed: bool = false,
+    generation: i64 = 0,
+    loaded: i64 = 0,
+    reuse_until: i64 = 9223372036854775807,
     valid_from: i64 = 0,
     valid_until: i64 = 9223372036854775807,
     pool: x509::CertPool = x509::new_pool(),
@@ -92,6 +95,8 @@ fn append_ca(encoded: const u8[:], now: i64, pending: Snapshot&) -> bool {
     if pending.installed {
         if !installed_anchor(cert, now) { return false; }
     } else if x509::check_issuer(cert, now, 0, x509::EKU_SERVER_AUTH) != x509::OK { return false; }
+    // Even unrelated live anchors conservatively bound the lease.
+    if cert.not_after >= now { pending.reuse_until = min(pending.reuse_until, cert.not_after); }
     pending.valid_from = max(pending.valid_from, cert.not_before);
     if !pending.installed { pending.valid_until = min(pending.valid_until, cert.not_after); }
     return x509::pool_add_cert(pending.pool, cert);
@@ -176,12 +181,14 @@ fn acquire(s: Snapshot&, key: u8[>..]&, explicit_dir: const u8[:], installed: bo
     directory.push(0);
     let split = directory.len;
     let now = time_ns() / 1000000000;
-    if s.installed == installed && key.len == split + pem.len &&
+    if now >= s.loaded && now <= s.reuse_until && s.installed == installed && key.len == split + pem.len &&
        key[..split] == directory[..] && key[split..] == pem[..] {
         return current(s, now);
     }
     var next = Snapshot {};
     next.installed = installed;
+    next.loaded = now;
+    next.generation = s.generation + 1;
     if !parse_bundle(pem[..], now, next) || !current(next, time_ns() / 1000000000) { return false; }
     // One serial owner. No call out to consumers until publication.
     key.clear();
@@ -194,7 +201,8 @@ fn acquire(s: Snapshot&, key: u8[>..]&, explicit_dir: const u8[:], installed: bo
 fn refresh(s: Snapshot&, key: u8[>..]&, explicit_dir: const u8[:], installed: bool,
            layout: const u8[:] = "", etc: const u8[:] = "/etc") -> bool {
     if acquire(s, key, explicit_dir, installed, layout, etc) { return true; }
-    s = Snapshot {};
+    let previous = s.generation;
+    s = Snapshot { generation: previous, .. };
     key.clear();
     return false;
 }

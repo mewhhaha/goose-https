@@ -82,7 +82,7 @@ def stage(build, *, reparse):
                         ("https::start_pool(", "start")],
         "https": [("tls::client_start(", "hello"),
                   ("c.cfg = tls::client_config_pool(", "roots")],
-        "worker_tcp": [("let fd = linux::start_connect(", "connect"),
+        "worker_tcp": [("let fd = if lease.fd", "connect"),
                        ("let count = linux::wait(", "poll"),
                        ("let n = linux::write(", "io"),
                        ("let n = linux::read(", "io"),

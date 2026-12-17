@@ -1,0 +1,176 @@
+"""Exercise one opt-in serial DD caller through the pinned transfer_one."""
+import argparse
+import json
+from pathlib import Path
+import select
+import socket
+import struct
+import subprocess
+import tempfile
+import time
+
+from bench import read_exact, resources
+from compare import expected_worker, payload
+from distro import package
+from native import build
+from peer import closed, context, listener, serve
+from persistent import connect, request
+from reference import FIXED, PARTIAL, URL, build_reference, certificates, oracle
+
+
+def check(binary, directory):
+    trust = directory / "trust"
+    trust.mkdir()
+    file = trust / "ca-certificates.crt"
+    ca = package()[2] + (directory / "ca.pem").read_bytes()
+    expected = expected_worker(oracle(directory, FIXED))
+    tls_error = {"error": "TLS verification or handshake failed"}
+
+    def publish(data):
+        pending = file.with_suffix(".new")
+        pending.write_bytes(data)
+        pending.replace(file)
+
+    publish(ca)
+    channel, child = socket.socketpair()
+    cancel, signal = socket.socketpair()
+    with listener() as sock, channel, child, cancel, signal:
+        command = [binary, "--allow-files", trust, "--", trust,
+                   "fixture.test:8443\nother.test:8443\n", "-", str(sock.getsockname()[1]),
+                   "1500", str(cancel.fileno()), "goose-installed"]
+        with subprocess.Popen(command, stdin=child, stdout=child, stderr=subprocess.PIPE,
+                              pass_fds=(cancel.fileno(),)) as proc:
+            child.close()
+            channel.settimeout(6)
+
+            def send(host="fixture.test"):
+                data = payload(URL.replace("fixture.test", host)).encode()
+                channel.sendall(struct.pack("<I", len(data)) + data)
+
+            def receive():
+                size, = struct.unpack("<I", read_exact(channel, 4))
+                assert 0 < size < 65536
+                result = json.loads(read_exact(channel, size))
+                assert not select.select([sock], [], [], 0)[0], "extra connect or replay"
+                return result
+
+            def success(peer=None, cert="leaf"):
+                send()
+                if peer is None:
+                    peer = connect(sock, context(directory, cert))
+                request(peer)
+                peer.sendall(FIXED)
+                assert receive() == expected
+                return peer
+
+            def ended(peer):
+                closed(peer)
+                peer.close()
+                assert resources(proc.pid)[0] == 5
+
+            try:
+                first = success()
+                success(first)
+                send("blocked.test")
+                assert receive() == {"error": "destination not allowed by egress_allow_hosts"}
+                ended(first)
+
+                old = success()
+                send("other.test")
+                serve(sock, context(directory), FIXED, reject=True, host="other.test")
+                assert receive() == tls_error
+                ended(old)
+
+                old = success()
+                publish(package()[2])
+                send()
+                serve(sock, context(directory), FIXED, reject=True)
+                assert receive() == tls_error
+                ended(old)
+                publish(ca)
+                old = success()
+                publish(ca + b"invalid")
+                send()
+                assert receive() == {"error": "missing trust roots"}
+                ended(old)
+                publish(ca)
+                print("ok serial DD policy, authority isolation, removed and malformed trust, no replay")
+
+                # A chain with an intermediate is valid but outside the
+                # direct-issuer lease. Each connection retires immediately.
+                for _ in range(2):
+                    ended(success(cert="chain"))
+                for kind in ("cancel", "timeout", "short", "conflict", "close"):
+                    peer = success()
+                    send()
+                    request(peer)
+                    if kind in ("cancel", "timeout", "short"):
+                        peer.sendall(PARTIAL)
+                        if kind == "cancel":
+                            signal.sendall(b"x")
+                        if kind == "short":
+                            peer.close()
+                        result = receive()
+                        if kind == "cancel":
+                            assert cancel.recv(1) == b"x"
+                            assert result == {"error": "cancelled"}
+                        elif kind == "timeout":
+                            assert result == {"error": "timeout"}
+                        else:
+                            assert result == {"error": "incomplete response"}, result
+                            continue
+                    elif kind == "conflict":
+                        peer.sendall(FIXED.replace(b"Content-Length: 3", b"Content-Length: 3\r\nContent-Length: 4"))
+                        assert receive() == {"error": "invalid or unsupported exchange"}
+                    else:
+                        peer.sendall(FIXED.replace(b"OK\r\n", b"OK\r\nConnection: close\r\n"))
+                        assert receive()["body_b64"] == expected["body_b64"]
+                    ended(peer)
+                print("ok serial DD intermediate, cancellation, timeout, EOF, framing and explicit close")
+
+                # Outstanding data between requests cannot supply the next
+                # result. Wait for a peer TLS shutdown before dispatch.
+                old = success()
+                old.sendall(FIXED)
+                old.shutdown(socket.SHUT_WR)
+                replacement = success()
+                old.close()
+                time.sleep(10.05)
+                fresh = success()
+                closed(replacement)
+                replacement.close()
+                print("ok unsolicited data retired, monotonic lease age, clock and expiry predicates")
+
+                # A fixed lease cannot carry a 65th request.
+                peer = fresh
+                for _ in range(63):
+                    success(peer)
+                send()
+                next_peer = connect(sock, context(directory))
+                closed(peer)
+                peer.close()
+                request(next_peer)
+                next_peer.sendall(FIXED)
+                assert receive() == expected
+                channel.shutdown(socket.SHUT_WR)
+                closed(next_peer)
+                next_peer.close()
+                assert not channel.recv(1) and proc.wait(timeout=5) == 0
+                assert not proc.stderr.read()
+                print("ok 64-request lease, guaranteed new handshake, clean shutdown")
+            finally:
+                if proc.poll() is None:
+                    proc.kill()
+
+
+if __name__ == "__main__":
+    if not __debug__:
+        raise SystemExit("Tests require assertions")
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--profile", choices=("fast", "release"), required=True)
+    binary = build(parser.parse_args().profile, "dd_serial")
+    build_reference()
+    with tempfile.TemporaryDirectory() as tmp:
+        directory = Path(tmp)
+        certificates(directory)
+        check(binary, directory)

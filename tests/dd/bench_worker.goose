@@ -4,6 +4,8 @@ import std;
 import os;
 import binary;
 import worker_http;
+import https;
+import worker_tcp;
 import fallback;
 
 fn size(frame: const u8[:], offset: i64, limit: i64) -> i64 {
@@ -12,7 +14,7 @@ fn size(frame: const u8[:], offset: i64, limit: i64) -> i64 {
     return n as i64;
 }
 
-fn transfer(frame: const u8[:]) {
+fn transfer(frame: const u8[:], c: https::Client&, lease: ddtcp::Lease&) {
     var req = client::Request { timeout_ms: size(frame, 0, 30000), follow: false, cancel_slot: 0 };
     var method: u8[>..] = [];
     var url: u8[>..] = [];
@@ -23,7 +25,10 @@ fn transfer(frame: const u8[:]) {
     assert(ddhost::exact(body, size(frame, 16, 8388608)));
     assert(url[..] == "https://fixture.test:8443/check?q=1");
     var res = client::Response {};
-    if !client::send(req, method[..], url[..], body[..], res) {
+    let ok = if lease.enabled {
+        client::dispatch(req, method[..], url[..], body[..], res, c, lease)
+    } else { client::send(req, method[..], url[..], body[..], res) };
+    if !ok {
         write_stderr(res.error[..]);
         exit(1);
     }
@@ -40,10 +45,15 @@ fn transfer(frame: const u8[:]) {
 }
 
 fn main() {
+    var setting: u8[>..] = [];
+    if arg_count() == 10 { arg(9, setting); }
+    var lease = ddtcp::Lease { enabled: setting[..] == "keep", .. };
+    var c = https::Client {};
     loop {
         var frame: u8[>..] = [];
         if !read_stdin(frame, 20) { break; }
         assert(frame.len == 20);
-        transfer(frame[..]);
+        transfer(frame[..], c, lease);
     }
+    ddtcp::release(lease, c);
 }

@@ -50,7 +50,7 @@ def linker(stage, opt, *, probe=False, bindings=None):
 def build(profile, name="worker", *, costs=False, control=None):
     subprocess.run([sys.executable, ROOT / "tests/check-tools.py"], check=True)
     subprocess.run([sys.executable, ROOT / "scripts/prepare.py"], check=True)
-    stage_worker()
+    stage_worker(session=name == "dd_serial")
     for package in ("goose-linux", "goose-codecs"):
         vendor = ROOT / "vendor" / package
         subprocess.run(["sha256sum", "-c", "SHA256SUMS"], cwd=vendor, check=True)

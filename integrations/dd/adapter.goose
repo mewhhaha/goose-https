@@ -50,6 +50,20 @@ fn request_fields(req: const Request&, fields: u8[>..]&) -> bool {
 }
 
 fn send(req: const Request&, method: const u8[:], url: const u8[:], body: const u8[:], res: Response&) -> bool {
+    var c = https::Client {};
+    var lease = ddtcp::Lease {};
+    return dispatch(req, method, url, body, res, c, lease);
+}
+
+fn dispatch(req: const Request&, method: const u8[:], url: const u8[:], body: const u8[:],
+            res: Response&, c: https::Client&, lease: ddtcp::Lease&) -> bool {
+    let ok = attempt(req, method, url, body, res, c, lease);
+    if !ok { ddtcp::release(lease, c); }
+    return ok;
+}
+
+fn attempt(req: const Request&, method: const u8[:], url: const u8[:], body: const u8[:],
+           res: Response&, c: https::Client&, lease: ddtcp::Lease&) -> bool {
     let host, port, target = endpoint(url);
     var fields: u8[>..] = [];
     if req.follow || !req.valid || port == 0 || !request_fields(req, fields) {
@@ -60,6 +74,7 @@ fn send(req: const Request&, method: const u8[:], url: const u8[:], body: const 
     // attempted transfer, including on certificate and content errors.
     var mode: u8[>..] = [];
     ddhost::mode(mode);
+    if lease.enabled && mode[..] != "goose-installed" { res.error.append("invalid lease policy"); return false; }
     if mode[..] == "deny-trust" { res.error.append("unsupported trust policy"); return false; }
     if mode[..] == "curl" || mode[..] == "decode" || mode[..] == "system" {
         if !http1::valid_fields(fields[..]) || body.len > http1::MAX_BODY ||
@@ -75,11 +90,15 @@ fn send(req: const Request&, method: const u8[:], url: const u8[:], body: const 
                    mode[..] == "goose-debian" || mode[..] == "goose-rhel";
     if mode[..] != "goose" && !advertise && !bundle { res.error.append("unknown transport"); return false; }
     if !ddhost::trust(mode[..]) { res.error.append("missing trust roots"); return false; }
-    var c = https::Client {};
     var out: u8[>..] = [];
-    https::start_pool(c, host, port, ddhost::snapshot.pool, method, target, fields[..], body, out, advertise);
+    if lease.enabled && ddtcp::prepare(lease, c, host, port, ddhost::option(4, 65535),
+                                       ddhost::snapshot.generation, ddhost::snapshot.reuse_until) {
+        https::again(c, host, port, method, target, fields[..], body, out);
+    } else {
+        https::start_pool(c, host, port, ddhost::snapshot.pool, method, target, fields[..], body, out, advertise, lease.enabled);
+    }
     var content = coding::Content {};
-    if !ddhost::drive(content, c, out, req.timeout_ms, req.cancel_slot, res.error) { return false; }
+    if !ddhost::drive(lease, content, c, out, req.timeout_ms, req.cancel_slot, res.error) { return false; }
     if c.state != https::COMPLETE {
         if c.state == https::TLS_ERROR { res.error.append("TLS verification or handshake failed"); }
         else if c.state == https::TRUNCATED { res.error.append("incomplete response"); }

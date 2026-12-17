@@ -1,5 +1,5 @@
-// Trusted, single-transfer Linux driver. Host owns route, cancel descriptor
-// and positive timeout in milliseconds. Driver owns only the new socket.
+// Trusted serial Linux driver. Each lease belongs to one host policy,
+// route, realm and client. The default closes the socket after one job.
 namespace ddtcp;
 import std;
 import os;
@@ -11,6 +11,49 @@ import codecs.zr.blocks;
 import linux.fd;
 import linux.tcp;
 import linux.poll;
+
+struct Lease {
+    enabled: bool = false,
+    fd: i64 = -1,
+    route: i64 = 0,
+    generation: i64 = 0,
+    observed: i64 = 0,
+    cutoff: i64 = 0,
+    uses: i64 = 0,
+}
+
+fn release(lease: Lease&, c: https::Client&) {
+    var alert: u8[>..] = [];
+    https::retire(c, alert);
+    if lease.fd >= 0 {
+        if alert.len > 0 { let _ = linux::write(lease.fd, alert[..]); }
+        let _ = linux::close(lease.fd);
+        lease.fd = -1;
+    }
+}
+
+fn within_window(lease: const Lease&, now: i64, ticks: i64, anchor_end: i64, peer_end: i64) -> bool {
+    return now > 0 && now >= lease.observed && now <= anchor_end &&
+           now <= peer_end && ticks < lease.cutoff;
+}
+
+fn prepare(lease: Lease&, c: https::Client&, host: const u8[:], port: i64, route: i64,
+           generation: i64, until: i64) -> bool {
+    let now = time_ns() / 1000000000;
+    if lease.fd >= 0 && lease.enabled && lease.uses < 64 &&
+       generation == lease.generation && route == lease.route && c.port == port &&
+       c.cfg.server_name[..] == host && https::can_reuse(c) &&
+       within_window(lease, now, clock_ns(), until, c.conn.peer_not_after) &&
+       linux::wait_one(lease.fd, linux::READ, 0) == 0 { return true; }
+    release(lease, c);
+    https::reset_retired(c);
+    lease.uses = 0;
+    lease.generation = generation;
+    lease.route = route;
+    lease.observed = now;
+    lease.cutoff = clock_ns() + 10000000000;
+    return false;
+}
 
 fn await_io(fd: i64, event: i64, cancel: i64, deadline: i64, error: u8[>..]&) -> bool {
     var set = linux::PollSet {};
@@ -61,7 +104,7 @@ fn pump(body: coding::Content&, br: brread::Reader&, zs: zsread::Reader&,
     }
 }
 
-fn exchange(body: coding::Content&, c: https::Client&, out: u8[>..]&, ip: const u8[:], port: i64,
+fn exchange(lease: Lease&, body: coding::Content&, c: https::Client&, out: u8[>..]&, ip: const u8[:], port: i64,
             cancel: i64, budget: i64, error: u8[>..]&) -> bool {
     let deadline = clock_ns() + budget * 1000000;
     // A queued task may have been cancelled before a worker picked it up.
@@ -73,13 +116,20 @@ fn exchange(body: coding::Content&, c: https::Client&, out: u8[>..]&, ip: const 
         if state < 0 { error.append("poll failed"); } else { error.append("cancelled"); }
         return false;
     }
-    let fd = linux::start_connect(ip, port);
+    let fd = if lease.fd >= 0 { lease.fd } else { linux::start_connect(ip, port) };
     if fd < 0 { https::stop(c, false); error.append("connect failed"); return false; }
     // Goose root readers live for exactly one exchange and cannot be nested.
     var br = brread::Reader { wire_left: http1::MAX_BODY, room: http1::MAX_BODY, .. };
     var zs = zsread::Reader { wire_left: http1::MAX_BODY, room: http1::MAX_BODY, .. };
     let ok = pump(body, br, zs, fd, cancel, deadline, c, out, error);
-    let _ = linux::close(fd);
+    lease.fd = fd;
+    lease.uses += 1;
+    if !ok || !lease.enabled || !https::can_reuse(c) { release(lease, c); }
+    else {
+        let completed = time_ns() / 1000000000;
+        if completed < lease.observed { release(lease, c); }
+        else { lease.observed = completed; }
+    }
     if !ok { coding::abort_content(body, br, zs); https::stop(c, true); }
     return ok;
 }

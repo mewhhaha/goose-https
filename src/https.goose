@@ -1,10 +1,11 @@
-// A single TLS 1.3 exchange. The caller owns transport, deadlines and
+// Serial TLS 1.3 exchanges. The caller owns transport, deadlines and
 // cancellation. Consume every output batch in order before feeding more.
 namespace https;
 import std;
 import http1;
 import handshake;
 import pool;
+import asn1;
 import tls;
 
 let NEW: i64 = 0;
@@ -25,6 +26,8 @@ let STREAM_ERROR: i64 = -7;
 root struct Client {
     state: i64 = NEW,
     streaming: bool = false,
+    persistent: bool = false,
+    port: i64 = 0,
     upload_left: i64 = 0,
     response: http1::Decoder = http1::Decoder {},
     pending: u8[>..] = [],
@@ -78,12 +81,58 @@ fn begin(c: Client&, host: const u8[:], roots_der: const u8[:], method: const u8
 // and still verifies the peer and path on every handshake.
 fn start_pool(c: Client&, host: const u8[:], port: i64, roots: const x509::CertPool&,
               method: const u8[:], target: const u8[:], fields: const u8[:], body: const u8[:],
-              out: u8[>..]&, advertise_codings: bool = false) -> i64 {
+              out: u8[>..]&, advertise_codings: bool = false, persistent: bool = false) -> i64 {
     if c.state != NEW { return c.state; }
-    if !http1::encode(method, host, port, target, fields, body, c.pending, advertise_codings) {
+    if !http1::encode(method, host, port, target, fields, body, c.pending, advertise_codings, persistent) {
         return finish(c, BAD_REQUEST, out);
     }
+    c.port = port;
+    c.persistent = persistent;
     return begin_pool(c, host, roots, method, out);
+}
+
+// The host must independently check the route, owner, trust generation,
+// elapsed time, egress policy and socket quiescence before another request.
+fn can_reuse(c: const Client&) -> bool {
+    if !c.persistent || c.streaming || c.state != COMPLETE || c.response.retire ||
+       c.response.head || c.response.chunked || c.response.status != 200 ||
+       !tls::connected(c.conn) || !tls::peer_verified(c.conn) || c.conn.wiped ||
+       c.conn.inbuf.len != 0 || c.conn.hs.len != 0 { return false; }
+    // The pinned verifier exposes leaf expiry. Until it also exposes the
+    // path expiry, reuse only a single leaf issued directly by a trust root.
+    let leaf, ok = asn1::read(c.conn.chain, 0, c.conn.chain.len);
+    return ok && leaf.end == c.conn.chain.len;
+}
+
+// Retire an idle connection or abandon an incomplete one. Only complete
+// requests may emit a best-effort closing alert. Never flush queued data.
+fn retire(c: Client&, alert: u8[>..]&) {
+    if c.state == COMPLETE { tls::close(c.conn, alert); }
+    if c.state != NEW && !c.conn.wiped { tls::wipe(c.conn); }
+    c.persistent = false;
+}
+
+fn reset_retired(c: Client&) {
+    if c.state == NEW { return; }
+    assert(c.conn.wiped && !c.streaming);
+    c.conn = tls::new_conn(false, 0);
+    c.response = http1::Decoder {};
+    c.pending.clear();
+    c.state = NEW;
+}
+
+fn again(c: Client&, host: const u8[:], port: i64, method: const u8[:], target: const u8[:],
+         fields: const u8[:], body: const u8[:], out: u8[>..]&) -> i64 {
+    if !can_reuse(c) || c.cfg.server_name[..] != host || port != c.port ||
+       !http1::encode(method, host, port, target, fields, body, c.pending, false, true) {
+        return finish(c, BAD_REQUEST, out);
+    }
+    c.response = http1::Decoder {};
+    c.response.head = method == "HEAD";
+    if !tls::send(c.conn, c.pending[..], out) { return finish(c, TLS_ERROR, out); }
+    c.pending.clear();
+    c.state = READING;
+    return c.state;
 }
 
 fn begin_pool(c: Client&, host: const u8[:], roots: const x509::CertPool&, method: const u8[:],
@@ -140,7 +189,11 @@ fn feed(c: Client&, input: const u8[:], out: u8[>..]&) -> i64 {
         let phase = http1::feed(c.response, app[..]);
         if c.state == UPLOADING && c.response.status >= 200 { c.state = READING; }
         if phase == http1::FAILED { return finish(c, BAD_RESPONSE, out); }
-        if phase == http1::DONE { return finish(c, COMPLETE, out); }
+        if phase == http1::DONE {
+            c.state = COMPLETE;
+            if can_reuse(c) { return COMPLETE; }
+            return finish(c, COMPLETE, out);
+        }
     }
     if tls::closed(c.conn) { return finish(c, TRUNCATED, out); }
     return c.state;

@@ -19,6 +19,10 @@ remediation and retest for each item below before any recommendation.
   expired and renewed anchors, clock changes, historical self-signature labels,
   CA constraints, EKU, critical extensions, name constraints, DNS identity and
   alternative paths. Differentially test ambiguous and malformed chains.
+- [ ] Review the single-owner lease, route and realm binding, direct-issuer
+  expiry calculation, TLS close and wipe, pending data and half-close races.
+  Check that idle turnover and cancellation cannot replay a POST. Require
+  full path expiry and per-realm ownership before extending reuse.
 - [ ] Audit the pinned verifier, TLS transcript, key exchange, signatures,
   entropy, record limits, alerts, shutdown, secret lifetime and generated
   native code. Evaluate timing and memory safety independently.

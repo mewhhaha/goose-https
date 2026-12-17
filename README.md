@@ -168,7 +168,7 @@ The staged DD worker continues to use its original buffered interface.
 
 - [http1.goose](src/http1.goose) works independently of TLS and sockets.
   GET, HEAD and POST are supported. Only POST takes a body. The encoder
-  owns Host, length, connection and encoding negotiation. It sends
+  owns Host, length, connection and encoding negotiation. By default it sends
   `Connection: close` and requests identity encoding. Content coding, if
   returned anyway, is preserved. Request and response bodies are buffered
   up to 8 MiB each. Limits also include an 8 KiB target, 8 KiB field lines,
@@ -178,7 +178,7 @@ The staged DD worker continues to use its original buffered interface.
   Close-delimited bodies, duplicate lengths, chunk extensions, nonempty
   trailers, protocol upgrades and HTTP/2 are unsupported. Redirects are
   returned to the caller. URL parsing, IP literals, proxies, unknown-length uploads,
-  decoding outside the staged DD worker, connection reuse and automatic redirects remain open.
+  decoding outside the staged DD worker, general connection pooling and automatic redirects remain open.
 - [https.goose](src/https.goose) uses SorinS
   [goose-tls](https://github.com/SorinS/goose-tls/tree/v0.9.1),
   [bigmongoose](https://github.com/SorinS/bigmongoose/tree/v0.9.1),
@@ -399,3 +399,18 @@ directory before selecting the Goose path. Unaccounted local policy
 or any inconsistency selects `deny-trust` before transport. This models
 a deployment contract. The library does not scan or approve live host
 policy. Keep the preselected system backend on libcurl.
+
+### Opt-in serial DD connections
+
+[B7](SPEC.md#b7-single-owner-http-persistence) exercises a dedicated
+single-realm caller through DD's JSON boundary. It checks egress and
+the full active snapshot on each job. Only the direct-issuer, fixed-length
+subset may reuse a connection. The caller owns one socket for up to
+64 requests and 10 seconds of reuse eligibility. Any failed exchange
+retires it without replay. General pooling, multi-realm sharing and
+persistent production dispatch are outside this checkpoint.
+
+Run `python3 -B tests/dd/serial.py --profile release` for the consumer
+contract. Run `python3 -B tests/dd/persistent.py --profile release --count 48`
+with and without `--costs` for the two matched connection policies.
+Repeat both tests with `--profile fast`.

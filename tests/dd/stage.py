@@ -34,7 +34,7 @@ if __name__ == "__main__":
     fetch()
 
 
-def stage_worker():
+def stage_worker(session=False):
     """Stage pinned DD policy, JSON boundary and request/response helpers."""
     fetch()
     build = DD.parent
@@ -54,9 +54,19 @@ def stage_worker():
     adapter = (ROOT / "integrations/dd/adapter.goose").read_text()
     (build / "worker_http.goose").write_text(
         "namespace client;\nimport std;\nimport ascii;\nimport http1;\n"
-        "import https;\nimport worker_host;\nimport fallback;\nimport content;\n" + api + helpers + legacy + adapter)
+        "import https;\nimport worker_tcp;\nimport worker_host;\nimport fallback;\nimport content;\n" + api + helpers + legacy + adapter)
     outbound = (DD / "dd_outbound.goose").read_text()
     entry = outbound[outbound.index("fn allowed_destination("):outbound.index("thread_fn transfer_worker")]
+    if session:
+        # One serial owner for a fixed realm and grant. Preserve DD's
+        # complete parsing, destination check and response serialization.
+        signature = "fn transfer_one(slot: i64,"
+        call = "client::send(req, method[..], url[..], body[..], res)"
+        if entry.count(signature) != 1 or entry.count(call) != 1:
+            raise ValueError("DD serial worker dispatch changed")
+        entry = ("import https;\nimport worker_tcp;\n" +
+                 entry.replace(signature, "fn transfer_one(c: https::Client&, lease: ddtcp::Lease&, slot: i64,")
+                      .replace(call, "client::dispatch(req, method[..], url[..], body[..], res, c, lease)"))
     (build / "worker_entry.goose").write_text(
         "import std;\nimport json;\nimport base64;\nimport ascii;\nimport worker_http;\n"
         "fn http_authority(url: const u8[:], dst: u8[:]) -> i64 { client::authority(url, dst) }\n"

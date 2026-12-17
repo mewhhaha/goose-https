@@ -565,3 +565,35 @@ trust removal, time limits, cancellation, framing errors and cleanup.
 Only explicitly scoped single-owner hosts may opt in. Keep real DD
 production workers on their existing path until ownership, invalidation,
 security and operational gates have independent evidence.
+
+**Scope.** Only the [serial DD host](tests/dd/dd_serial.goose) enables
+a lease for a single fixed realm, route and ruleset. Each job still goes
+through the staged transfer_one and allowed_destination. The stage changes
+the signature to pass a worker-local client and lease to dispatch. No global
+live TLS state. The ordinary worker, queue, wtime and streaming APIs remain
+one exchange per connection. Never share this owner between users or grants.
+
+* Require unchanged D7 installed trust on every dispatch, exact logical
+  hostname and port, fixed loopback route, no pending socket event and no
+  partial TLS input. Deny reuse on clock rollback, after the verified leaf
+  or any previously live anchor expires, at 10 seconds monotonic age or
+  after 64 requests. These are dispatch limits. Reap an idle socket on
+  the next job or owner shutdown. The verifier provides leaf expiry only.
+  Restrict persistence to a single certificate issued directly by a root.
+  A valid intermediate chain gets a fresh connection on the next job.
+* Accept only a completed HTTP/1.1 fixed-length 200 response for reuse.
+  Retire after HEAD, interim, chunked or encoded responses, explicit
+  connection options, upgrade headers, closure, errors or cancellation.
+  Discard on a trust or route change before sending any application data.
+  Failure during an attempted exchange is terminal. Never retry a POST.
+  Wipe TLS state at retirement. No TLS session tickets or early data.
+* [serial.py](tests/dd/serial.py) exercises the actual DD JSON boundary,
+  denial, changed hostname, rotation, invalid updates, intermediate chains,
+  short or ambiguous replies, explicit close, unsolicited data, timeout,
+  cancellation, clock and use limits and clean shutdown. Run with
+  `--profile fast` and `--profile release`. [persistent.py](tests/dd/persistent.py)
+  runs the paired lower-level transfer comparison on both profiles.
+  Check exact requests, responses, SNI, negotiated suite, no resumption,
+  socket counts and connection counts. Repeat with `--costs` and require
+  one issuer and one CertificateVerify signature check per new connection.
+  A subsequent request on that same connection has no new handshake.

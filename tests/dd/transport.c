@@ -52,7 +52,7 @@ static int field(Bytes *dst, uint32_t length, uint32_t limit) {
     return 1;
 }
 
-static int transaction(struct curl_slist *route, const char *ca, int setting, int cancel_fd, int installed, int cache) {
+static int transaction(struct curl_slist *route, const char *ca, int setting, int cancel_fd, int installed, int cache, int keep) {
     uint32_t in[5];
     size_t got = fread(in, 1, sizeof in, stdin);
     if (!got && feof(stdin)) return 0;
@@ -72,14 +72,18 @@ static int transaction(struct curl_slist *route, const char *ca, int setting, in
         curl_easy_setopt(easy, CURLOPT_CONNECT_TO, route) ||
         (strcmp(ca, "system") && curl_easy_setopt(easy, CURLOPT_CAINFO, ca))) return -1;
     int matched = cancel_fd < 0;
-    Check check = {CURL_SOCKET_BAD, setting < 0 ? 1 : setting, 0};
+    static curl_socket_t previous = CURL_SOCKET_BAD;
+    Check check = {keep ? previous : CURL_SOCKET_BAD, setting < 0 ? 1 : setting, 0};
     if (matched) {
         const char extra[] = "Accept:\nContent-Type:\nConnection: close\nAccept-Encoding: identity\n";
-        uint8_t *p = realloc(headers.ptr, headers.len + sizeof extra);
+        const char persistent[] = "Accept:\nContent-Type:\nAccept-Encoding: identity\n";
+        const char *additional = keep ? persistent : extra;
+        size_t length = strlen(additional);
+        uint8_t *p = realloc(headers.ptr, headers.len + length + 1);
         if (!p) return -1;
         headers.ptr = p;
-        memcpy(p + headers.len, extra, sizeof extra);
-        headers.len += sizeof extra - 1;
+        memcpy(p + headers.len, additional, length + 1);
+        headers.len += length;
         if ((setting >= 0 && curl_easy_setopt(easy, CURLOPT_TCP_NODELAY, (long)setting)) ||
             curl_easy_setopt(easy, CURLOPT_SOCKOPTFUNCTION, remember_socket) ||
             curl_easy_setopt(easy, CURLOPT_SOCKOPTDATA, &check) ||
@@ -89,7 +93,7 @@ static int transaction(struct curl_slist *route, const char *ca, int setting, in
             (installed && curl_easy_setopt(easy, CURLOPT_CAPATH, NULL)) ||
             (!cache && curl_easy_setopt(easy, CURLOPT_CA_CACHE_TIMEOUT, 0L)) ||
             curl_easy_setopt(easy, CURLOPT_SSL_SESSIONID_CACHE, 0L) ||
-            curl_easy_setopt(easy, CURLOPT_FORBID_REUSE, 1L)) return -1;
+            curl_easy_setopt(easy, CURLOPT_FORBID_REUSE, keep ? 0L : 1L)) return -1;
     }
     int done[2];
     pthread_t watcher;
@@ -107,6 +111,7 @@ static int transaction(struct curl_slist *route, const char *ca, int setting, in
         close(done[0]);
     }
     if (matched && check.verified != 1) return -1;
+    if (keep) previous = check.fd;
     free(method.ptr);
     free(url.ptr);
     free(headers.ptr);
@@ -138,7 +143,8 @@ int main(int argc, char **argv) {
     snprintf(address, sizeof address, "::127.0.0.1:%d", port);
     struct curl_slist *route = curl_slist_append(NULL, address);
     if (!route) return 2;
-    int cache = !strcmp(argv[3], "cache");
+    int keep = !strcmp(argv[3], "keep");
+    int cache = keep || !strcmp(argv[3], "cache");
     int installed = cache || !strcmp(argv[3], "reload");
     int rc, matched = installed || !strcmp(argv[3], "matched");
     if (!matched && argc == 5 && !strcmp(argv[2], "system")) {
@@ -163,7 +169,7 @@ int main(int argc, char **argv) {
     int cancel_fd = matched ? -1 : atoi(argv[3]);
     if (!matched && cancel_fd < 3) return 2;
     unsigned count = 0;
-    while ((rc = transaction(route, argv[2], setting, cancel_fd, installed, cache)) > 0) count++;
+    while ((rc = transaction(route, argv[2], setting, cancel_fd, installed, cache, keep)) > 0) count++;
     http_close();
     curl_slist_free_all(route);
     fprintf(stderr, "%u\n", count);

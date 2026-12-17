@@ -1,5 +1,59 @@
 # Local HTTPS measurements
 
+## Serial HTTP persistence (B7)
+
+Warm worker comparisons on Linux x64 6.18.64, Xeon Platinum 8370C,
+DD/libcurl 8.14.1, local OpenSSL 3.5.x, direct goosew and the trusted
+wtime-aot backend. Use [B7](SPEC.md#b7-single-owner-http-persistence)
+for the contract and [serial.py](tests/dd/serial.py) for DD JSON checks.
+
+```sh
+for profile in fast release
+do
+  python3 -B tests/dd/serial.py --profile "$profile"
+  python3 -B tests/dd/persistent.py --profile "$profile" --count 48
+  python3 -B tests/dd/persistent.py --profile "$profile" --count 5 --costs
+done
+```
+
+Both arms use a persistent process, an excluded warm-up request, matching
+TCP_NODELAY, the same 149-root CA file and the same P-256 leaf, TLS 1.3
+suite, X25519, exact POST fields and body, and response bytes. Alternate
+the order. Time each command through receipt of its complete binary result.
+Exclude worker startup, shutdown, DD JSON and queueing. No TLS resumption.
+Each **fresh** series must use 49 separate connections per client. Each
+**reused** series must use one connection including warm-up. Each pair
+uses the same HTTP persistence semantics. Only compare clients within
+a row. Stock permits its CA cache. Goose rechecks the file every time.
+The bundle stays fixed for these measurements.
+
+Medians and p95 in milliseconds, 48 samples per cell without probes.
+
+| Profile | Response | Connection | Goose median / p95 | libcurl median / p95 |
+| --- | --- | --- | ---: | ---: |
+| release | 3B | fresh | 29.870 / 35.855 | 2.332 / 4.248 |
+| release | 3B | reused | 1.924 / 2.301 | 0.217 / 0.444 |
+| release | 64KiB | fresh | 35.452 / 38.489 | 2.580 / 3.687 |
+| release | 64KiB | reused | 8.281 / 19.892 | 0.515 / 2.488 |
+| fast | 3B | fresh | 38.046 / 45.835 | 2.437 / 3.522 |
+| fast | 3B | reused | 1.733 / 2.391 | 0.221 / 0.519 |
+| fast | 64KiB | fresh | 44.967 / 51.973 | 2.505 / 3.050 |
+| fast | 64KiB | reused | 8.984 / 12.370 | 0.655 / 0.839 |
+
+In separate instrumented runs each fresh connection performed one issuer
+signature check and one CertificateVerify check. A reused connection
+performed both checks at establishment and no new handshake. Every
+request still acquired trust. Goose returned to five descriptors for
+fresh exchanges and held six in each reuse series. The release build
+took 0.452 s in goosew, 1.796 s to build the linker and 0.422 s in native
+translation for 5,689,631 bytes. Fast took 0.292, 1.451 and 0.241 s for
+3,136,063 bytes. Downloads excluded.
+
+This measures one authority with a direct issuer. Production chain depth,
+multi-realm scheduling, shared pools, tail latency under load and active
+system policy require separate evidence. The warm result still trails
+stock materially. Keep the established backend and independent review gate.
+
 ## Reused worker trust (B6)
 
 Measured [bb9bc16](https://github.com/mewhhaha/goose-https/tree/bb9bc16d9a216f16a48240009c6727db387592df)

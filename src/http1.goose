@@ -1,4 +1,4 @@
-// One exchange, one connection. All lengths are in octets.
+// One exchange at a time. All lengths are in octets.
 namespace http1;
 import std;
 
@@ -101,15 +101,15 @@ fn valid_fields(fields: const u8[:]) -> bool {
 // The same host goes to TLS. The caller supplies an already escaped origin-form target.
 fn encode(method: const u8[:], host: const u8[:], port: i64, target: const u8[:],
           fields: const u8[:], body: const u8[:], out: u8[>..]&,
-          advertise_codings: bool = false) -> bool {
-    if body.len > MAX_BODY || !encode_head(method, host, port, target, fields, body.len, out, advertise_codings) { return false; }
+          advertise_codings: bool = false, persistent: bool = false) -> bool {
+    if body.len > MAX_BODY || !encode_head(method, host, port, target, fields, body.len, out, advertise_codings, persistent) { return false; }
     out.append(body);
     return true;
 }
 
 fn encode_head(method: const u8[:], host: const u8[:], port: i64, target: const u8[:],
                fields: const u8[:], size: i64, out: u8[>..]&,
-               advertise_codings: bool = false) -> bool {
+               advertise_codings: bool = false, persistent: bool = false) -> bool {
     if method != "GET" && method != "HEAD" && method != "POST" { return false; }
     if !valid_host(host) || port < 1 || port > 65535 || !valid_target(target) ||
        !valid_fields(fields) || size < 0 || size > MAX_STREAM || (method != "POST" && size != 0) { return false; }
@@ -119,7 +119,8 @@ fn encode_head(method: const u8[:], host: const u8[:], port: i64, target: const 
     out.append(" HTTP/1.1\r\nHost: ");
     out.append(host);
     if port != 443 { out.push(':'); format_int(out, port); }
-    out.append("\r\nConnection: close\r\nAccept-Encoding: ");
+    if !persistent { out.append("\r\nConnection: close"); }
+    out.append("\r\nAccept-Encoding: ");
     if advertise_codings { out.append("deflate, gzip, br, zstd"); }
     else { out.append("identity"); }
     out.append("\r\n");
@@ -153,6 +154,7 @@ struct Decoder {
     meta: i64 = 0,
     remaining: i64 = -1,
     chunked: bool = false,
+    retire: bool = false,
     // Independent of the pending body buffer, which a streaming host drains.
     received: i64 = 0,
     limit: i64 = MAX_BODY,
@@ -183,6 +185,7 @@ fn finish_fields(d: Decoder&) -> bool {
     if code < 200 || code == 204 {
         if code == 101 || d.remaining >= 0 || d.chunked { return false; }
         if code < 200 {
+            d.retire = true;
             d.headers.clear();
             d.phase = STATUS;
         } else { d.phase = DONE; }
@@ -206,6 +209,10 @@ fn parse_line(d: Decoder&, line: const u8[:]) -> bool {
         if k < 0 { return false; }
         let name = line[..k];
         let value = trim_ows(line[k + 1..]);
+        // Keep the reusable subset intentionally small. An explicit
+        // connection option or transformation always ends this lease.
+        if same(name, "connection") || same(name, "proxy-connection") ||
+           same(name, "upgrade") || same(name, "content-encoding") { d.retire = true; }
         if same(name, "content-length") {
             if d.chunked || d.remaining >= 0 { return false; }
             d.remaining = length(value, 10, d.limit);
