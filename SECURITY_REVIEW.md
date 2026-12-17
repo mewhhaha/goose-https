@@ -71,3 +71,33 @@ close any item here.
 - [ ] Before optimizing Scriptw initialization, independently validate
   isolation after memory growth, failed reset, timer suspension, cancelled
   codec jobs and worker retirement. Include cross-realm leakage tests.
+
+## D21 external provisioning checklist
+
+Do not install fixture processes, keys, records or host grants. Before
+deployment require independently reviewed evidence for every item.
+
+- [ ] Establish a deployment identifier, authorized publisher, initial
+  signer and exact public artifact digest, initial epoch and trusted
+  time floor out of band. Bootstrap the dedicated local directory once
+  from that record. Keep signing material and recovery credentials
+  outside the worker, its image, its filesystem grants and the writer.
+- [ ] Provision a monotonic authority on hardware or a service outside
+  the disk rollback domain. Verify serialization, durable compare and
+  swap, approval revocation, same-epoch immutability, nondecreasing time,
+  old-key retirement, split-commit resolution, host fencing and disaster
+  recovery. Confirm that local proposals cannot authorize a signer.
+- [ ] Independently provision a reliable UTC service with bounded error,
+  non-regression across restarts and an authenticated loss-of-time signal.
+  Define handling of suspend, time jumps, isolation, process stalls and
+  delayed replies. Require fail-closed lease expiry and measured drain
+  latency. The fixture's host wall clock cannot demonstrate these properties.
+- [ ] Audit the broker that grants private nonblocking descriptors for
+  each role. Authenticate endpoint identity and deployment scope, protect
+  confidentiality and integrity, enforce caller permissions, exclude
+  descriptor leaks and test replacement, replay and cross-tenant access.
+  Review the OS random source and the wire contract independently.
+- [ ] Exercise control-plane loss during POST and streaming under load
+  on the target filesystem and actual DD deployment. Verify worker joins,
+  power interruption, independent recovery, operator-only stock selection
+  and absence of replay. Record residual risk and explicit approval.

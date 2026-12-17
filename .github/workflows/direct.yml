@@ -29,6 +29,7 @@ jobs:
       - name: Direct Wasm64 and wtime-aot x64
         run: |
           export PATH="$PWD/build/tools/goose-to-wasm-v2026.6-5-linux-x64/bin:$PWD/build/tools:$PATH"
+          python3 -B tests/check-review.py
           python3 -B tests/test.py --profile "${{ matrix.profile }}"
           python3 -B tests/wtime/check.py --profile "${{ matrix.profile }}"
       - name: DD loopback worker and independent libcurl reference
@@ -58,10 +59,11 @@ jobs:
           export PATH="$PWD/build/tools/goose-to-wasm-v2026.6-5-linux-x64/bin:$PWD/build/tools:$PATH"
           python3 -B tests/dd/managed.py --profile "${{ matrix.profile }}"
           python3 -B tests/dd/queue_bench.py --profile "${{ matrix.profile }}" --costs --count 2
-      - name: Verify generation commit and restart across process crashes
+      - name: Verify independent policy and time admission, restart and process crashes
         run: |
           export PATH="$PWD/build/tools/goose-to-wasm-v2026.6-5-linux-x64/bin:$PWD/build/tools:$PATH"
           python3 -B tests/dd/restart.py --profile "${{ matrix.profile }}"
+          echo 'Disposable policy and time peers passed. Production authority, reliable time, power loss and independent review remain open.' >> "$GITHUB_STEP_SUMMARY"
       - name: Require combined DD isolation and live HTTPS on both guest modes
         run: |
           export PATH="$PWD/build/tools/goose-to-wasm-v2026.6-5-linux-x64/bin:$PWD/build/tools:$PATH"

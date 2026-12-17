@@ -1,0 +1,59 @@
+# Independent review packet
+
+**Review remains open. Keep production on libcurl.** No production key, service,
+deployment or upstream crypto change is included. This private packet
+supports an independent review. It is not an approval.
+
+## Scope and evidence
+
+- [D21](SPEC.md#d21-independent-policy-and-time-admission) defines the
+  policy and trusted-time interface. Trace [admission](integrations/dd/authority.goose)
+  through [local commit](integrations/dd/generation.goose) and
+  [signature and rule validation](integrations/dd/publication.goose).
+  Review all [external prerequisites](SECURITY_REVIEW.md#d21-external-provisioning-checklist).
+- [Restart](tests/dd/restart.py) uses separate volatile fixture processes
+  for policy and UTC. Look for rejected replays, lost confirmation,
+  rollback of local files, revocation, cold denial and the negative
+  control that restores **both** trust domains. The shared machine clock
+  and process cuts cannot prove trusted time or power-loss durability.
+- [DD lifecycle](tests/dd/lifecycle.py) runs restored routes, real workers,
+  cancellation and interrupted POSTs. Check no launch or replay after
+  admission failure. Live SQL, deployment fencing, autonomous loss
+  detection, full JS delivery and original-linker thread support remain open.
+- [CI](https://github.com/mewhhaha/goose-https/actions/workflows/direct.yml)
+  checks both direct profiles using fixed manifests. The generated
+  packet's CI.json identifies the exact SHA, run, profiles and steps.
+  Verify that evidence on GitHub. A private source comparison requires
+  separate local repositories. No CI result demonstrates side-channel
+  resistance or security of the TLS or native runtime implementation.
+
+## Reproduction
+
+Use the pinned Debian image and packages in [direct.yml](.github/workflows/direct.yml),
+a full local checkout and the [sibling revisions](vendor/server/README.md).
+Run each command with assertions enabled. The setup needs access to
+the pinned build inputs. All test endpoints are disposable.
+
+```sh
+set -eu
+sh scripts/toolchain.sh
+export PATH="$PWD/build/tools/goose-to-wasm-v2026.6-5-linux-x64/bin:$PWD/build/tools:$PATH"
+for profile in fast release; do
+  python3 -B tests/dd/compare.py --profile "$profile"
+  python3 -B tests/dd/restart.py --profile "$profile"
+  python3 -B tests/dd/combined.py --profile "$profile" --sources ../goose-linux ../goose-codecs ../goose-sqlite
+done
+python3 -B tests/dd/persistent.py --profile release --compare-baseline --count 24
+python3 -B tests/dd/persistent.py --profile release --costs --count 24
+python3 -B tests/dd/queue_bench.py --profile release --compare-baseline --costs --count 12
+```
+
+Use [D15](SPEC.md#d15-matched-public-guest-modes) for matched native
+stock and [B13/B14](SPEC.md#b13-and-b14-release-observations) for
+historical timings. Record authentication and fresh signature verification
+remain costly. Any upstream cryptography or code generation work requires
+separate authorization and independent review.
+
+From a verified checkout, run `python3 scripts/review.py RUN_ID OUTPUT.tar.gz`
+after both jobs finish. This reads GitHub Actions metadata for this private
+repository and packages committed files only. Keep the packet private.

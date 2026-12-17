@@ -9,6 +9,8 @@ and [wtime's WASI HTTPS work](https://github.com/mewhhaha/wtime/issues/15).
 Neither consumer has been changed. The library and its dependencies still
 need independent review and interoperability testing before deployment.
 
+See the [review packet](REVIEW.md) for the evidence and open deployment gates.
+
 ## Run the tests
 
 See [SPEC.md](SPEC.md) for the contract and uncovered gates, and
@@ -443,14 +445,16 @@ Install `strace` for Linux syscall injection. Run
 `--profile release`. [D10](SPEC.md#d10-generation-transaction-and-threat-model)
 exercises a direct AOT state writer in a private temporary directory.
 The tests interrupt six write stages and distinguish restart recovery from
-replay of an entire disk image. The independent commitment is simulated.
-Production rollback protection and reliable time remain open.
+replay of an entire disk image. [D21](SPEC.md#d21-independent-policy-and-time-admission) runs a separate
+Goose admission client against disposable policy and time processes.
+Cold startup, authority outages, replayed replies and lost confirmation
+must fail closed. Production rollback protection and reliable time remain open.
 
 The same command checks [activation and fallback](SPEC.md#d10-staged-activation-and-fallback)
 through DD’s staged transfer pump, including instance retirement, worker
 drain, key rotation, missing time and a lost external acknowledgement.
-Only a separately preselected legacy request may use libcurl. Combined
-Scriptw routing, JS execution, live SQL and production control remain open.
+Only a separately preselected legacy request may use libcurl. Full JS delivery,
+live SQL and production control remain open.
 
 ### Restored DD public server
 

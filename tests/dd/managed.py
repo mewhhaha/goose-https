@@ -73,6 +73,9 @@ class Controller:
         self.pipe = stack.enter_context(pipe)
         stack.enter_context(child)
         self.pipe.settimeout(9)
+        # A D21 launcher supplies a fixed, attested sample. Never renew
+        # it with wall time. Direct D9 fixtures can drive their own clock.
+        self.attested = observed
         observed = int(time.time()) if observed is None else observed
         command = [binary, "--allow-files", grant, "--", grant, str(floor), key,
                    str(self.sock.getsockname()[1]), "25000", str(observed), "goose-managed",
@@ -93,7 +96,8 @@ class Controller:
 
     def submit(self, realm=7, rules=RULE, url=URL, accept=True, sample=None):
         pay = payload(url).encode()
-        sample = int(time.time()) if sample is None else sample
+        if sample is None:
+            sample = self.attested if self.attested is not None else int(time.time())
         self.pipe.sendall(bytes([ord("s"), realm, 0]) +
                           struct.pack("<IIq", len(rules), len(pay), sample) + rules + pay)
         seq, count = words(self.pipe, 2)

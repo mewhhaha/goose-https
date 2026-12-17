@@ -70,7 +70,9 @@ def build(profile, name="worker", *, costs=False, control=None, cuts=False):
             path = line.split()[1]
             (BUILD / path).parent.mkdir(parents=True, exist_ok=True)
             shutil.copyfile(vendor / path, BUILD / path)
-    if name == "state":
+    if name == "admission":
+        shutil.copyfile(ROOT / "integrations/dd/authority.goose", BUILD / "authority.goose")
+    if name in ("state", "admission"):
         from stage import stage_generation
         stage_generation(cuts)
     probe = name == "bench_worker"

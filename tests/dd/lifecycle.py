@@ -21,7 +21,7 @@ from managed import connect, context, issuer, post, retired, sign
 from peer import listener
 from reference import certificates, build_reference, FIXED, GZIP
 from wire import capture, receive
-from restart import Policy, Supervisor, durable
+from restart import Policy, Supervisor, durable, provision
 from server_build import BUILD, shared, outbound, integrate, compile_server
 from native import build
 import live
@@ -279,7 +279,8 @@ def cases(ev, binary, writer, receiver, root, benchmark=None, mixed=None, *, nat
             instance.trace = trace
             return instance
 
-        host = Supervisor(stack, root, writer, binary, current, controller=launch)
+        services = provision(stack, root, current)
+        host = Supervisor(stack, root, writer, binary, services, controller=launch)
         durable(host.grant, "managed.bin", current.blob)
         for interrupt in (False, True):
             with ExitStack() as startup:
@@ -288,8 +289,25 @@ def cases(ev, binary, writer, receiver, root, benchmark=None, mixed=None, *, nat
                     durable(host.grant, "control.db", (root/"first-version").read_bytes())
                 candidate.advance(10, current.blob, interrupt=interrupt, reject=not interrupt)
         print("ok unapproved backup and interrupted startup before public readiness")
+        for denial in ({"policy": "offline"}, {"clock": "offline"}, {"clock": "stale"}):
+            assert not host.activate(current, **denial) and host.running is None
+        print("ok cold authority and clock refusal before listener launch")
+        assert host.activate(current)
+        # The POST is already on the wire. Losing policy admission
+        # must drain its generation, never redirect it to a fallback.
+        client, peer = relay(ev, host.running, root)
+        with client, peer:
+            peer.sendall(CHUNKED + chunks(b"x"))
+            with ev.response(client) as partial:
+                assert partial.read(1) == b"x"
+                assert not host.activate(current, policy="offline")
+                assert host.running is None
+                retired(peer)
+                incomplete(partial)
         assert host.activate(current)
         server = host.running
+        assert not select.select([server.sock], [], [], 0)[0]
+        print("ok policy outage during staged POST, partial stream drained without replay")
         live.version(ev, server, root, b"second-version")
         live.complete(ev, server, root)
         live.cancellation(ev, server, root)
@@ -326,7 +344,8 @@ def cases(ev, binary, writer, receiver, root, benchmark=None, mixed=None, *, nat
             retired(peer)
             incomplete(reply)
         assert live.remaining(origin) < len(ev.BLOCK)*8
-        assert not host.activate(rollback, confirm=False)
+        services.approve(rollback)
+        assert not host.activate(rollback, policy="uncertain")
         assert host.running is None
         assert server.stats.full == 16 and server.stats.stopped >= 16
         assert server.stats.parts >= 13 and server.stats.blocked > 0
@@ -336,8 +355,8 @@ def cases(ev, binary, writer, receiver, root, benchmark=None, mixed=None, *, nat
         assert server.stats.coded_stopped == 7 and server.stats.coded_frames > 0
         incomplete(parked)
         assert not host.activate(current)
-        assert host.proposal[:113] == rollback.record(1)[:113]
-        host.anchor, host.proposal = host.proposal, None
+        assert not host.activate(rollback)
+        assert services.reconcile()[:113] == rollback.record(1)[:113]
         assert host.activate(rollback)
         server = host.running
         assert ev.read(server.port, "ok") == b"first-version"
@@ -391,7 +410,7 @@ def main():
         parser.error("--trace-mixed requires --native-guest --mixed-rounds N without --rounds")
     build_reference()
     receiver = build(args.profile)
-    writer = build(args.profile, "state")
+    writer = build(args.profile, "admission")
     if args.mixed_rounds:
         arm = build(args.profile, "bench_worker", costs=args.trace_mixed)
     with tempfile.TemporaryDirectory(dir=BUILD) as tmp:

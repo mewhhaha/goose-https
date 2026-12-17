@@ -14,6 +14,7 @@ import subprocess
 import tempfile
 import time
 
+from authority_peer import Provision
 from compare import expected_worker, worker
 from managed import Controller, MISSING, RULE, connect, context, issuer, post, retired, sign
 from native import build
@@ -210,19 +211,25 @@ def reject_cases(writer, root, first, second, key, replacement):
         print("ok external commitment rejects restored disk, rollback of both is undetectable")
 
 
+def provision(stack, root, initial):
+    """External bootstrap is an explicit, one-time action. Restart never calls it."""
+    state, grant = root/"authority", root/"public"
+    state.mkdir(mode=0o700)
+    grant.mkdir(mode=0o700)
+    record = initial.record(int(time.time())-1)
+    services = Provision(stack, record)
+    durable(state, "current", record)
+    return services
+
+
 class Supervisor:
-    """Test launcher with a private lock and independent, in-memory head."""
-    def __init__(self, stack, root, writer, managed, initial, controller=Controller):
+    """Test launcher. No approval key, time source or head of its own."""
+    def __init__(self, stack, root, writer, managed, services, controller=Controller):
         self.controller = controller
-        self.state = root / "authority"
-        self.grant = root / "public"
-        self.state.mkdir(mode=0o700)
-        self.grant.mkdir(mode=0o700)
+        self.state = root/"authority"
+        self.grant = root/"public"
         self.lock = stack.enter_context(exclusive(self.state))
-        self.writer, self.managed = writer, managed
-        self.proposal = None
-        self.anchor = initial.record(int(time.time()) - 1)
-        durable(self.state, "current", self.anchor)
+        self.writer, self.managed, self.services = writer, managed, services
         self.running = None
         self.stack = ExitStack()
         stack.callback(self.stack.close)
@@ -230,33 +237,35 @@ class Supervisor:
     def drain(self):
         if self.running is not None:
             old, self.running = self.running, None
-            old.stop()  # shutdown cancels, pumps terminal results and joins
+            old.stop()
             self.stack.close()
 
-    def activate(self, assignment, *, sample=None, candidate=None, confirm=True):
+    def activate(self, assignment, *, policy="", clock="", candidate=None, scope=None):
         self.drain()
-        if self.proposal is not None:
-            return False
-        observed = int(time.time()) if sample is None else sample
-        target = assignment.record(observed)
         blob = assignment.blob if candidate is None else candidate
-        # The store does not supply the assignment, key, time or pin.
         durable(self.grant, "managed.bin", blob)
-        if not transact(self.writer, self.state, self.lock, self.anchor, target, blob, accept=None):
-            return False
-        # Loss of an external acknowledgement never admits traffic.
-        if not confirm:
-            self.proposal = target
-            return False
-        self.anchor = target
+        with ExitStack() as channels:
+            authority = self.services.policy.open(channels, policy)
+            source = self.services.clock.open(channels, clock)
+            request = (self.services.scope if scope is None else scope) + assignment.record(0)[:113]
+            request += struct.pack("<5q", authority, source, 7, len(RULE), len(blob)) + RULE + blob
+            answer = subprocess.run([self.writer, "--allow-files", self.state, "--", self.state],
+                                    input=request, pass_fds=(self.lock, authority, source),
+                                    capture_output=True, timeout=8, check=True)
+            assert not answer.stderr
+            if answer.stdout == b"N":
+                return False
+            assert len(answer.stdout) == 121
+            observed, = struct.unpack("<q", answer.stdout[113:])
+            assert answer.stdout == assignment.record(observed)
         ctrl = self.controller(self.stack, self.managed, self.grant, assignment.signer,
-                          floor=assignment.epoch, observed=observed)
+                               floor=assignment.epoch, observed=observed)
         ctrl.advance(assignment.epoch, assignment.blob)
         self.running = ctrl
         return True
 
 
-def live_cases(writer, managed, stock, root, first, second, replacement, old_key):
+def live_cases(admission, managed, stock, root, first, second, replacement, old_key):
     expected = expected_worker(oracle(root, FIXED))
     # The only stock selection is a separate, trusted choice made before
     # managed admission. No reference process is available to the DD pool.
@@ -268,7 +277,8 @@ def live_cases(writer, managed, stock, root, first, second, replacement, old_key
     print("ok preselected stock once, denied route zero, unavailable stock terminal")
 
     with ExitStack() as stack:
-        host = Supervisor(stack, root, writer, managed, first)
+        services = provision(stack, root, first)
+        host = Supervisor(stack, root, admission, managed, services)
         try:
             with exclusive(host.state):
                 raise AssertionError("a second publisher obtained the lock")
@@ -290,11 +300,12 @@ def live_cases(writer, managed, stock, root, first, second, replacement, old_key
         ctrl.wait(2)
         ctrl.advance(second.epoch, second.blob, accept=False)
         ctrl.descriptors(22)
-        assert (host.state / "current").read_bytes() == host.anchor
+        assert (host.state / "current").read_bytes() == services.head()
+        services.approve(second)
         assert host.activate(second)
         for peer in old:
             retired(peer)
-        assert (host.state / "current").read_bytes() == host.anchor
+        assert (host.state / "current").read_bytes() == services.head()
         print("ok multi-realm barrier joins four DD workers before epoch advance")
 
         def request():
@@ -311,23 +322,23 @@ def live_cases(writer, managed, stock, root, first, second, replacement, old_key
         assert host.activate(second)  # restart, same key and signed bytes
         retired(idle)
         idle = request()
-        assert not host.activate(replacement, sample=0)
+        assert not host.activate(replacement, clock="zero")
         assert host.running is None
         retired(idle)
         # Neither a stale publication nor an unauthorized signer may
         # cause selection of the stock trust set.
         assert not host.activate(first)
+        services.approve(replacement)
         assert not host.activate(replacement, candidate=second.blob)
         assert host.running is None
-        assert not host.activate(replacement, confirm=False)
+        assert not host.activate(replacement, policy="uncertain")
         assert host.running is None
         assert not host.activate(second)  # local rename won, anchor still old
         assert host.running is None
         # An independent decision resolves the uncertain new head. Use
         # the original proposed bytes retained by the authority, never disk.
-        pending = host.proposal
+        pending = services.reconcile()
         assert pending[:113] == replacement.record(1)[:113]
-        host.anchor, host.proposal = pending, None
         assert host.activate(replacement)
         host.running.finish(MISSING, host.running.submit(9))  # realm removed at rotation
         host.running.quiet()
@@ -356,7 +367,7 @@ def live_cases(writer, managed, stock, root, first, second, replacement, old_key
         peer = connect(ctrl.sock, context(root))
         post(peer)
         peer.sendall(PARTIAL)
-        assert not host.activate(replacement, sample=0)
+        assert not host.activate(replacement, clock="zero")
         retired(peer)
         assert host.running is None
         assert host.activate(replacement)
@@ -365,12 +376,85 @@ def live_cases(writer, managed, stock, root, first, second, replacement, old_key
         print("ok altered worker grant, partial POST and clock loss during flight, no replay")
 
 
+def authority_cases(binary, managed, directory, first, second, rotated):
+    # The authority and time service live outside every launcher's lifetime.
+    # Keys and the admin channel never enter the Goose or DD process.
+    root = directory/"cold"
+    root.mkdir()
+    with ExitStack() as external:
+        services = provision(external, root, first)
+        initial = services.head()
+        disk = root/"authority"/"current"
+
+        def boot(assignment, accept=False, **faults):
+            with ExitStack() as launch:
+                owner = Supervisor(launch, root, binary, managed, services)
+                assert owner.activate(assignment, **faults) == accept, faults
+                if accept:
+                    assert disk.read_bytes() == services.head()
+                    owner.running.quiet()
+                    owner.drain()
+                assert owner.running is None
+
+        for domain in ("policy", "clock"):
+            for fault in ("offline", "stall", "short", "oversize", "scope"):
+                boot(first, **{domain: fault})
+                assert disk.read_bytes() == services.head() == initial
+        for fault in ("zero", "stale", "future", "rollback"):
+            boot(first, clock=fault)
+        boot(first, scope=os.urandom(32))
+        boot(first, policy="bad-P")
+        boot(second)  # even a correctly signed future epoch requires approval
+        assert disk.read_bytes() == services.head() == initial
+        disk.unlink()
+        boot(first)
+        assert not disk.exists()
+        durable(disk.parent, "current", initial)
+        boot(first, True)
+        print("ok independent cold provision, missing disk, offline, stalled, malformed, scope and clock rejection")
+
+        boot(first, clock="replay-T")
+        boot(first, policy="replay-P")
+        # An actual commit may have happened before the acknowledgement
+        # was corrupted, lost or replayed. Only a new handshake can admit.
+        for fault in ("replay-C", "bad-C"):
+            boot(first, policy=fault)
+            assert disk.read_bytes() == services.head()
+            boot(first, True)
+        services.approve(second)
+        boot(second, policy="lost")
+        assert disk.read_bytes() == services.head() and services.head()[:113] == second.record(0)[:113]
+        boot(first)
+        boot(second, True)
+        good = services.head()
+        durable(disk.parent, "current", initial)
+        boot(first)
+        boot(second)
+        assert disk.read_bytes() == initial and services.head() == good
+        # Recovery data is supplied by the independent authority, never
+        # selected by whichever bytes appear in the local directory.
+        durable(disk.parent, "current", good)
+        boot(second, True)
+        boot(rotated)
+        services.approve(rotated)
+        boot(rotated, policy="uncertain")
+        boot(second)
+        boot(rotated)
+        assert services.reconcile() == disk.read_bytes()
+        boot(rotated, True)
+        boot(second)
+        boot(Policy(rotated.epoch, first.signer, rotated.blob))
+        assert services.head() == disk.read_bytes()
+        print("ok independent replay protection for T/P/C, lost ACK, restart, disk rollback, pending CAS and signer rotation")
+
+
 def run(profile):
     build_reference()
     stock = build(profile)
     managed = build(profile, "dd_managed")
     writer = build(profile, "state")
     cuts = build(profile, "state", cuts=True)
+    admission = build(profile, "admission")
     with tempfile.TemporaryDirectory() as tmp:
         root = Path(tmp)
         certificates(root)
@@ -383,7 +467,8 @@ def run(profile):
         crash_cases(writer, cuts, root, first, second)
         sync_cases(writer, root, first, second)
         reject_cases(writer, root, first, second, key, replacement)
-        live_cases(writer, managed, stock, root, first, second, replacement, key)
+        authority_cases(admission, managed, root, first, second, replacement)
+        live_cases(admission, managed, stock, root, first, second, replacement, key)
 
 
 if __name__ == "__main__":

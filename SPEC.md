@@ -821,8 +821,8 @@ directory during a transaction. Restore an older disk image between
 processes and require rejection against the retained external commitment.
 As a negative control, also restore that commitment and observe the old
 signed head pass offline. Neither signatures nor fsync distinguish this
-from a valid restart. The fixture models the independent authority in
-parent memory. Production requires a separately authenticated monotonic
+from a valid restart. The raw writer negative control models the authority in
+parent memory. D21 exercises separate peers for live admission. Production requires a separately authenticated monotonic
 service or protected hardware outside the rollback domain, including
 recovery, key revocation and last-authorized time. Advisory locking does
 not defend against malicious concurrent writers. No production anchor,
@@ -1700,3 +1700,87 @@ isolation, dirty pages, interrupted responses and joined shutdown. Run
 the two D16 source comparisons before updating the private snapshots.
 These cases use pinned read-only route images. The newer siblings' own
 SQL creation and WAL tests do not grant live SQL coverage here.
+
+### D21 independent policy and time admission
+
+The [Goose client](integrations/dd/authority.goose) owns one admission.
+It takes two fresh, connected, nonblocking Linux Unix-domain
+`SOCK_SEQPACKET` descriptors from a trusted launcher. One capability
+reaches an independently provisioned policy authority and one reaches
+an independent trusted-time provider. The adapter has no address lookup,
+credential discovery, bootstrap, network listener or long-lived handle.
+A provisioning broker must authenticate **both** peers and clients and
+protect the channels. A nonce provides correlation only. Never expose
+the descriptors, directory lock or admin interface to a DD worker.
+
+The launcher holds D10's exclusive lock, stops admission and joins the
+previous generation before changing the published file. Supply the
+deployment scope, exact candidate identity, realm, ACL and signed artifact
+from the trusted control plane. The 113-byte identity is the D10 record
+without its time floor. The candidate cannot authorize an epoch or key.
+Use one OS-random 32-byte challenge per admission. Every request and
+response starts with the same 72-byte header in this order.
+
+| Bytes | Meaning |
+| --- | --- |
+| 0–6 | ASCII `DDAUTH1` |
+| 7 | operation byte |
+| 8–39 | provisioned 32-byte deployment scope |
+| 40–71 | challenge unique to this admission |
+
+Require a single exact packet per direction and an exact header echo.
+An extra byte, short packet, disconnect, wrong operation, scope, challenge
+or missed one-second monotonic exchange deadline is terminal. Never retry
+or reuse a channel. Discard the descriptors when the one-shot client exits.
+All integers retain D10 little-endian encoding.
+
+| Operation | Request after header | Successful reply after header |
+| --- | --- | --- |
+| T | empty | 8-byte signed UTC seconds |
+| P | candidate identity with T appended | current independent 121-byte head, then exact proposed 121-byte head |
+| C | the exact P response body | the exact newly committed 121-byte head |
+
+1. Require a positive time sample no later than local UTC and at most
+   30 seconds old. A time service must survive rollback and never regress.
+   Require the independently committed time floor too. Never substitute
+   the sample for the certificate verifier's clock.
+2. The authority must already approve this deployment, epoch, artifact
+   digest and public key. Its P response must come from its own state.
+   Revalidate the exact signed bytes and perform D10 against that head.
+   Never initialize a missing local record or infer a head from disk.
+3. Only after successful local file and directory synchronization send C.
+   The authority compares the current head, active approval, P challenge
+   and proposed bytes atomically. It must serialize updates, persist
+   before acknowledging and refuse stale, revoked or conflicting work.
+   Require the confirmation and fresh time before releasing a receipt.
+   Only this receipt can launch a new managed generation. Keep its sample
+   fixed until fresh admission. Never extend it from a request or host
+   clock. If any step fails, launch nothing. A split commit requires
+   independent reconciliation and fresh admission. A lost reply after
+   successful remote commit can be resolved by a fresh matching restart.
+4. Keep D10's explicit operator preselection of legacy libcurl separate
+   from this flow. Managed failure never selects legacy. The controller
+   cannot replay a dispatched request on restart. A policy or clock-loss
+   notification invokes the existing drain. Autonomous detection,
+   authority-side fencing of multiple hosts and bounded revocation of
+   running work require deployment integration.
+
+[Restart tests](tests/dd/restart.py) start fresh AOT launchers against
+two [disposable services](tests/dd/authority_peer.py) retained across
+restarts. Provision once into an isolated directory, remove the record,
+restore stale local state and require independent approval on every
+attempt. Exercise missing, stalled, malformed, oversized and wrong-scope
+peers, stale, future and regressed time, replay of T, P and C responses,
+an unauthorized higher signed epoch, lost and invalid confirmations,
+indeterminate commit resolution and key rotation. Keep the six process
+cuts, two failed fsync cases, negative rollback control and DD/libcurl
+preselection tests. D16 also requires cold denial before public readiness,
+a drained partial POST on policy outage and no replay on recovery in the
+actual staged event loop across both guest modes and direct profiles.
+
+The two test services live in separate local Python processes. They share
+the machine's clock and kernel, keep volatile state and accept test-only
+admin commands. This tests the client contract under trusted provisioning.
+It cannot demonstrate trustworthy UTC, independent persistence, secure
+time distribution, hostile-host protection or recovery after power loss.
+See [independent review](SECURITY_REVIEW.md) before any traffic change.
