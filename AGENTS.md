@@ -16,16 +16,13 @@ fixtures together.
   Track excluded coverage explicitly. Fix the primary path before expanding
   features. A stock C-backed executable may serve as a separate oracle.
   Never substitute a C backend for a failing direct build.
-- **Next gate** implement B8 certificate deadlines and D9 authenticated
-  publication with realm-bound DD workers. Keep a single owner per socket.
-  Extend the existing direct queue instead of building a separate pool.
-  Long term require independently provisioned keys and durable publication
-  state. Keep live deployment blocked when those prerequisites are absent.
-- **Current deliverable** require D8 differential evidence on managed Debian
-  generations and B7 matched persistence. Keep the long-term supervisor
-  responsible for authenticated policy, request isolation and revocation.
-  Skip bundle-only system discovery and shared pooling because neither
-  preserves those contracts on the current host.
+- **Next gate** exercise D10 restart, interrupted activation, clock
+  failure and key rotation through the pinned DD transfer pump. Preserve
+  B8 and D9. Keep the serial publisher separate from worker file grants.
+  Use independent initialization and an external commitment to test disk
+  rollback. A second file on the same rollback domain cannot establish
+  freshness. Long term require authenticated operations, protected monotonic
+  state, trusted time and integration with DD's complete JS lifecycle.
 - **Performance** keep both B3 controls and the stock comparator when
   measuring further changes. Use B4 to distinguish path building from
   signature math. Evaluate any joint P-256 multiplication in the upstream

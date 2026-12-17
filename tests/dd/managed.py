@@ -107,6 +107,10 @@ class Controller:
         self.pipe.sendall(bytes([ord("c"), realm, seq]))
         assert words(self.pipe, 1) == (len(self.pending),)
 
+    def abort(self, realm):
+        self.pipe.sendall(bytes([ord("x"), realm, 0]))
+        assert words(self.pipe, 1) == (len(self.pending),)
+
     def wait(self):
         if not self.credits:
             assert select.select([self.events[0]], [], [], 8)[0], self.proc.poll()
@@ -119,8 +123,8 @@ class Controller:
         seq, realm, slot, lane, size = words(self.pipe, 5)
         assert (serial is None or seq == serial) and self.pending.pop(seq) == realm
         assert slot < 16 and lane < 4 and (worker is None or worker == lane)
-        assert 0 < size <= 61440
-        result = json.loads(read(self.pipe, size))
+        assert size <= 61440 and (size == 0) == (expected is None)
+        result = json.loads(read(self.pipe, size)) if size else None
         assert words(self.pipe, 1) == (len(self.pending),)
         assert result == expected, (seq, lane, result, expected)
         return lane
@@ -231,7 +235,18 @@ def isolation(ctrl, directory, expected, successor):
     ctrl.cancel(7, seq)
     ctrl.finish(CANCEL, seq, lane)
     retired(late)
+    seq = ctrl.submit(8)
+    orphan = connect(ctrl.sock, context(directory))
+    post(orphan)
+    orphan.sendall(FIXED)
+    ctrl.wait()
+    ctrl.abort(8)
+    ctrl.finish(None, seq, lane)  # controller metadata only, no JS delivery
+    retired(orphan)
+    ctrl.submit(8, accept=False)
+    ctrl.quiet()
     peer = ok()
+    print("ok staged DD js_pump drops an invalidated instance and revokes its parked lease")
 
     # A task queued before the previous result is collected has no receipt.
     seq = ctrl.submit()

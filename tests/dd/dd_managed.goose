@@ -8,6 +8,8 @@ import fallback;
 import slots;
 import publication;
 import linux.poll;
+import linux.wakeup;
+import pump;
 
 fn advance(floor: i64) -> bool {
     var command: u8[>..] = [];
@@ -38,32 +40,26 @@ fn submit(realm: i64) -> i64 {
     var pay: u8[>..] = [];
     assert(ddhost::exact(rules, nr as i64) && ddhost::exact(pay, nb as i64));
     if policy_head.epoch <= 0 || realm <= 0 { return 0; }
-    return submit_transfer(realm, rules[..], pay[..]);
+    if js_slots[realm].aborted { return 0; }
+    let id = submit_transfer(realm, rules[..], pay[..]);
+    if id > 0 {
+        js_slots[realm].instance = realm;
+        js_slots[realm].pins += 1;
+        js_slots[realm].transfers += 1;
+    }
+    return id;
 }
 
 fn collect(reply: u8[>..]&) {
-    var done = qget<TransferResult>();
-    assert(done.lane >= 0 && done.lane < 4 && done.slot >= 0 && done.slot < OUTBOUND_LIMIT);
-    assert(done.serial > 0 && transfer_slots[done.slot].id == done.serial);
-    let active = transfer_slots[done.slot];
-    // A cancel can arrive after qput but before delivery. It still revokes
-    // the result and cannot authorize a socket on the next assignment.
-    if linux::wait_one(ddhost::cancel_fd(done.slot), linux::READ, 0) != 0 {
-        done.bytes.clear();
-        done.bytes.append("{\"error\":\"cancelled\"}");
+    while !pump_one(reply) {
+        // During shutdown notifications can coalesce. The queue is the
+        // source of truth. Wait for the next worker if nothing was ready.
+        assert(linux::wait_one(ddhost::option(8, 2147483647), linux::READ, 5000) > 0);
+        assert(linux::drain(ddhost::option(8, 2147483647)) == 0);
     }
-    receipts[done.lane] = 0;
-    if done.bytes.len >= 9 && done.bytes[..9] == "{\"status\"" {
-        receipts[done.lane] = active.id;
-    }
-    if done.parked { resolve_lease(done.lane, active.id, receipts[done.lane] == active.id); }
-    let _ = finish_transfer(done.slot);
-    binary::write_u32le(reply, active.id as u32);
-    binary::write_u32le(reply, active.realm as u32);
-    binary::write_u32le(reply, done.slot as u32);
-    binary::write_u32le(reply, done.lane as u32);
-    binary::write_u32le(reply, done.bytes.len as u32);
-    reply.append(done.bytes[..]);
+    reply.append(delivery[..]);
+    delivery.clear();
+    assert(delivery_id == 0);
 }
 
 fn main() {
@@ -78,6 +74,7 @@ fn main() {
         var reply: u8[>..] = [];
         if cmd[0] == 's' { binary::write_u32le(reply, submit(realm) as u32); }
         else if cmd[0] == 'u' { binary::write_u32le(reply, if advance(floor) { 1 } else { 0 }); }
+        else if cmd[0] == 'x' { abort_instance(realm); }
         else if cmd[0] == 'c' { cancel_transfer(realm, cmd[2] as i64); }
         else { assert(cmd[0] == 'f' && transfer_count > 0); collect(reply); }
         binary::write_u32le(reply, transfer_count as u32);

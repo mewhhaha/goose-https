@@ -731,3 +731,35 @@ expiry mid-handshake, restoration and a saturated shutdown with three
 uncollected leases, one active transfer and twelve queued tasks. Check
 for unexpected TCP or HTTP, descriptor counts and joined workers. Compare the controlled enabled and removed roots with stock DD.
 D8 independently exercises stock CAINFO and CAPATH in a pinned image.
+
+### D10. Activation and the DD event loop
+
+[Stage](tests/dd/stage.py) the pinned transfer branch of DD's
+`dd_isolates.goose` alongside the D9 workers. Preserve `qpoll`, instance
+lookup, transfer accounting and the delivery call. Limit the fixture to
+one completion per command and interpose the D9 receipt check before
+freeing the slot. Stage the instance invalidation from `js_abort`. A late
+response after invalidation must generate neither a delivery nor a reuse
+receipt. Require closure before slot reuse and prove another realm still
+works. Run this as part of both D9 profiles, including policy rotation and
+saturated shutdown. The [fixture](tests/dd/pump.goose) supplies a bounded
+instance table and records delivery in place of the ES packet queue.
+It never recycles an instance ID. The complete event loop, JS execution,
+realm allocation, real supervisor and deployment remain open gates.
+
+The next transaction must drain workers before changing generation state,
+verify the entire signed policy and independent key assignment, and
+synchronize the record and directory before admitting any work. Require
+failures at restart, partial writes, unavailable time and key rotation.
+Keep the generation directory outside the worker grant. An independent
+monotonic commitment is required to reject hostile rollback of all local
+state. Crash consistency alone cannot supply that commitment.
+
+The [goose-linux server loop](https://github.com/mewhhaha/goose-linux/blob/3d2a742e0afb2fb75d0a230410420bb6f2d08376/integration/event_loop.py)
+and [goose-codecs integration](https://github.com/mewhhaha/goose-codecs/tree/012edfff58c2eda1e311004977ad879ee9cda534/integration)
+cover restored routing and incremental responses separately. Their staged
+Scriptw path omits the JS transfer pump. At a combined activation barrier
+stop admission, keep servicing completion notifications through both
+pumps until transfers and fetches drain, then join and switch the head.
+A restored route cannot authorize a trust generation. Combined server
+routing, live SQL and this outbound path are unverified together.

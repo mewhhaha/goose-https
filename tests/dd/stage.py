@@ -7,6 +7,7 @@ ROOT = Path(__file__).resolve().parents[2]
 DD = ROOT / "build/dd"
 REV = "ca6dff2f2a5a09cafd2ce8e27f53ab5fccdcbeae"
 FILES = {
+    "src/dd_isolates.goose": "18d36a4b5570970e1f4a7b86c3666c76beaedbd080b4dab251591394430e328c",
     "src/dd_outbound.goose": "9b8f3844568cb894bc454625933594b6da42987c771d81ed82cea41502425e23",
     "src/platform/http.goose": "02ee1482dbdf681a0bcabd410c34bf98c923a284b3609b8a5f6782bd554be742",
     "src/platform/ascii.goose": "f4f787dc75feb8b36ef5ca7b1a4be38a587ae1f052154277b69bd09c67326e80",
@@ -87,6 +88,7 @@ def stage_worker(session=False, managed=False):
     lifecycle = lifecycle.replace(marker, "        bound_result(done);\n" + marker)
     if managed:
         lifecycle = managed_workers(lifecycle)
+        stage_pump(build)
     (build / "slots.goose").write_text(
         "import std;\nimport os;\nimport binary;\nimport linux.wakeup;\n"
         "import worker_entry;\nimport worker_host;\nimport fallback;\n"
@@ -145,3 +147,22 @@ def managed_workers(lifecycle):
     return ("import https;\nimport worker_tcp;\nimport publication;\n"
             "var policy_head = publication::Head {};\nvar receipts: i64[4] = [0; 4];\n" + lifecycle +
             (ROOT / "tests/dd/managed_queue.goose").read_text())
+
+def stage_pump(build):
+    """Take the transfer branch of DD js_pump and the invalidation in js_abort."""
+    text = (DD / "dd_isolates.goose").read_text()
+    start = text.index("    while transfer_count > 0", text.index("fn js_pump()"))
+    branch = text[start:text.index("    let now = clock_ns();", start)]
+    marker = "        let active = finish_transfer(result.slot);"
+    if branch.count(marker) != 1 or not branch.endswith("    }\n"):
+        raise ValueError("DD transfer pump changed")
+    # One event per fixture command. Interpose receipt checks before DD
+    # frees the slot. Keep its qpoll, instance lookup and delivery path.
+    branch = branch.replace("let result, ok", "var result, ok")
+    branch = branch.replace(marker, "        let active = resolve_transfer(result, reply);")
+    branch = branch[:-6] + "        return true;\n    }\n    return false;\n"
+    begin = text.index("    js_slots[slot].aborted = true;", text.index("fn js_abort("))
+    abort = text[begin:text.index("    var n = js_live.len;", begin)]
+    template = (ROOT / "tests/dd/pump.goose").read_text()
+    (build / "pump.goose").write_text(template.replace("// STAGE_PUMP", branch)
+                                      .replace("// STAGE_ABORT", abort))
