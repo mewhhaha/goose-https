@@ -73,7 +73,8 @@ fn installed_anchor(cert: const x509::Cert&, now: i64) -> bool {
         return ok && bignum::rsa_bits(key) >= 2048 && signature.len == bignum::rsa_size(key);
     }
     if cert.sig_alg != x509::SIG_ECDSA ||
-       (cert.key_type != x509::KEY_EC_P256 && cert.key_type != x509::KEY_EC_P384) { return false; }
+       (cert.key_type != x509::KEY_EC_P256 && cert.key_type != x509::KEY_EC_P384 &&
+        cert.key_type != x509::KEY_EC_P521) { return false; }
     let bytes, ok = x509::key_bytes(cert.der[..], cert.key);
     if !ok { return false; }
     let curve = x509::curve_of_key(cert.key_type);
@@ -134,7 +135,8 @@ fn parse_bundle(pem: const u8[:], now: i64, pending: Snapshot&) -> bool {
         let line = pem[pos..end];
         pos = lf + 1;
         if !inside {
-            if line.len == 0 { continue; }
+            // Some installed PEM bundles label each certificate with a comment.
+            if line.len == 0 || (pending.installed && line[0] == '#') { continue; }
             if line != "-----BEGIN CERTIFICATE-----" || count >= MAX_ROOTS { return false; }
             inside = true;
             encoded.clear();

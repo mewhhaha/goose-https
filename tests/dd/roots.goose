@@ -28,6 +28,17 @@ fn main() {
     var s = trustsource::Snapshot {};
     var key: u8[>..] = [];
     if arg_count() == 3 {
+        var mode: u8[>..] = [];
+        arg(2,mode);
+        if mode[..] == "installed" {
+            if !trustsource::refresh(s,key,dir[..],true) {
+                write_stderr("rejected\n");
+                return;
+            }
+            let der = x509::pool_concatenated(s.pool);
+            write_stdout(der[..]);
+            return;
+        }
         check_extent(dir[..]);
         // Strict D5 hits have a finite window. Exercise the boundary
         // predicate without changing the process clock or TLS verifier.

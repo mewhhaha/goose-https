@@ -416,7 +416,7 @@ authenticated updates, local overrides, distrust and revocation.
   signature, path length, hostname, usage and handshake checks in force.
   For a provisioned root the trust decision comes from the supervisor.
   Only admit self-issued anchors with RSA keys of at least 2048 bits
-  and PKCS#1 labels or uncompressed NIST P-256/P-384 keys with ECDSA.
+  and PKCS#1 labels or uncompressed NIST P-256/P-384/P-521 keys with ECDSA.
   Check RSA key format and signature length, or EC point and signature
   encoding. Unknown key and signature labels fail closed. The only
   historical label admitted is sha1WithRSAEncryption with NULL parameters
@@ -2369,3 +2369,18 @@ for opt in -O0 -O2; do
   "$dir/check"
 done
 ```
+
+### Installed PEM bundles with P-521 anchors
+
+The standalone host can provision an installed PEM bundle with column-zero
+`#` comment lines between certificates. The strict managed parser remains
+unchanged. Comments inside a certificate and unknown lines abort the
+entire import. Installed P-521 anchors receive the same point, signature
+encoding, issuer and time checks as other supported NIST curves. This
+covers PEM input only and conveys no trust in a distribution's other
+policy databases.
+
+`python3 -B tests/dd/installed_ec.py` passed both direct profiles. It
+compares the retained DER bytes with OpenSSL's generated P-521 certificate
+and checks both malformed bundles. A DD startup probe admitted all 113
+anchors in the tested Linux PEM export, including the P-521 root.
