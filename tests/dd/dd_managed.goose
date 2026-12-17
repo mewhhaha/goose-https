@@ -53,25 +53,45 @@ fn submit(realm: i64) -> i64 {
     return id;
 }
 
-fn collect(reply: u8[>..]&) {
+// The trusted harness writes complete commands and waits for each
+// response. Control loss wins even if a completion is also readable.
+fn readable(fd: i64, watch_fd: i64, timeout: i64) -> bool {
+    var set = linux::PollSet {};
+    assert(linux::watch(set,fd,linux::READ) == 0);
+    if watch_fd >= 0 { assert(linux::watch(set,watch_fd,linux::READ) == 1); }
+    loop {
+        let n = linux::wait(set,timeout);
+        if n == linux::INTR { continue; }
+        return n > 0 && (watch_fd < 0 || linux::ready(set,1) == 0) && linux::ready(set,0) == linux::READ;
+    }
+}
+
+fn collect(reply: u8[>..]&, watch_fd: i64) -> bool {
     while !pump_one(reply) {
         // During shutdown notifications can coalesce. The queue is the
         // source of truth. Wait for the next worker if nothing was ready.
-        assert(linux::wait_one(ddhost::option(8, 2147483647), linux::READ, 5000) > 0);
+        if !readable(ddhost::option(8,2147483647),watch_fd,5000) { return false; }
         assert(linux::drain(ddhost::option(8, 2147483647)) == 0);
     }
     reply.append(delivery[..]);
     delivery.clear();
     assert(delivery_id == 0);
+    return true;
 }
 
 fn main() {
     var mode: u8[>..] = [];
     ddhost::mode(mode);
-    assert(mode[..] == "goose-managed" && arg_count() == 25);
+    assert(mode[..] == "goose-managed" && (arg_count() == 25 || arg_count() == 26));
+    var watch_fd: i64 = -1;
+    if arg_count() == 26 {
+        watch_fd = ddhost::option(25,2147483647);
+        assert(watch_fd >= 3);
+    }
     let floor = ddhost::option(2, 9223372036854775807);
     policy_head.sample = ddhost::option(6, 9223372036854775807);
     loop {
+        if watch_fd >= 0 && !readable(0,watch_fd,-1) { break; }
         var cmd: u8[>..] = [];
         if !ddhost::exact(cmd, 3) { break; }
         let realm = cmd[1] as i64;
@@ -80,7 +100,7 @@ fn main() {
         else if cmd[0] == 'u' { binary::write_u32le(reply, if advance(floor) { 1 } else { 0 }); }
         else if cmd[0] == 'x' { abort_instance(realm); }
         else if cmd[0] == 'c' { cancel_transfer(realm, cmd[2] as i64); }
-        else { assert(cmd[0] == 'f' && transfer_count > 0); collect(reply); }
+        else { assert(cmd[0] == 'f' && transfer_count > 0); if !collect(reply,watch_fd) { break; } }
         binary::write_u32le(reply, transfer_count as u32);
         write_stdout(reply[..]);
         flush_stdout();
@@ -90,7 +110,7 @@ fn main() {
     }
     while transfer_count > 0 {
         var discarded: u8[>..] = [];
-        collect(discarded);
+        assert(collect(discarded,-1));
     }
     stop_transfers();
     assert(transfer_count == 0);

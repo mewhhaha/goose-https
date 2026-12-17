@@ -15,6 +15,54 @@ def number(record, offset):
     return struct.unpack_from("<q", record, offset)[0]
 
 
+class Fence:
+    """One serialized state machine per scope. No takeover by timeout."""
+    def __init__(self, scope):
+        self.scope = scope
+        self.live = self.ticket = self.owner = None
+        self.serial = 0
+        self.partitioned = False
+        self.last = None
+
+    def claim(self, channel, ttl, fault):
+        with channel:
+            channel.settimeout(3)
+            packet = channel.recv(512)
+            if not packet:
+                return
+            assert len(packet) == HEADER+153 and packet[:8] == b"DDAUTH1F"
+            if packet[8:40] != self.scope or self.owner or packet[HEADER:] != self.ticket:
+                return
+            self.serial += 1
+            self.owner = self.ticket[-32:] + struct.pack("<q", self.serial)
+            self.ticket = None
+            self.live = channel.dup()
+            self.partitioned = False
+            reply = packet + struct.pack("<qq", self.serial, ttl)
+            # Deliberate invalid confirmations. Even a lost grant remains
+            # fenced until an external decision, never an automatic retry.
+            if fault == "replay":
+                reply = self.last
+            elif fault == "mismatch":
+                reply = reply[:HEADER]+bytes([reply[HEADER]^1])+reply[HEADER+1:]
+            self.last = reply
+            channel.sendall(reply)
+
+    def revoke(self):
+        self.ticket = None
+        if self.live and not self.partitioned:
+            self.live.close()
+            self.live = None
+
+    def release(self, owner):
+        if self.owner != owner:
+            return b"N"
+        if self.live:
+            self.live.close()
+        self.live = self.owner = None
+        return b"Y"
+
+
 def service(admin, role):
     initial = admin.recv(512)
     scope, current = initial[:32], initial[32:]
@@ -22,6 +70,8 @@ def service(admin, role):
     floor = number(current, 113)
     approved = current[:113]
     pending = None
+    highest = number(current, 8)
+    fence = Fence(scope)
     history = {}
     admin.sendall(b"Y")
     while True:
@@ -29,10 +79,25 @@ def service(admin, role):
         assert not flags
         if not cmd:
             return
+        if cmd[:1] == b"F":
+            assert role == "policy" and len(handles) == 1
+            fence.claim(socket.socket(fileno=handles[0]), number(cmd, 1), cmd[9:].decode())
+            continue
         if cmd[:1] != b"X":
             assert not handles and role == "policy"
             if cmd == b"Q":
                 admin.sendall(current)
+            elif cmd[:1] == b"D":
+                assert len(cmd) == 41
+                admin.sendall(fence.release(cmd[1:]))
+            elif cmd == b"B":
+                assert fence.owner
+                fence.partitioned = True
+                admin.sendall(b"Y")
+            elif cmd == b"V":
+                approved = None
+                fence.revoke()
+                admin.sendall(b"Y")
             elif cmd == b"R":
                 # Explicit, independent recovery after a lost commit request.
                 # Never inspect the launcher's directory.
@@ -42,8 +107,11 @@ def service(admin, role):
             else:
                 assert cmd[:1] == b"A" and len(cmd) == 114 and not pending
                 epoch = number(cmd, 9)
-                assert epoch > number(current, 8) or cmd[1:] == current[:113]
-                approved = cmd[1:]
+                if epoch <= highest:
+                    admin.sendall(b"N")
+                    continue
+                highest, approved = epoch, cmd[1:]
+                fence.revoke()
                 admin.sendall(b"Y")
             continue
         assert len(handles) == 1
@@ -73,20 +141,21 @@ def service(admin, role):
                                                    "rollback": now-15}.get(fault, now))
                     elif op == b"P":
                         assert len(body) == SIZE
-                        if (pending or body[:113] != approved or number(body, 113) < number(current, 113)
+                        if (fence.owner or pending or body[:113] != approved or number(body, 113) < number(current, 113)
                                 or number(body, 8) < number(current, 8)):
                             break
                         challenge = header[40:]
                         proposal = body
                         reply = current + proposal
                     else:
-                        if (header[40:] != challenge or body != current + proposal or pending
+                        if (fence.owner or header[40:] != challenge or body != current + proposal or pending
                                 or proposal[:113] != approved):
                             break
                         if fault == "uncertain":
                             pending = proposal
                             break
                         current = proposal
+                        fence.ticket = current + challenge
                         if fault == "lost":
                             break
                         reply = current
@@ -139,12 +208,13 @@ class Peer:
         assert reply
         return reply
 
-    def open(self, stack, fault):
+    def open(self, stack, fault, *, lease=None):
         client, server = socket.socketpair(*PAIR)
         stack.enter_context(client)
         client.setblocking(False)
         with server:
-            packet = b"X" + fault.encode()
+            op = b"X" if lease is None else b"F"+struct.pack("<q", lease)
+            packet = op + fault.encode()
             assert socket.send_fds(self.admin, [packet], [server.fileno()]) == len(packet)
         return client.fileno()
 

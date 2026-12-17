@@ -62,7 +62,7 @@ def publish(grant, data):
 
 
 class Controller:
-    def __init__(self, stack, binary, grant, key, floor=10, observed=None):
+    def __init__(self, stack, binary, grant, key, floor=10, observed=None, guard=None):
         self.events = []
         for _ in range(17):
             fd = os.eventfd(0, os.EFD_NONBLOCK | os.EFD_CLOEXEC)
@@ -80,8 +80,10 @@ class Controller:
         command = [binary, "--allow-files", grant, "--", grant, str(floor), key,
                    str(self.sock.getsockname()[1]), "25000", str(observed), "goose-managed",
                    *map(str, self.events)]
+        extra = [] if guard is None else [guard.stdout.fileno()]
+        command.extend(map(str, extra))
         self.proc = stack.enter_context(subprocess.Popen(
-            command, pass_fds=self.events, stdin=child, stdout=child, stderr=subprocess.PIPE))
+            command, pass_fds=self.events+extra, stdin=child, stdout=child, stderr=subprocess.PIPE))
         stack.callback(lambda: self.proc.kill() if self.proc.poll() is None else None)
         child.close()
         self.binary = binary

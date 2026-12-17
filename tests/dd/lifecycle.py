@@ -119,20 +119,20 @@ class Server:
 
     def advance(self, epoch, artifact, *, interrupt=False, reject=False):
         assert epoch == self.floor
-        control, child = socket.socketpair()
-        # A separate process owns the sole live end of the control link.
-        # Its death must be visible even when all workers are blocked.
-        with control:
+        # Successful launches are owned by the direct AOT watchdog.
+        # Deliberately invalid preflight probes cannot get a grant.
+        if self.supervisor is None:
+            assert interrupt or reject
             self.supervisor = self.stack.enter_context(subprocess.Popen(
                 [sys.executable, "-c", "import sys; sys.stdin.buffer.read(1)"],
-                stdin=subprocess.PIPE, pass_fds=(control.fileno(),)))
-        self.stack.callback(lambda: self.supervisor.kill() if self.supervisor.poll() is None else None)
+                stdin=subprocess.PIPE, stdout=subprocess.PIPE))
+            self.stack.callback(lambda: self.supervisor.kill() if self.supervisor.poll() is None else None)
         header = struct.pack("<q", self.observed)+hashlib.sha256(artifact).digest()
         header += hashlib.sha256(self.image).digest()
         args = [self.binary, "--allow-files", ".", "--", ".", str(epoch), self.key,
                 str(self.sock.getsockname()[1]), str(self.budget), base64.b64encode(header).decode(),
                 "goose-managed", *map(str, self.cancellations)]
-        with child:
+        with os.fdopen(os.dup(self.supervisor.stdout.fileno()), "rb") as child:
             self.proc = self.stack.enter_context(subprocess.Popen(
                 args, cwd=self.grant, stdin=child, stdout=subprocess.PIPE, stderr=self.trace, pass_fds=self.cancellations,
                 start_new_session=True))
@@ -272,10 +272,11 @@ def cases(ev, binary, writer, receiver, root, benchmark=None, mixed=None, *, nat
     with ExitStack() as stack:
         trace = stack.enter_context(tempfile.TemporaryFile()) if detailed else None
 
-        def launch(resources, exe, grant, key, floor, observed):
+        def launch(resources, exe, grant, key, floor, observed, guard=None):
             image = root / ("second-version" if floor == 10 else "first-version")
             durable(grant, "control.db", image.read_bytes())
             instance = Server(resources, exe, grant, key, floor, observed, image.read_bytes(), native=native, budget=3500)
+            instance.supervisor = guard
             instance.trace = trace
             return instance
 

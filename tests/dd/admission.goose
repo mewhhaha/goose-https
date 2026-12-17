@@ -25,7 +25,24 @@ fn admit(receipt: u8[>..]&) -> bool {
                                body[nr..], realm, body[..nr], receipt);
 }
 
+// No file grant in the watchdog. A successful stdout prefix is
+// consumed by the launcher. DD then polls this pipe for closure.
+fn watch_owner() {
+    var input: u8[>..] = [];
+    let size = 40 + authority::TICKET;
+    if !read_stdin(input,size) || input.len != size { return; }
+    let fd, _ = binary::read_i64le(input[..],0);
+    let serial, deadline = authority::claim(fd,input[8..40],input[40..]);
+    if serial == 0 { return; }
+    var tag: u8[>..] = [];
+    binary::write_u64le(tag,serial as u64);
+    write_stdout(tag[..]);
+    flush_stdout();
+    authority::supervise(fd,0,deadline);
+}
+
 fn main() {
+    if arg_count() == 1 { watch_owner(); return; }
     var receipt: u8[>..] = [];
     if admit(receipt) { write_stdout(receipt[..]); } else { write_stdout("N"); }
     flush_stdout();

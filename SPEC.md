@@ -1753,7 +1753,7 @@ All integers retain D10 little-endian encoding.
    and proposed bytes atomically. It must serialize updates, persist
    before acknowledging and refuse stale, revoked or conflicting work.
    Require the confirmation and fresh time before releasing a receipt.
-   Only this receipt can launch a new managed generation. Keep its sample
+   Only this receipt can request D22 ownership. Keep its sample
    fixed until fresh admission. Never extend it from a request or host
    clock. If any step fails, launch nothing. A split commit requires
    independent reconciliation and fresh admission. A lost reply after
@@ -1784,3 +1784,68 @@ admin commands. This tests the client contract under trusted provisioning.
 It cannot demonstrate trustworthy UTC, independent persistence, secure
 time distribution, hostile-host protection or recovery after power loss.
 See [independent review](SECURITY_REVIEW.md) before any traffic change.
+
+### D22 exclusive ownership and bounded retirement
+
+[Run the restart suite](tests/dd/restart.py) on both direct profiles.
+It includes [the two-supervisor races](tests/dd/fencing.py). Both use
+the same disposable policy and time services, different private state
+directories, exclusive locks and independent local DD worker pools.
+A second directory does not authorize a second owner. D21 confirmation
+alone must never start work.
+
+**Claim.** The ticket combines the exact confirmed 121-byte record and
+the 32-byte challenge used to commit it. Send it as the body of F on a
+fresh authenticated policy capability with the D21 header and a new
+challenge. Reply with the exact ticket, a positive non-recycled i64
+fence number and a positive i64 lifetime in milliseconds, both little
+endian. Require an exact response and the fresh D21 time check. A single
+authority serializes the following decisions for each deployment.
+
+- Only the latest confirmed ticket can win. A later confirmation cancels
+  the prior one, even for byte-identical heads. Atomically consume the
+  winner, record the exclusive owner before replying and refuse any
+  P, C or F that could create overlap. No implicit renewal.
+- A new approval must advance the highest approved epoch. Rotation or
+  revocation invalidates unused tickets and closes the live watch.
+  Withdrawal cannot be undone by presenting the revoked epoch.
+- Require authenticated evidence of completed shutdown for the matching
+  owner before releasing the fence. In this fixture the trusted launcher
+  sends D with the 32-byte ticket challenge and 8-byte fence number on
+  the private broker admin channel **after** checking the owner exit and
+  worker joins. Missing or stale evidence never authorizes takeover.
+  The fixture models a trusted launcher, without remote attestation.
+  EOF, expiry, a lost claim reply or loss of the launch host alone leaves
+  ownership blocked. If join cannot be proved, require an independent
+  external fence before recovery. Never recover authority from local disk.
+
+**Watch.** The [direct Goose watchdog](integrations/dd/authority.goose)
+has no filesystem grant. It holds the live policy capability and the sole
+writer of a local pipe. DD inherits only its read end. Use one absolute
+monotonic deadline from before F, capped by 25,000 ms and the remaining
+30-second time sample window. Signals do not extend the deadline. Data,
+HUP, error, timeout, launcher death or watchdog exit closes admission
+through the existing DD drain path. A silent partition cannot renew the
+lease. The harness uses complete serial control commands from the trusted
+launcher. The wall clock and TLS checks still apply independently.
+
+**Local bound.** Require all worker PIDs gone within 2,000 ms of a
+connected revoke or rotation command. For silent loss or expiry require
+join by the launch attempt plus its lease plus 2,000 ms. The partition
+and expiry cases use 3,000 ms grants and require the watchdog to remain
+live until expiry. The maximum fixture budget for a silent partition is
+therefore 27 seconds from launch. Measure from before the operation to
+observed exit, without first calling drain or closing the request pipe.
+This is a test bound for a scheduled, healthy host and responsive kernel.
+It is not a real-time guarantee for a stalled host, suspended VM or
+partitioned fleet. Only confirmed retirement permits handoff.
+
+Synchronize two competing F calls with a barrier. Require the latest
+ticket to win regardless of arrival order. Saturate 16 slots with three
+parked TLS connections, one partial POST and twelve queued jobs in each
+of four cases. Check closed peers, no queued connections, no delivery,
+no stale release, no replay or stock retry. Exercise higher-epoch signer
+rotation, silent partition, natural expiration, explicit withdrawal,
+stale replica refusal and recovery from a separately confirmed head.
+Reject malformed, replayed, zero and excessive grants without admitting
+another claimant. Preserve D21 negative certificates and stock selection.

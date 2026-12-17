@@ -48,7 +48,7 @@ fn exchange(fd: i64, op: u8, scope: const u8[:], nonce: const u8[:],
 }
 
 // Only an exact confirmation following local validation and durable
-// commit authorizes a launch. After any failure discard both channels.
+// commit permits a fence request. After any failure discard both channels.
 // Never roll back a rename or submit the transfer on another transport.
 fn activate(path: const u8[:], policy_fd: i64, clock_fd: i64, scope: const u8[:],
             identity: const u8[:], artifact: const u8[:], realm: i64,
@@ -74,6 +74,48 @@ fn activate(path: const u8[:], policy_fd: i64, clock_fd: i64, scope: const u8[:]
     var ack: u8[121] = [0;121];
     if !exchange(policy_fd, 'C', scope, nonce[..], pair[..], ack[..]) ||
        ack[..] != target[..] || !publication::timely(sample,time_ns()/1000000000) { return false; }
+    // Even two confirmations of the same head in the same second
+    // issue distinct tickets. Only the latest can claim the fence.
     receipt.append(ack[..]);
+    receipt.append(nonce[..]);
     return true;
+}
+
+// A separate process owns the revocation channel and the only writer
+// of the local liveness pipe. No authority descriptor reaches DD.
+// Silence never renews a grant. Takeover requires an independently
+// authenticated join receipt even after a deadline or channel loss.
+const TICKET: i64 = 153;
+const MAX_LEASE_MS: i64 = 25000;
+
+fn claim(fd: i64, scope: const u8[:], ticket: const u8[:]) -> i64, i64 {
+    if fd < 3 || scope.len != 32 || ticket.len != TICKET { return 0, 0; }
+    var challenge: u8[32] = [0;32];
+    if !entropy::try_random_bytes(challenge) { return 0, 0; }
+    var grant: u8[169] = [0;169];
+    let start = clock_ns();
+    if !exchange(fd, 'F', scope, challenge[..], ticket, grant[..]) ||
+       grant[..TICKET] != ticket { return 0, 0; }
+    let serial, _ = binary::read_i64le(grant[..], TICKET);
+    let duration, _ = binary::read_i64le(grant[..], TICKET+8);
+    let sample, _ = binary::read_i64le(ticket, 113);
+    let now = time_ns()/1000000000;
+    if serial <= 0 || duration <= 0 || duration > MAX_LEASE_MS ||
+       !publication::timely(sample,now) { return 0, 0; }
+    // Start before sending F. Charge network delay to the lease and
+    // cap it at the remaining lifetime of the independent time sample.
+    let deadline = start + min(duration, (30 - (now-sample))*1000)*1000000;
+    if deadline <= clock_ns() || linux::wait_one(fd,linux::READ,0) != 0 { return 0, 0; }
+    return serial, deadline;
+}
+
+fn supervise(fd: i64, control: i64, deadline: i64) {
+    var set = linux::PollSet {};
+    if linux::watch(set, fd, linux::READ) < 0 ||
+       linux::watch(set, control, linux::READ) < 0 { return; }
+    // Any data, HUP, invalid descriptor or unexpected error is terminal.
+    loop {
+        let left = linux::remaining_ms(deadline,clock_ns());
+        if left == 0 || linux::wait(set,left) != linux::INTR { return; }
+    }
 }

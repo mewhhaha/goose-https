@@ -50,7 +50,7 @@ fn option(index: i64, limit: i64) -> i64 {
 }
 
 fn cancel_fd(slot: i64) -> i64 {
-    if arg_count() == 25 && slot >= 0 && slot < 16 { return option(9 + slot, 2147483647); }
+    if (arg_count() == 25 || arg_count() == 26) && slot >= 0 && slot < 16 { return option(9 + slot, 2147483647); }
     if slot == 0 { return option(6, 2147483647); }
     return -1;
 }

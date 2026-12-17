@@ -230,17 +230,26 @@ class Supervisor:
         self.grant = root/"public"
         self.lock = stack.enter_context(exclusive(self.state))
         self.writer, self.managed, self.services = writer, managed, services
-        self.running = None
+        self.running = self.owner = self.guard = None
         self.stack = ExitStack()
         stack.callback(self.stack.close)
 
     def drain(self):
         if self.running is not None:
-            old, self.running = self.running, None
-            old.stop()
+            self.guard.stdin.close()
+            self.guard.wait(timeout=4)
+            self.running.stop()
             self.stack.close()
+            # A deadline, a dead guardian or loss of the policy channel
+            # alone can never authorize a competing generation.
+            assert self.services.policy.command(b"D"+self.owner) == b"Y"
+            self.running = self.owner = self.guard = None
 
-    def activate(self, assignment, *, policy="", clock="", candidate=None, scope=None):
+    def activate(self, assignment, *, lease=25000, **options):
+        receipt = self.confirm(assignment, **options)
+        return bool(receipt) and self.launch(assignment, receipt, lease=lease)
+
+    def confirm(self, assignment, *, policy="", clock="", candidate=None, scope=None):
         self.drain()
         blob = assignment.blob if candidate is None else candidate
         durable(self.grant, "managed.bin", blob)
@@ -255,11 +264,34 @@ class Supervisor:
             assert not answer.stderr
             if answer.stdout == b"N":
                 return False
-            assert len(answer.stdout) == 121
-            observed, = struct.unpack("<q", answer.stdout[113:])
-            assert answer.stdout == assignment.record(observed)
+            assert len(answer.stdout) == 153
+            observed, = struct.unpack("<q", answer.stdout[113:121])
+            assert answer.stdout[:121] == assignment.record(observed)
+            return answer.stdout
+
+    def launch(self, assignment, receipt, *, lease=25000, fault=""):
+        assert self.running is None and len(receipt) == 153
+        observed, = struct.unpack("<q", receipt[113:121])
+        if receipt[:121] != assignment.record(observed):
+            return False
+        with ExitStack() as channels:
+            fd = self.services.policy.open(channels, fault, lease=lease)
+            guard = self.stack.enter_context(subprocess.Popen(
+                [self.writer, "--"], stdin=subprocess.PIPE, stdout=subprocess.PIPE, pass_fds=(fd,)))
+            self.stack.callback(lambda: guard.kill() if guard.poll() is None else None)
+            guard.stdin.write(struct.pack("<q", fd)+self.services.scope+receipt)
+            guard.stdin.flush()
+            assert select.select([guard.stdout], [], [], 4)[0], "watchdog startup"
+            serial = guard.stdout.read(8)
+            if not serial:
+                assert guard.wait(timeout=3) == 0
+                self.stack.close()
+                return False
+            assert len(serial) == 8 and struct.unpack("<q",serial)[0] > 0
+        self.owner = receipt[121:] + serial
+        self.guard = guard
         ctrl = self.controller(self.stack, self.managed, self.grant, assignment.signer,
-                               floor=assignment.epoch, observed=observed)
+                               floor=assignment.epoch, observed=observed, guard=guard)
         ctrl.advance(assignment.epoch, assignment.blob)
         self.running = ctrl
         return True
@@ -299,7 +331,7 @@ def live_cases(admission, managed, stock, root, first, second, replacement, old_
             peer.sendall(FIXED if i < 2 else PARTIAL)
         ctrl.wait(2)
         ctrl.advance(second.epoch, second.blob, accept=False)
-        ctrl.descriptors(22)
+        ctrl.descriptors(23)  # includes the read-only liveness pipe
         assert (host.state / "current").read_bytes() == services.head()
         services.approve(second)
         assert host.activate(second)
@@ -469,6 +501,8 @@ def run(profile):
         reject_cases(writer, root, first, second, key, replacement)
         authority_cases(admission, managed, root, first, second, replacement)
         live_cases(admission, managed, stock, root, first, second, replacement, key)
+        import fencing
+        fencing.cases(admission, managed, root, first, second, replacement)
 
 
 if __name__ == "__main__":

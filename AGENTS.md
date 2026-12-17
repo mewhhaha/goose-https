@@ -11,6 +11,13 @@ fixtures together.
 
 ## Plan
 
+- **Fencing** give one confirmed launcher exclusive ownership per scope.
+  Test direct AOT revocation, partition expiry and confirmed retirement
+  across two independent supervisor directories. Keep this on the existing
+  DD shutdown and worker join paths. Never let timeout or a lost socket
+  stand in for a join. Long term require an authenticated, durable broker
+  and an independent deployment fence before takeover of an unreachable host.
+
 - **Operational admission** put the independently provisioned policy and
   time checks at the existing generation barrier. Exercise cold start,
   replay, key changes, uncertain confirmation and deliberate preselection
