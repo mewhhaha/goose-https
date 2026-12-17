@@ -27,6 +27,7 @@ def connect(sock, ctx):
     raw.settimeout(5)
     raw.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)
     peer = ctx.wrap_socket(raw, server_side=True)
+    assert peer.getsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY) == 1
     assert peer.version() == "TLSv1.3" and not peer.session_reused
     assert peer.cipher()[0] == "TLS_AES_256_GCM_SHA384"
     assert peer.selected_alpn_protocol() == "http/1.1"
@@ -67,6 +68,10 @@ def result(channel, reply, costs, fresh, first, records):
 
 
 def paired(directory, binary, keep, count, reply, costs, record_size, before):
+    # B7 used one sendall, which OpenSSL splits into 16 KiB TLS records.
+    # B13 optionally forces smaller record cuts on both clients.
+    size = record_size or 16384
+    expected_records = (len(reply) + size - 1) // size
     with ExitStack() as stack:
         cancel, signal = socket.socketpair()
         stack.enter_context(cancel)
@@ -78,8 +83,10 @@ def paired(directory, binary, keep, count, reply, costs, record_size, before):
             arms["before"] = before
         orders = list(permutations(arms))
         cpu = {name: [] for name in arms}
-        trace = []
-        fragments = [reply[i:i+record_size] for i in range(0, len(reply), record_size)]
+        peak_kib = {name: [] for name in arms}
+        trace = {name: [] for name, executable in arms.items() if executable}
+        fragments = ([reply[i:i+size] for i in range(0, len(reply), size)]
+                     if record_size else [reply])
         for name, executable in arms.items():
             sock = sockets[name] = stack.enter_context(listener())
             port = str(sock.getsockname()[1])
@@ -94,7 +101,9 @@ def paired(directory, binary, keep, count, reply, costs, record_size, before):
         # Each arm gets one checked, untimed request. All measured requests
         # use the same processes and CA file. Only the connection policy varies.
         for i in range(count + 1):
-            for name in orders[(i-1) % len(orders)]:
+            # Restore B7's Goose-first warm-up and curl-first timed pair.
+            order = orders[i % 2] if not record_size and not before else orders[(i-1) % len(orders)]
+            for name in order:
                 sock = sockets[name]
                 channel, pid = workers[name]
                 ticks = process_cpu(pid)
@@ -108,18 +117,20 @@ def paired(directory, binary, keep, count, reply, costs, record_size, before):
                 request(peer, keep)
                 for fragment in fragments:
                     peer.sendall(fragment)
-                data = result(channel, reply, name == "goose" and costs, fresh, i == 0, len(fragments))
+                data = result(channel, reply, name in trace and costs, fresh, i == 0, expected_records)
                 end = perf_counter_ns()
                 if i:
                     cpu[name].append((process_cpu(pid) - ticks)/1e6)
                     if data:
-                        trace.append(data)
+                        trace[name].append(data)
                 if not keep:
                     closed(peer)
                     peer.close()
                 if i:
                     clocks[name].append((end - start) / 1e6)
-                fds[name].append(resources(pid)[0])
+                descriptors, high, _, _ = resources(pid)
+                fds[name].append(descriptors)
+                peak_kib[name].append(high)
                 assert not select.select([sock], [], [], 0)[0], "unexpected extra connection"
         for name in workers:
             assert names[name] == ["fixture.test"] * (1 if keep else count + 1)
@@ -129,20 +140,29 @@ def paired(directory, binary, keep, count, reply, costs, record_size, before):
             print(name, "reused" if keep else "fresh", "3B" if reply == FIXED else "64KiB",
                   f"n={count} handshakes_including_warmup={len(names[name])}",
                   f"median={statistics.median(times):.3f}ms p95={times[math.ceil(.95*count)-1]:.3f}ms",
-                  f"records={len(fragments)} cpu_ms={statistics.median(cpu[name]):.4f}",
-                  f"fds={min(fds[name])}..{max(fds[name])}", flush=True)
+                  f"records={expected_records} cpu_ms={statistics.median(cpu[name]):.4f}",
+                  f"fds={min(fds[name])}..{max(fds[name])}",
+                  f"peak_kib_warmup_to_last={peak_kib[name][0]}..{peak_kib[name][-1]}", flush=True)
         if before:
             for key, values in (("wall", clocks), ("cpu", cpu)):
                 delta = [a-b for a,b in zip(values["before"], values["goose"], strict=True)]
                 print(key, "before-minus-goose", f"median_ms={statistics.median(delta):.4f}",
                       f"positive={sum(x>0 for x in delta)}/{len(delta)}")
         if costs:
-            assert len(trace) == count
-            keys = ("trust_read", "trust_fill", "trust_io", "trust_match", "start", "http_reset", "content_setup", "reader_setup", "socket_setup",
+            keys = ("trust_read", "trust_fill", "trust_io", "trust_match", "start", "hello", "shared",
+                    "chain", "chain_sig", "cert_verify", "ca_generator_mul", "ca_peer_mul",
+                    "cv_generator_mul", "cv_peer_mul", "http_reset", "content_setup", "reader_setup", "socket_setup",
                     "poll_setup", "poll", "io", "body_feed", "receive_copy", "stage_copy", "record_copy",
                     "plain_copy", "app_copy", "body_copy", "framing", "content", "open_aead", "to_reply")
-            print("median_us", *(f"{key}={statistics.median(row[key] for row in trace)/1e3:.3f}" for key in keys))
-            print("counts", *(f"{key}={statistics.median(row[key] for row in trace)}" for key in COUNTS))
+            for name, rows in trace.items():
+                assert len(rows) == count
+                print(name, "median_us", *(f"{k}={statistics.median(r[k] for r in rows)/1e3:.3f}" for k in keys))
+                print(name, "counts", *(f"{k}={statistics.median(r[k] for r in rows)}" for k in COUNTS))
+            if before:
+                for key in ("trust_match", "trust_read"):
+                    delta = [(a[key]-b[key])/1e3 for a,b in zip(trace["before"], trace["goose"], strict=True)]
+                    print(key, "before-minus-goose", f"median_us={statistics.median(delta):.3f}",
+                          f"positive={sum(x>0 for x in delta)}/{count}")
     if keep:
         for peer in peers.values():
             closed(peer)
@@ -154,11 +174,20 @@ def main():
     parser.add_argument("--profile", required=True, choices=("fast", "release"))
     parser.add_argument("--count", type=int, default=30)
     parser.add_argument("--costs", action="store_true")
-    parser.add_argument("--record-size", type=int, choices=(256, 1024, 4096, 16384), default=16384)
-    parser.add_argument("--compare-baseline", action="store_true")
+    parser.add_argument("--rounds", type=int, default=1)
+    cuts = parser.add_mutually_exclusive_group()
+    cuts.add_argument("--record-size", type=int, choices=(256, 1024, 4096, 16384), default=16384)
+    cuts.add_argument("--published", action="store_true", help="B7 server sends each response in one call")
+    controls = parser.add_mutually_exclusive_group()
+    controls.add_argument("--compare-baseline", action="store_true")
+    controls.add_argument("--compare-snapshot", action="store_true", help="also measure e8c98dd on each pair")
     opts = parser.parse_args()
     if opts.compare_baseline and (opts.costs or opts.profile != "release" or opts.count % 6):
         parser.error("baseline requires uninstrumented release and a multiple of six samples")
+    if opts.compare_snapshot and (opts.profile != "release" or opts.count % 6):
+        parser.error("snapshot comparison requires release and a multiple of six samples")
+    if opts.rounds < 1:
+        parser.error("expected a positive number of rounds")
     if not __debug__ or not 1 <= opts.count <= 63:
         raise SystemExit("Use assertions and 1..63 samples per lease")
     binary = build(opts.profile, "bench_worker", costs=opts.costs)
@@ -168,14 +197,21 @@ def main():
         if opts.compare_baseline:
             before = baseline(Path(work), "002cceb8a5468b3eecbdade430180f5a60984223",
                               "4c364f44d11970be9087de1e15e55e22337bda289758756556ab4cba5e11d719")
+        if opts.compare_snapshot:
+            digest = ("beac5ac4312894ed8f0e288535ed6edec306fc5220ad000dbb9da0b1175ad095" if opts.costs else
+                      "b5bab3a99c21491d2eb7b1e49832c93005e9a5c3c03a44bf8c3550154daf3957")
+            before = baseline(Path(work), "e8c98dded14feb73b0f8314c13ff5712625bb3d7", digest, costs=opts.costs)
         directory = Path(tmp)
         certificates(directory)
         trust = directory / "trust"
         trust.mkdir()
         (trust / "ca-certificates.crt").write_bytes(package()[2] + (directory / "ca.pem").read_bytes())
-        for reply in (FIXED, LARGE):
-            for keep in (False, True):
-                paired(directory, binary, keep, opts.count, reply, opts.costs, opts.record_size, before)
+        for index in range(opts.rounds):
+            print(f"round={index+1} published={opts.published} instrumented={opts.costs}", flush=True)
+            for reply in (FIXED, LARGE):
+                for keep in (False, True):
+                    paired(directory, binary, keep, opts.count, reply, opts.costs,
+                           None if opts.published else opts.record_size, before)
 
 
 if __name__ == "__main__":

@@ -5,6 +5,27 @@ import trust;
 import pool;
 import linux.file;
 
+// Compare unaligned views with a repeated pattern, including NULs.
+// A changed byte anywhere in either full page or its suffix must miss.
+fn check_equality() {
+    var a: u8[8210] = [0; 8210];
+    var b: u8[8212] = [0; 8212];
+    for i in 8209 {
+        a[i+1] = i as! u8;
+        b[i+3] = i as! u8;
+    }
+    for n in [0, 1, 7, 8, 4095, 4096, 4097, 8191, 8192, 8209] {
+        assert(trustsource::same_source(a[1..1+n], b[3..3+n]));
+        assert(!trustsource::same_source(a[1..1+n], b[2..3+n]));
+    }
+    for i in 8209 {
+        b[i+3] ^= 128;
+        assert(!trustsource::same_source(a[1..], b[3..]));
+        b[i+3] ^= 128;
+    }
+    assert(trustsource::same_source(a[1..], b[3..]));
+}
+
 // Exercise the post-stat read with both stale extents on a real fd.
 fn check_extent(path: const u8[:]) {
     var dir = linux::Directory {};
@@ -42,6 +63,7 @@ fn main() {
         write_stdout(strict[..]);
         return;
     }
+    check_equality();
     // Explicit D6 overrides a nonexistent configured distribution source.
     if trustsource::refresh(s, key, dir[..], true, "debian", "/missing") {
         assert(!trustsource::current(s, s.valid_from - 1));

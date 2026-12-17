@@ -2225,3 +2225,42 @@ reaches the client after observed withdrawal it must indicate a
 non-retryable conflict. Missing replies require independent reconciliation.
 The test only covers the two named boundaries and ordinary process
 recovery on the pinned Linux and SQL stack.
+
+### B15 exact installed CA comparison and B7 replay
+
+For the D5–D7 explicit and installed PEM paths, retain the complete
+bounded descriptor read, EOF probe, source name, mode, time checks,
+generation invalidation and pool revalidation on a miss. Compare each
+4096-byte page as exactly 512 unsigned 64-bit values using Goose's
+checked, owned array deserialization. The temporary frame contains a
+canonical two-byte length prefix and one page. Require successful loads
+of both arrays and exact equality. Compare the remaining 0–4095 bytes
+directly. A length difference always misses. A failed conversion is
+a miss and can never authorize reuse. Keep the signed publication
+parser, trust policy, TLS implementation and lease lifetime unchanged.
+
+[roots.goose](tests/dd/roots.goose) compares unaligned, binary, equal and
+unequal input lengths near page boundaries, then mutates each of 8209
+byte positions in turn. Run it through [distro.py](tests/dd/distro.py)
+with the existing maximum-size, stale extent and rotation controls.
+[serial.py](tests/dd/serial.py) must reject a same-length corruption on
+the first page before sending another request on a verified connection.
+Retain issuer expiry, hostname, cancellation, no replay and 64-use tests.
+
+Use [persistent.py](tests/dd/persistent.py) with `--published` to restore
+the B7 server's single write and two-client ordering at 72c9b49. The
+default remains the B13 record-cut control. Each round starts new workers
+and sockets. Exclude one checked warm-up per cell. Preserve both response
+sizes, every returned byte and B7's handshake and trust conditions.
+Use 24 requests per cell for each of three rounds. Report the sample
+median and nearest-rank p95 separately by connection mode and round.
+
+Use `--compare-snapshot` in a full checkout to add the digest-checked
+e8c98dd worker to the same loopback server and rotate all six orders.
+For `--costs` verify both Goose traces including certificate checks,
+record counts and complete body delivery. Separate comparison, full
+trust acquisition, issuer signature, CertificateVerify and record
+opening. Never use instrumented timings for the README comparison.
+Record each worker's peak resident memory after warm-up and at the end.
+CI exercises the algorithm and trace assertions on both direct profiles.
+Do not gate correctness on noisy wall-clock performance.

@@ -80,10 +80,10 @@ def stage(build, *, reparse):
     signatures(build)
     trust = build/"trust.goose"
     text = trust.read_text()
-    if text.count("    if now >= s.loaded") != 1 or text.count("key[split..] == pem[..] {") != 1:
+    if text.count("    if now >= s.loaded") != 1 or text.count("same_source(key[split..], pem[..]) {") != 1:
         raise ValueError("trust comparison changed")
     text = text.replace("    if now >= s.loaded", "    let match_start = clock_ns();\n    let hit = now >= s.loaded")
-    text = text.replace("key[split..] == pem[..] {", "key[split..] == pem[..];\n    costs::trust_match += clock_ns() - match_start;\n    if hit {")
+    text = text.replace("same_source(key[split..], pem[..]) {", "same_source(key[split..], pem[..]);\n    costs::trust_match += clock_ns() - match_start;\n    if hit {")
     trust.write_text(text)
     for name, points in {
         "trust": [("pem.append(page[..n]);", "trust_fill"),

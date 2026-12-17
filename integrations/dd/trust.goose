@@ -94,6 +94,34 @@ struct Snapshot {
     pool: x509::CertPool = x509::new_pool(),
 }
 
+// The direct backend compares one element per iteration. Compare whole
+// pages of public CA data as 512 words. Goose's checked image reader
+// copies a framed page into owned words, with no pointer casts or
+// alignment requirements. Every bit pattern is a valid u64. No digest,
+// metadata, padding or byte order assumption participates in equality.
+fn equal_page(a: const u8[:], b: const u8[:]) -> bool {
+    if a.len != 4096 || b.len != 4096 { return false; }
+    var frame: u8[..4098] = [];
+    format_uleb(frame, a.len);
+    frame.append(a);
+    let x, valid_x = from_bytes<u64[>..]>(frame[..]);
+    frame.clear();
+    format_uleb(frame, b.len);
+    frame.append(b);
+    let y, valid_y = from_bytes<u64[>..]>(frame[..]);
+    return valid_x && valid_y && x.len == 512 && y.len == 512 && x[..] == y[..];
+}
+
+fn same_source(a: const u8[:], b: const u8[:]) -> bool {
+    if a.len != b.len { return false; }
+    var i: i64 = 0;
+    while a.len - i >= 4096 {
+        if !equal_page(a[i..i+4096], b[i..i+4096]) { return false; }
+        i += 4096;
+    }
+    return a[i..] == b[i..];
+}
+
 // Equality of the full bytes matters even when inode metadata is reused.
 // An expired D6 entry remains subject to verification on the selected path.
 fn current(s: const Snapshot&, now: i64) -> bool {
@@ -198,7 +226,7 @@ fn acquire(s: Snapshot&, key: u8[>..]&, explicit_dir: const u8[:], installed: bo
     let split = directory.len;
     let now = time_ns() / 1000000000;
     if now >= s.loaded && now <= s.reuse_until && s.installed == installed && key.len == split + pem.len &&
-       key[..split] == directory[..] && key[split..] == pem[..] {
+       key[..split] == directory[..] && same_source(key[split..], pem[..]) {
         return current(s, now);
     }
     var next = Snapshot {};

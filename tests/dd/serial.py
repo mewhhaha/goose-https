@@ -90,6 +90,14 @@ def check(binary, directory):
                 ended(old)
                 publish(ca)
                 old = success()
+                # Equal size, invalid first page while the existing
+                # connection could otherwise serve the next request.
+                publish(b"!" + ca[1:])
+                send()
+                assert receive() == {"error": "missing trust roots"}
+                ended(old)
+                publish(ca)
+                old = success()
                 publish(ca + b"invalid")
                 send()
                 assert receive() == {"error": "missing trust roots"}
