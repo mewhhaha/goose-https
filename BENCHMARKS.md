@@ -1,8 +1,78 @@
 # Local HTTPS measurements
 
+## Reused worker trust (B6)
+
+Measured [bb9bc16](https://github.com/mewhhaha/goose-https/tree/bb9bc16d9a216f16a48240009c6727db387592df)
+on Linux x64 6.18.64, Xeon Platinum 8370C, DD/libcurl 8.14.1 and OpenSSL
+3.5.8. Use the pinned toolchain and Debian package from [D6](SPEC.md#d6-installed-linux-ca-bundle-policy).
+
+```sh
+for profile in fast release
+do
+  python3 -B tests/dd/bench.py --profile "$profile" --installed --nodelay on --count 12
+  python3 -B tests/dd/bench.py --profile "$profile" --installed --nodelay on --count 12 --costs
+done
+python3 -B tests/dd/bench.py --profile release --installed --nodelay on --count 60
+```
+
+Each trio reads one identical 149-entry CA file, the pinned Debian set plus
+a generated P-256 authority. B2's exact POST, checks on the response,
+TCP_NODELAY and fresh TLS 1.3 handshakes apply. No connection or session
+reuse. Cold includes startup and teardown. Warm uses the same worker after
+one excluded, checked import. Cycle through all six arm orderings. Stock
+retains the easy handle through DD resets. Both installed stock arms
+select only this CA file and clear CAPATH. `curl` permits the default
+libcurl CA cache and `curl-reload` sets CURLOPT_CA_CACHE_TIMEOUT to zero.
+Stock's default cache may defer observing a replacement. The file stays
+fixed for timing. Rotation tests use fresh stock processes. Goose checks
+all bytes at every dispatch. No peer authorization decision is cached.
+
+Release timings in ms, median / p95, 60 samples per cell without probes.
+
+| Reply | Process | Goose | curl | curl-reload |
+| --- | --- | ---: | ---: | ---: |
+| 3 B | cold | 48.77 / 59.84 | 21.09 / 30.26 | 20.90 / 28.36 |
+| 3 B | warm | 32.03 / 50.62 | 2.39 / 3.09 | 9.26 / 16.02 |
+| 64 KiB | cold | 53.85 / 89.53 | 21.50 / 38.10 | 21.30 / 29.13 |
+| 64 KiB | warm | 35.10 / 37.20 | 2.52 / 4.67 | 9.14 / 10.00 |
+
+Goose held five descriptors after every warm exchange. Resident high
+water after warm-up stayed at 7,480 KiB for 3 B and 7,660 KiB for 64 KiB.
+This measures a single worker, outside the DD queue. Compare to the
+historical 54.93 ms B5 warm 64 KiB sample with caution. The two revisions
+were measured separately. Production workload latency remains an open gate.
+
+Separate 12-sample runs in both profiles. Left columns are uninstrumented
+64 KiB transfer medians in ms. The final two columns come from separate
+instrumented binaries and include the file open, read, close, comparison
+and validation on a miss. The final copy into TLS is timed separately.
+
+| Profile | Process | Goose | curl | curl-reload | Trust acquisition | TLS pool copy |
+| --- | --- | ---: | ---: | ---: | ---: | ---: |
+| fast | cold | 61.58 | 20.69 | 20.24 | 20.28 | 0.086 |
+| fast | warm | 39.99 | 2.41 | 9.93 | 1.19 | 0.049 |
+| release | cold | 54.68 | 21.12 | 21.05 | 17.79 | 0.092 |
+| release | warm | 35.57 | 2.25 | 9.90 | 1.56 | 0.052 |
+
+The instrumented runs require 154 certificate parses on import and five
+on every hit. Each exchange still checks both signatures. Release warm
+64 KiB medians were 10.08 ms in chain verification, 9.98 ms for
+CertificateVerify and 5.85 ms feeding the response. Four P-256 multiplication
+medians inside verification sum to 18.70 ms. Improving cryptography requires
+independent review and differential testing. No cryptographic source changed.
+
+Cold release compilation took 0.307 s direct goosew, 1.469 s private
+linker build and 0.417 s native translation for 5,627,525 bytes. Fast took
+0.270, 1.289 and 0.241 s for 3,111,173 bytes. Downloads are excluded.
+Shared-host noise, one short chain, local file cache and loopback traffic
+limit generalization. Run [D7](SPEC.md#d7-worker-owned-trust-generations)
+for correctness and concurrent rotation. Keep [review](SECURITY_REVIEW.md)
+and production performance gates separate.
+
 ## Installed CA file (B5)
 
-Run `python3 -B tests/dd/bench.py --profile release --installed --nodelay on --count 12`.
+Historical baseline at `b10e2e4`. Current commands run B6 above.
+At that revision run `python3 -B tests/dd/bench.py --profile release --installed --nodelay on --count 12`.
 Repeat with `--profile fast` and rerun both with `--costs` for stage
 timing. Each arm reads the same 149-entry PEM file containing the
 148 pinned Debian roots and a generated private CA. Each transfer
@@ -40,7 +110,7 @@ and TLS configuration each parse all 149 roots. The harness checks 303
 total certificate parses and one of each signature check. Future work
 could build an immutable pool in the supervisor off the event loop.
 Require independent review of source ownership, invalidation and
-distrust updates before any reuse. Recheck time and the entire selected
+distrust updates before any production reuse. Recheck time and the entire selected
 path at every handshake.
 
 ## Certificate verification profile (B4)

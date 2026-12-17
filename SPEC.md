@@ -522,3 +522,4 @@ runs. Require one parse per supplied root on import and zero import parses
 on a hit, in addition to the five B4 path and peer parses and both signature
 checks. Time uninstrumented transfers separately. Report the limitations
 of a local single-chain benchmark and the stock cache's refresh semantics.
+See [B6 results and commands](BENCHMARKS.md#reused-worker-trust-b6).

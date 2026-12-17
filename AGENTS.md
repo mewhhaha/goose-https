@@ -23,10 +23,12 @@ fixtures together.
   offered groups, fresh entropy, full verification and cancellation.
   Avoid cross-connection state until the consumer can enforce its ownership,
   policy, trust rotation and lifetime. Keep instrumentation in test builds.
-- **Trust milestone** implement D7 with immutable worker-owned pools and
+- **Trust milestone** preserve D7 with immutable worker-owned pools and
   B6 with matched persistent workers. Check every file before dispatch.
   Skip a TTL cache because it delays removals and duplicates supervisor
-  policy. Keep durable trust ownership at the host boundary and require
+  policy. Next test enabled and distrusted anchor selection against the
+  target host's actual policy before extending the supported layouts.
+  Keep durable trust ownership at the host boundary and require
   [independent review](SECURITY_REVIEW.md) before any traffic switch.
 - **Next** preserve D3/D4 with the shared C14–C17 readers. Match
   DD's actual offer and keep provisional output private until framing and
