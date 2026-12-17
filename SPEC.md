@@ -962,7 +962,8 @@ response byte. Decompression and comparison are outside the timer. One
 round at two clients includes two requests. Report per-request latency,
 including queuing. Guest and input digests are printed by the driver.
 
-One Linux x64 run at a four-CPU quota produced these values in ms.
+A historical pre-L28 Linux x64 run at a four-CPU quota produced these values in ms.
+The stock helper used its default JS idle policy. Use D15 for matched guest modes.
 Each cell gives the median and nearest-rank p95. No release threshold or
 production throughput inference is implied.
 
@@ -1235,8 +1236,8 @@ is replaced by an HTTP transcript.
   hashes, headers, fresh connections and timer boundaries. Require
   balanced native handles, a successful restore and positive saved
   budget for every measured turn. Keep DD's existing 1,024-turn native
-  limit and the common continuation guard. This short workload never
-  reaches 1,024. Do not infer long-duration resource safety.
+  limit and the common continuation guard. B9 never reaches 1,024.
+  D15 checks retirement separately. Long-duration resource safety is open.
 
 #### Matched release observations
 
@@ -1266,3 +1267,68 @@ trust policy, authenticated deployment authority, protected monotonic
 state or reliable time. Real filesystem power-loss recovery and independent
 review of TLS, the native resolver, memory isolation and rollback remain
 required. Keep existing consumer defaults and the pre-dispatch fallback.
+
+### D15 matched public guest modes
+
+D13/D14 isolation now fills the lane after cancellation with short,
+counter-checked requests through the exact 64-turn interpreter or
+1,024-turn native limit. Require no extra initialization before the
+limit, then one new initialization on the next request. Recheck the
+other realm without retiring its Store. CI requires both modes in
+each profile, including the earlier cancellation and dirty-tail probes.
+
+For optional D11 public timing use two distinct stock binaries. The
+original Debian L26 admin oracle was built with DD_BUILD_NATIVE_GUEST=0.
+Requiring native execution with it returned HTTP 400 on deployment with
+`Host: Scriptw native execution unavailable`. Comparing that interpreter
+with a native staged server would confound the result. Keep the exact
+admin oracle for backups. For timed native requests require a second
+hash-checked server built from the same unmodified DD source.
+
+Build in an isolated Debian 13 directory from the D11 DD archive
+`ca6dff2f2a5a09cafd2ce8e27f53ab5fccdcbeae`, archive SHA-256
+`abc1b96ae7ce0fb84e089784c224b0df8a245bd7c0c85ed899104c989a560f67`.
+Use GCC 14.2.0, pkg-config, SQLite 3.46.1, libcurl 8.14.1, OpenSSL
+3.5.7, Brotli 1.1.0, Zstandard 1.5.7 and zlib 1.3.1 development files.
+Set GOOSEW to the absolute goosew v2026.6-2 Linux x64 binary (SHA-256
+`ff1c2c8854fac062aad1005911e7b74198b1ce471d68cd40823cda22379fad75`).
+Use DD's build.sh with an empty toolchain directory and unset WTIME_AOT
+so its own checks pin Scriptw cb96273, wtime b7bbde58 and bootstrap
+v0.14.0. This stock C host is a separate test oracle only.
+
+```sh
+GOOSEW_DAEMON=0 DD_BUILD_NATIVE_GUEST=1 CC=gcc DD_FAST=0 ./build.sh server
+echo '66bd5d60e745894054f29821fa8703803c3e8af39f1d7f07f248a19c0edfb619  out/dd_server' | sha256sum -c -
+```
+
+Back in the HTTPS checkout with the normal candidate tools on PATH run
+
+```sh
+python3 -B tests/dd/lifecycle.py --profile release --native-guest \
+  --stock /path/to/L26/out/dd_server --native-stock /path/to/native/out/dd_server --rounds 20
+```
+
+For the interpreted control omit both native flags. Keep the same
+one-thread Scriptw execution setting, 3,500 ms script deadline, disabled
+response memoization and zero idle retention on each side. Set stock
+DD_SCRIPTW_NATIVE to required for native and 0 for interpreter. Require
+equal encoded sizes and decoded bytes. Run B9 separately to exclude
+per-turn guest timing from these measurements. No public timing runs in
+CI without both stock binaries. A missing or different native oracle
+must fail the requested native comparison.
+
+One native-to-native public run on the four-CPU Linux x64 host gave
+these median / p95 request times in ms, after two warmup rounds.
+Both implementations sent 262,144 identity bytes or 262,284 gzip bytes.
+
+| Clients | Coding | Requests per arm | Stock DD | Restored DD stage |
+|---|---|---:|---:|---:|
+| 1 | identity | 20 | 2.86 / 3.34 | 1.76 / 2.07 |
+| 1 | gzip | 20 | 10.60 / 19.01 | 21.91 / 23.83 |
+| 2 | identity | 40 | 3.78 / 4.26 | 2.78 / 3.40 |
+| 2 | gzip | 40 | 11.67 / 12.36 | 23.42 / 26.14 |
+
+Stock serves additional functions. These timings do not imply a general
+speed advantage or measure outbound TLS. The repeatable gzip difference
+merits splitting encoder CPU from queue and socket waits using the shared
+codecs fixture before changing compression or backpressure settings.

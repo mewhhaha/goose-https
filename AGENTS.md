@@ -16,7 +16,7 @@ fixtures together.
   Track excluded coverage explicitly. Fix the primary path before expanding
   features. A stock C-backed executable may serve as a separate oracle.
   Never substitute a C backend for a failing direct build.
-- **Next gate** preserve D13 and D14 in both profiles. Compare the
+- **Next gate** preserve D13 through D15 in both profiles. Compare the
   shared native and interpreted guests using identical restored routes,
   inputs and retirement accounting. Profile producer wait and receiver
   costs separately for identity, gzip and deflate before tuning buffers.

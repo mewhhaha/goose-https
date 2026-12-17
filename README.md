@@ -491,3 +491,9 @@ add `--native-guest` to both isolation and lifecycle commands. This uses
 the pinned Linux compiler-generated Scriptw path in the same disposable
 server and requires `strace`. CI runs both guest modes on both profiles.
 No deployment or consumer setting selects this test path.
+
+For [D15 matched public routes](SPEC.md#d15-matched-public-guest-modes),
+combine `--rounds 20 --native-guest` with both `--stock` for the admin
+backup and `--native-stock` for the timed native DD executable. The
+original backup oracle lacks the embedded native guest. The B9 transport
+comparison uses a single shared producer and needs no second DD binary.

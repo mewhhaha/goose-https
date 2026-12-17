@@ -333,6 +333,7 @@ def main():
     parser.add_argument("--profile", choices=("fast", "release"), required=True)
     parser.add_argument("--native-guest", action="store_true")
     parser.add_argument("--stock", type=Path)
+    parser.add_argument("--native-stock", type=Path, help="native stock DD executable for timed public requests")
     parser.add_argument("--rounds", type=int, default=0, help="paired public workload rounds per arm")
     parser.add_argument("--mixed-rounds", type=int, default=0, help="matched live bulk rounds per coding")
     args = parser.parse_args()
@@ -340,6 +341,8 @@ def main():
         parser.error("--mixed-rounds requires 0 to 50 rounds")
     if args.rounds and (not args.stock or not 1 <= args.rounds <= 100):
         parser.error("--rounds requires --stock and 1 to 100 rounds")
+    if bool(args.native_stock) != bool(args.native_guest and args.rounds):
+        parser.error("--native-stock is required exactly when combining --native-guest and --rounds")
     build_reference()
     receiver = build(args.profile)
     writer = build(args.profile, "state")
@@ -376,7 +379,8 @@ def main():
             from route_bench import compare
 
             def benchmark(server):
-                compare(ev, server, args.stock, entry.parent, args.rounds)
+                compare(ev, server, args.native_stock or args.stock, entry.parent, args.rounds,
+                        native=args.native_guest)
         cases(ev, binary, writer, receiver, work, benchmark, mixed)
 
 

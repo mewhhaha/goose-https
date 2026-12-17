@@ -106,8 +106,12 @@ def dense_probe():
 
 def verify(ev, binary, directory, *, native=False):
     data = [random.Random(i).randbytes(32768) for i in range(6)]
+    # Two successful A turns will already be resident after cancellation.
+    # Fill the remaining budget, then require a new Store on the next A.
+    limit = 1024 if native else 64
+    count = 13 + limit
     with tempfile.TemporaryFile() as log:
-        with ev.server(binary, b"", 13, cwd=directory, stderr=log) as (port, result):
+        with ev.server(binary, b"", count, cwd=directory, stderr=log) as (port, result):
             def get(name):
                 assert ev.read(port, "ok", host=name+".example.com") == name.encode()
 
@@ -128,20 +132,29 @@ def verify(ev, binary, directory, *, native=False):
             get("fixture")
             get("fixture")
             get("other")
+            for _ in range(limit-2):
+                get("fixture")
+            # No new initialization is allowed until the boundary.
+            assert os.pread(log.fileno(), 65536, 0).splitlines().count(b"init") == 8
+            get("fixture")
+            assert os.pread(log.fileno(), 65536, 0).splitlines().count(b"init") == 9
+            get("other")
         log.seek(0)
         events = log.read().splitlines()
-        print("isolation events", events, flush=True)
+        print("isolation events", events[:24], "...", events[-7:], flush=True)
         assert events.count(b"stale rejected") == events.count(b"bad size") == events.count(b"retired") == 1
         if native:
             assert events.count(b"opened") == events.count(b"closed") == 6
         assert events.count(b"grew") == 4
         turns = [tuple(map(int, e.split()[1:])) for e in events if e.startswith(b"turn ")]
-        assert len(turns) == 13
+        assert len(turns) == count
         a, b = turns[0][1], turns[6][1]
         assert a != b and turns[:6] == [(0,a,0)] + [(0,a,1)]*5
         assert turns[6:10] == [(1,b,1),(1,a,1),(1,b,1),(0,a,0)]
-        assert turns[10:] == [(0,a,1),(0,a,1),(1,b,1)]
-        assert events.count(b"init") == 8, events  # two startup, two before warm, three switches, post-cancel
+        assert turns[10:13] == [(0,a,1),(0,a,1),(1,b,1)]
+        assert turns[13:] == [(0,a,1)]*(limit-1) + [(1,b,1)]
+        assert events.count(b"init") == 9
+        print("ok isolated Store retirement after", limit, "successful turns")
         assert result[0].cancelled == 1 and result[0].parallel >= 3
         print("ok poisoned tail, refused inconsistent image, per-turn reset, realm switch, stale handle, cancellation")
 

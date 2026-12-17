@@ -20,8 +20,30 @@ def sample(ev, port, encoding):
     return elapsed/1e6, len(data)
 
 
-def compare(ev, server, binary, src, count):
+def stock_runner(ev, native, timeout_ms):
+    # Adjust only the environment of the *timed* stock process. The
+    # separate control-backup generator keeps the handoff's exact defaults.
+    import sys
+    from event_loop import replace
+    from server_build import BUILD
+    assert "test_handoff" not in sys.modules
+    helper = ev.dd.ROOT / "integration/test_handoff.py"
+    assert helper.resolve().is_relative_to(BUILD.resolve())
+    mode = "required" if native else "0"
+    settings = dict(DD_SCRIPTW_NATIVE=mode, DD_SCRIPTW_IDLE_MS="0", DD_SCRIPTW_MEMO="0",
+                    DD_SCRIPTW_THREADS="1", DD_SCRIPTW_TIMEOUT_MS=str(timeout_ms))
+    text = replace(helper.read_text(), '"DD_SCRIPTW_NATIVE": "0"', "**"+repr(settings))
+    if native:
+        text = replace(text, "38ab9ebcaff9c8696d4026b0a59167ed4518f2dcd498faa689808e5cb3a86179",
+                       "66bd5d60e745894054f29821fa8703803c3e8af39f1d7f07f248a19c0edfb619")
+    helper.write_text(text)
     from test_handoff import stock
+    print("timed stock DD", settings, flush=True)
+    return stock
+
+
+def compare(ev, server, binary, src, count, *, native):
+    stock = stock_runner(ev, native, server.budget)
     source = ev.javascript(src.parent).replace(b"fallback", b"first-version")
     print("guest sha256", hashlib.sha256(source).hexdigest(),
           "input sha256", hashlib.sha256(ev.BLOCK).hexdigest(), flush=True)
@@ -41,6 +63,7 @@ def compare(ev, server, binary, src, count):
                             values = [future.result() for future in pending]
                             if turn >= 2:
                                 observations[key].extend(values)
+                    assert len({n for rows in observations.values() for _, n in rows}) == 1
                     for key, rows in observations.items():
                         times = sorted(v[0] for v in rows)
                         sizes = {v[1] for v in rows}
