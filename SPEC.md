@@ -2180,3 +2180,15 @@ Run `python3 -B tests/dd/assignments.py --profile fast` and repeat with
 two-worker table, malformed signed tables rejected without committing,
 a pinned body mismatch, unavailable policy, invalid time and stale head
 denied. This admission check alone does not prove active JS enforcement.
+
+### D42 Persistent assignment enforcement
+
+Run the D38 persistent gate in both profiles. Before restoring any
+worker require a D41 table at the supervisor's admitted head. Use the
+same policy lookup on deployment, restoration and rollback. Refuse
+unapproved source, configuration, name, assets and egress changes before
+activation, even with a valid DD admin token. Verify the previous route
+and key survive, including on authorized SQL overflow failure. Check
+the current assignment at WebCrypto ownership confirmation, HTTP
+submission and the generation watch at delivery. Keep cancellation and
+delivery bound to DD's isolate instance. See [the persistent gate](DD_ABI.md#d39-persistent-js-worker).

@@ -14,11 +14,12 @@ import tempfile
 
 import dns_cases
 from js_fetch import Js, wrong_hostname
-from managed import RULE, issuer, sign
+from managed import issuer
+from assignments import release, row, signed
 from native import build
 from peer import context, closed, serve
 from reference import certificates, GZIP, PARTIAL
-from restart import Policy, Supervisor, provision
+from restart import Supervisor, provision
 
 HERE = Path(__file__).resolve().parent
 
@@ -134,7 +135,10 @@ def run(writer,binary,root,stack):
     certificates(root)
     wrong_hostname(root)
     key, public = issuer(root,"sign.key")
-    policy = Policy(10,public,sign(key,(root/"ca.pem").read_bytes(),10,table=[(7,RULE)]))
+    oversized = deployment("second")
+    oversized["source"] += "\n//"+"x"*4096
+    releases = [release(d) for d in (deployment("first"),deployment("second"),oversized)]
+    policy = signed(key,public,(root/"ca.pem").read_bytes(),10,[row(7,"fixture",releases)])
     services = provision(stack,root,policy)
     def launch(*args, **kw):
         return Server(*args, **kw, budget=4000)
@@ -163,9 +167,14 @@ def run(writer,binary,root,stack):
     server.reject(deploy,deployment("second"))
     # This pinned SQL provider cannot store an overflow deployment.
     # Failure must preserve both the warm heap and the persistent selection.
-    oversized = deployment("second")
-    oversized["source"] += "\n//"+"x"*4096
     server.reject(deploy,oversized,503)
+    for field,value in (("name","other"),("source",deployment("second")["source"]+" "),
+                        ("assets",[{"path":"/asset","content_base64":"YQ=="}])):
+        server.reject(deploy,dict(deployment("second"),**{field:value}),400)
+    for field,value in (("public",False),("egress_allow_hosts",["other.test:8443"])):
+        changed = deployment("second")
+        changed["config"][field] = value
+        server.reject(deploy,changed,400)
     server.check("version","first")
     server.check("read",oracle["first"][0])
     second = server.post(deploy,deployment("second"))

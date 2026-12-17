@@ -463,22 +463,35 @@ outside it. Linux L59 supplies initialization, executor retirement, socket
 ownership and independent stock database checks. The staged JS and HTTP
 children detach inherited server sockets through that same registry.
 
-The fixture's permanent active worker named `fixture` maps to signed
-policy 7. Check the current DD realm and isolate before enqueueing.
-The job must match the exact signed egress rule. DD's separate instance
-ID still owns cancellation and result delivery. No client or JS parameter
-assigns the policy. On replacement cancel the previous instance's active
-transfers and abort its heap at DD's publication boundary. Keep normal
-DD storage lookup, validation, active pointer update and recovery. This
-fixed binding assumes a trusted disposable administrator. Production
-needs authenticated worker-to-policy assignments and independent review
-of deployment authorization, inherited descriptors and revocation races.
+D42 requires [the signed table](#d41-authenticated-worker-assignments)
+on this selector before DD restores any workers. Validate the exact
+source (1–65,536 bytes), serialized configuration (1–4,096 bytes),
+worker name and rules before JS initialization on deploy, rollback and
+restore. Accept permanent JS with empty assets and modules, no asset
+header bytes and exactly the closed fixture rule. Recheck the watch,
+signed validity window and clock sample after initialization. DD already
+owns the active entry, so store its policy ID there. Confirm the current
+name, realm, isolate instance and active policy for WebCrypto and HTTP.
+No JS value or private command supplies a policy number. The supervisor's
+row 7 check never acts as an implicit assignment.
+
+The transfer carries its policy ID to the verifier. DD's separate instance
+ID owns cancellation and delivery. On replacement cancel the previous
+instance's active transfers and abort its heap at DD's publication boundary.
+Keep DD's storage lookup, validation, active pointer update and recovery.
+The signed snapshot is fixed for the process lifetime. The TLS adapter
+also compares the managed file on each request. No signer key is given
+to DD. A production controller must authenticate the manifest issuer,
+serialize updates with the authority and reconcile in-progress SQL commits
+after a crash or withdrawal. A watch check cannot make independent stores
+atomic.
 
 1. Reject a wrong token. Deploy the first JS version. Derive a
    nonextractable HMAC key with HKDF. Check a fresh heap, sign across
    requests and compare the verified gzip response, digest and MAC with
    Node. Reject address drift, bad signature, expiry, EKU and SAN.
-2. Keep the first key after a denied deploy and HTTP 503 for an oversized
+2. Keep the first key after denied name, code, asset, configuration and
+   egress changes, and after HTTP 503 for an oversized
    deployment. SQLite at this pin rejects records needing overflow pages.
    Deploy the second version and verify new bytes and a new key.
 3. Stop, check copies with stock SQLite, restart and verify the second

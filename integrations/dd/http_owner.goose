@@ -15,6 +15,8 @@ import fixture_dns;
 
 var head = publication::Head {};
 var armed = false;
+var persistent = false;
+var active_policy: i64 = 0;
 var budget_ms: i64 = 0;
 var assigned = publication::Head {};
 var effective: u8[>..] = [];
@@ -34,14 +36,33 @@ fn configure(epoch: i64, digest: const u8[:]) -> bool {
     head.sample = ddhost::option(6,9223372036854775807);
     copy_from(head.pin[..],digest);
     budget_ms = ddhost::option(5,30000);
+    if persistent {
+        // Load the complete signed table before DD restores any deployment.
+        // Row 7 is the supervisor's admission check, never a default worker.
+        var lease = ddtcp::Lease { enabled:true, watch_fd:watch_fd, .. };
+        lease.owner.realm = 7;
+        lease.owner.head = head;
+        lease.owner.rules.append(route::RULES);
+        if !ddhost::trust("goose-managed",lease) || ddhost::verified.assignments.len == 0 { return false; }
+    }
     armed = budget_ms > 0 && publication::timely(head.sample,time_ns()/1000000000);
     return armed;
 }
 
+fn current() -> bool {
+    if !armed || linux::wait_one(ddhost::generation_watch(),linux::READ,0) != 0 { return false; }
+    let now = time_ns()/1000000000;
+    return publication::timely(head.sample,now) && publication::same(head,ddhost::verified.head) &&
+           now >= ddhost::snapshot.loaded && now <= ddhost::snapshot.reuse_until &&
+           trustsource::current(ddhost::snapshot,now);
+}
+
 fn enter(slot: i64, realm: i64, rules: const u8[:], generation: const publication::Head&, deadline: i64) -> bool {
     assert(active_slot < 0 && next_sink == 3);
-    if slot < 0 || slot >= 16 || realm != 7 || rules != route::RULES || arg_count() != 26 { return false; }
+    if slot < 0 || slot >= 16 || realm <= 0 || (!persistent && realm != 7) || rules != route::RULES || arg_count() != 26 { return false; }
     if linux::wait_one(ddhost::generation_watch(),linux::READ,0) != 0 { return false; }
+    if persistent && (!current() || !publication::same(head,generation) || head.sample != generation.sample) { return false; }
+    active_policy = realm;
     assigned = generation;
     ddhost::expires = deadline;
     active_slot = slot;
@@ -51,6 +72,7 @@ fn enter(slot: i64, realm: i64, rules: const u8[:], generation: const publicatio
 fn leave() {
     assert(next_sink == 3);
     active_slot = -1;
+    active_policy = 0;
     ddhost::expires = 0;
     assigned = publication::Head {};
 }
@@ -94,7 +116,7 @@ fn perform(method: const u8[:], url: const u8[:], headers: const u8[:], body: co
     let host, port, _target = outboundclient::endpoint(url);
     if active_slot < 0 || slot != active_slot || redirects != 0 || timeout_ms <= 0 ||
        host != route::NAME || port != 8443 || ddtcp::withdrawn(lease) ||
-       !ddtcp::assign(lease,client_state,7,assigned,route::RULES,false) {
+       !ddtcp::assign(lease,client_state,active_policy,assigned,route::RULES,false) {
         effective.append("unsupported HTTPS request");
         return -1;
     }

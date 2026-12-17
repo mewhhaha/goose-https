@@ -24,22 +24,24 @@ def install(src):
     process::install_signals();""")
     code = replace(code,"        let n = tcp::wait(poll, wait_ms);", """        if ddhttp::persistent { tcp::watch(poll, ddhost::generation_watch(), false); }
         let n = tcp::wait(poll, wait_ms);
-        if ddhttp::persistent && linux::wait_one(ddhost::generation_watch(),linux::READ,0) != 0 { break; }""")
+        if ddhttp::persistent && !ddhttp::current() { break; }""")
     server.write_text("import http_owner;\nimport binary;\nimport worker_host;\nimport linux.poll;\n"+code)
     owner = src/"http_owner.goose"
     code = owner.read_text()
     assert code.count("arg_count() != 26") == 2
     code = code.replace("arg_count() != 26","arg_count() != (if persistent { 36 } else { 26 })")
-    owner.write_text(code+"\nvar persistent: bool = false;\n")
+    owner.write_text(code)
     host = src/"worker_host.goose"
     code = replace(host.read_text(),"assert(arg_count() == 26);","assert(arg_count() == 26 || arg_count() == 36);")
     host.write_text(replace(code,"arg_count() == 25 || arg_count() == 26",
                             "arg_count() == 25 || arg_count() == 26 || arg_count() == 36"))
     # All forked lanes relinquish the parent's socket copies using L59's
     # registry. Per-request transfers retain DD's instance for return and
-    # cancellation. Only the permanent fixture worker maps to policy 7.
+    # cancellation. The transfer receives its signed policy separately.
     isolates = src/"dd_isolates.goose"
-    isolates.write_text(replace(isolates.read_text(),"    js_self = slot;",
+    code = replace(isolates.read_text(),"if linux::wait_one(ddhost::cancel_fd(result.slot)",
+                   "if (ddhttp::persistent && !ddhttp::current()) || linux::wait_one(ddhost::cancel_fd(result.slot)")
+    isolates.write_text(replace(code,"    js_self = slot;",
                                 "    tcp::detach_server_sockets();\n    js_self = slot;"))
     outbound = src/"dd_outbound.goose"
     code = replace(outbound.read_text(),"thread_fn transfer_worker() {",
@@ -48,15 +50,40 @@ def install(src):
     code = replace(code,"var task = Transfer { realm:realm,", "var task = Transfer { realm:policy,")
     outbound.write_text("import platform.tcp;\n"+code)
     worker = src/"dd_worker.goose"
-    code = replace(worker.read_text(),"        let ticket = submit_transfer(lane.instance,", """        var policy = lane.instance;
-        if ddhttp::persistent {
-            let idx = rt_find_worker("fixture");
-            if idx < 0 || g_rt.workers[idx].temporary || g_rt.workers[idx].realm != lane.realm ||
-               !crypto_current(msg.slot,lane.realm,lane.instance) {
-                reply.kind = VK_NUM; reply.id = 0; return;
-            }
-            policy = 7;
+    code = replace(worker.read_text(),"struct WorkerEntry {","struct WorkerEntry {\n    policy: i64 = 0,")
+    code = replace(code,"    var scriptw_id: i64 = 0;", """    var signed_policy: i64 = 0;
+    if ddhttp::persistent {
+        if !ddhttp::current() || temporary || scriptw || is_wasm || assets_json != "[]" ||
+           server_modules_json != "[]" || asset_headers.len != 0 || rules[..] != route::RULES {
+            err_out.append("unsupported managed deployment"); return false;
         }
+        signed_policy = publication::deployment_policy(ddhost::verified,name,rules[..],source,config_json);
+        if signed_policy <= 0 { err_out.append("unassigned deployment"); return false; }
+    }
+    var scriptw_id: i64 = 0;""")
+    code = replace(code,"    candidate = WorkerEntry {","    candidate = WorkerEntry {\n        policy: signed_policy,")
+    loaded = "    if realm > 0 && js_load(candidate, err_out) < 0 { return false; }"
+    code = replace(code,loaded,loaded+"""
+    if ddhttp::persistent && !ddhttp::current() {
+        retire_worker(candidate);
+        err_out.append("withdrawn deployment"); return false;
+    }""")
+    code = replace(code,"fn rt_prepare_worker(", """fn current_assignment(slot: i64, realm: i64, instance: i64) -> i64 {
+    if !crypto_current(slot,realm,instance) { return 0; }
+    if !ddhttp::persistent { return instance; }
+    if !ddhttp::current() { return 0; }
+    let lane = js_slots[slot];
+    let idx = rt_find_worker(g_rt.str_buf[lane.name_off..lane.name_off+lane.name_len]);
+    if idx < 0 || g_rt.workers[idx].realm != realm || g_rt.workers[idx].temporary ||
+       g_rt.workers[idx].generation <= 0 { return 0; }
+    return g_rt.workers[idx].policy;
+}
+
+fn rt_prepare_worker(""")
+    code = replace(code,"if crypto_current(msg.slot,msg.num,msg.id) {",
+                   "if current_assignment(msg.slot,msg.num,msg.id) > 0 {")
+    code = replace(code,"        let ticket = submit_transfer(lane.instance,", """        let policy = current_assignment(msg.slot,lane.realm,lane.instance);
+        if policy <= 0 { reply.kind = VK_NUM; reply.id = 0; return; }
         let ticket = submit_transfer(lane.instance, policy,""")
     code = replace(code,"    retire_worker(prev);", """    if ddhttp::persistent {
         let old = js_find(prev.realm);
@@ -68,7 +95,7 @@ def install(src):
         }
     }
     retire_worker(prev);""")
-    worker.write_text("import http_owner;\n"+code)
+    worker.write_text("import http_owner;\nimport worker_host;\nimport fixture_dns;\nimport publication;\n"+code)
 
 
 if __name__ == "__main__":
