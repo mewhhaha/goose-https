@@ -1042,3 +1042,16 @@ the TLS endpoint and its paired producer socket. A general reverse proxy,
 guest-visible streaming fetch API, live SQL, production authority, real
 power-loss recovery and [independent review](SECURITY_REVIEW.md) remain
 open. No production behavior or crypto implementation changes here.
+
+#### D12 drain timing
+
+On control loss invalidate all public handles immediately, even while a
+Scriptw fetch owns the connection. Resume pending writes and timers with
+cancellation. Discard pre-stream completion on an already closed socket.
+Keep DD's normal slot epilogue and codec release. Require the timed stream
+to lose its second chunk and both saturated old-generation producers to
+lose their live handles **before** their own deadlines. Require zero active
+owners at exit. The controller reports kill-to-join wall time separately.
+In one local release run the server joined in 69 ms. The previous code
+left both writers suspended until their 3,500 ms job deadlines. The
+logical revocation checks are mandatory. Elapsed time is diagnostic.

@@ -28,6 +28,7 @@ var full: i64 = 0;
 var stopped: i64 = 0;
 var finished: i64 = 0;
 var blocked: i64 = 0;
+var revoked_streams: i64 = 0;
 var short_writes: i64 = 0;
 var coded_frames: i64 = 0;
 var coded_stopped: i64 = 0;
@@ -202,9 +203,19 @@ fn begin_drain() {
     stopping = true;
     tcp::close(g_srv.public_listener);
     g_fetch.buffered.clear();
-    // Scriptw's own completion and codec pumps still own pending jobs.
-    for c, idx in g_pool.conns {
-        if c.active && !c.fetch_pending { pool_close_conn(g_pool,idx); }
-    }
     check_links();
+    // Revoke the public side immediately, including pending writers.
+    // Let DD's own completion and codec pumps release the jobs. A late
+    // result cannot flush to a closed handle or acquire a new client.
+    for job in g_fetch.jobs {
+        if job.state != FETCH_FREE && job.stream_handle >= 0 &&
+           g_pool.conns[job.conn].handle == job.stream_handle &&
+           !executor::expired(job.deadline) { revoked_streams += 1; }
+    }
+    for c, idx in g_pool.conns {
+        if c.active { pool_close_conn(g_pool,idx); }
+    }
+    // Control loss can also arrive after this turn's fetch pump.
+    // Do not poll invalidated handles or defer their cancellation.
+    wake_fetches();
 }

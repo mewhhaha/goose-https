@@ -47,6 +47,7 @@ class Stats:
     short_writes: int
     coded_frames: int
     coded_stopped: int
+    revoked_streams: int
 
 
 def terminate(proc):
@@ -243,10 +244,16 @@ def cases(ev, binary, writer, receiver, root, benchmark=None):
         live.complete(ev, server, root)
         live.cancellation(ev, server, root)
         live.invalid(ev, server, root)
-        host.drain()
+        # The restored guest parked its second chunk behind a timer.
+        # Control loss must invalidate the socket even during suspension.
+        with ev.request(server.port, "stream") as sock, ev.response(sock) as reply:
+            assert reply.read(len(ev.FIRST)) == ev.FIRST
+            host.drain()
+            incomplete(reply)
+        assert server.stats.revoked_streams == 1
         assert server.stats.finished == 25 and server.stats.coded_stopped == 2
         assert server.stats.short_writes > 0 and server.stats.coded_frames > 32
-        assert server.stats.cancelled >= 3 and server.stats.waits > 0
+        assert server.stats.cancelled >= 4 and server.stats.waits > 0
         assert host.activate(current)
         server = host.running
         streams(ev, server, root)
@@ -258,9 +265,11 @@ def cases(ev, binary, writer, receiver, root, benchmark=None):
         time.sleep(.12)
         # Only the control owner is killed. DD must stop and join its own
         # workers without help from the next generation or any new client.
+        drain_begin = time.monotonic()
         server.supervisor.kill()
         assert server.supervisor.wait(timeout=5) == -signal.SIGKILL
         assert server.proc.wait(timeout=12) == 0
+        print("control loss to joined server ms", round((time.monotonic()-drain_begin)*1000, 2), flush=True)
         for peer, reply in old:
             retired(peer)
             incomplete(reply)
@@ -271,6 +280,7 @@ def cases(ev, binary, writer, receiver, root, benchmark=None):
         assert server.stats.parts >= 13 and server.stats.blocked > 0
         assert server.stats.started >= 2 and server.stats.timers and server.stats.emitted
         assert server.stats.waits and server.stats.cancelled >= 2
+        assert server.stats.revoked_streams == 2
         assert server.stats.coded_stopped == 7 and server.stats.coded_frames > 0
         incomplete(parked)
         assert not host.activate(current)

@@ -150,6 +150,18 @@ def integrate(entry):
         exit(2);
     }
     g_srv.public_listener = tcp::listen("127.0.0.1:0");"""),
+        # A closed pre-stream socket has no output slot. Skip publication
+        # but always run DD's normal ownership/accounting epilogue.
+        ("    if job.stream_handle < 0 && executor::expired(job.deadline) {",
+         """    if stopping && job.stream_handle < 0 {
+        assert(!g_pool.conns[job.conn].active);
+    } else if job.stream_handle < 0 && executor::expired(job.deadline) {"""),
+        ("    if op == 0 {\n        g_fetch.jobs[slot].can_memoize", """    if op == 0 {
+        if stopping { submit_fetch(slot,0,"",-3); return; }
+        g_fetch.jobs[slot].can_memoize"""),
+        ("        if job.state == FETCH_TIMER && (executor::expired(job.wake)",
+         """        if stopping && job.state == FETCH_TIMER { submit_fetch(slot,0,"",-3); continue; }
+        if job.state == FETCH_TIMER && (executor::expired(job.wake)"""),
         ("    let expected = setting(1);", "    if !start_generation() { exit(2); }"),
         ("    g_srv.script_timeout_ms = setting(2);", "    g_srv.script_timeout_ms = setting(5);"),
         ("    wake = linux::wakeup();", "    wake = ddhost::option(8,2147483647);"),
@@ -174,7 +186,7 @@ def integrate(entry):
     for c, idx in g_pool.conns { if c.active { pool_close_conn(g_pool,idx); } }
     stop_transfers();
     assert(pool_active_count(g_pool) == 0);"""),
-        ('cancelled," ",peak,"\\n");', '''cancelled," ",peak," ",parts_sent," ",max_part," ",full," ",stopped," ",finished," ",blocked," ",short_writes," ",coded_frames," ",coded_stopped,"\\n");'''),
+        ('cancelled," ",peak,"\\n");', '''cancelled," ",peak," ",parts_sent," ",max_part," ",full," ",stopped," ",finished," ",blocked," ",short_writes," ",coded_frames," ",coded_stopped," ",revoked_streams,"\\n");'''),
     ]:
         text = replace(text, old, new)
     entry.write_text(text + (here / "relay.goose").read_text())
