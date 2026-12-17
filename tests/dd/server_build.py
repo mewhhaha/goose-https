@@ -114,7 +114,13 @@ def integrate(entry):
     src = entry.parent
     here = Path(__file__).parent
     slots = src / "slots.goose"
-    text = slots.read_text()
+    # The generation owns the shared DD completion descriptor. Only
+    # cancellation eventfds cross the supervisor's exec boundary.
+    host = src / "worker_host.goose"
+    host.write_text(replace(host.read_text(), "arg_count() == 25 && slot >= 0 && slot < 16 { return option(9 + slot,",
+                            "arg_count() == 24 && slot >= 0 && slot < 16 { return option(8 + slot,"))
+    text = replace(slots.read_text(), "fn dd_notify() { assert(linux::notify(ddhost::option(8, 2147483647)) == 0); }", "")
+    text = "import linux.completion;\n" + replace(text, "        dd_notify();", "        assert(completion::signal() == 0);")
     receipts = (here / "managed_queue.goose").read_text()
     (src / "relay_queue.goose").write_text((here / "relay_queue.goose").read_text() + receipts)
     text = replace(text, receipts, "")
@@ -133,7 +139,6 @@ def integrate(entry):
         relay_coded = task.coded;
         short_upload = false;
         unfinished_upload = false;
-        relay_wake = ddhost::option(8,2147483647);
         let rules = task.bytes""")
     text = replace(text, "        previous = task.serial;", """        assert(lease.fd < 0);
         done.short_post = short_upload;
@@ -186,7 +191,6 @@ def integrate(entry):
     tcp.write_text("import relay_queue;\n"+text)
     text = entry.read_text()
     for old, new in [
-        ("fn dd_notify() { assert(linux::notify(wake) == 0); }", ""),
         ("    // Direct Scriptw responses", """    if (req_path == "/relay" || req_path == "/relay-coded") && worker_idx == rt_find_worker("fixture") {
         relay_begin(cidx,req,req_path == "/relay-coded");
         return;
@@ -201,6 +205,7 @@ def integrate(entry):
         stop_transfers();
         stop_pool();
         script_shutdown();
+        assert(completion::shutdown() == 0);
         exit(2);
     }
     g_srv.public_listener = tcp::listen("127.0.0.1:0");"""),
@@ -218,7 +223,6 @@ def integrate(entry):
         if job.state == FETCH_TIMER && (executor::expired(job.wake)"""),
         ("    let expected = setting(1);", "    if !start_generation() { exit(2); }"),
         ("    g_srv.script_timeout_ms = setting(2);", "    g_srv.script_timeout_ms = setting(5);"),
-        ("    wake = linux::wakeup();", "    wake = ddhost::option(8,2147483647);"),
         ("    init_fetches();", "    init_fetches();\n    start_transfers();"),
         ("    write_stdout(line);\n        var poll", "    write_stdout(line);\n    flush_stdout();\n    var poll"),
         ("        tcp::watch(poll, g_srv.public_listener, false);", """        if !stopping {

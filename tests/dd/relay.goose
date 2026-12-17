@@ -34,7 +34,7 @@ var coded_frames: i64 = 0;
 var coded_stopped: i64 = 0;
 
 fn start_generation() -> bool {
-    if arg_count() != 25 { return false; }
+    if arg_count() != 24 { return false; }
     var token: u8[>..] = [];
     var header: u8[>..] = [];
     arg(6,token);

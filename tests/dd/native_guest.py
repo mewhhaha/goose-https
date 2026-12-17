@@ -62,7 +62,7 @@ def compile_host(work, profile, stage, *, isolation=False, trace=False):
             import phases
             phases.clock(adapter)
         driver = linux/"integration/native_event.goose"
-        driver.write_text(replace(driver.read_text(), "if arg_count() == 3", "if arg_count() == 25"))
+        driver.write_text(replace(driver.read_text(), "if arg_count() == 3", "if arg_count() == 24"))
     with patch.dict(os.environ, GOOSE_OPT="-O0" if profile == "fast" else "-O2"):
         binary = native_audit.compile_and_audit(target, event=True, event_stage=select)
     return ev, target/"fixture/server/event_server.goose", binary

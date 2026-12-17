@@ -210,7 +210,7 @@ def uploads(ev, server, root):
             # both a positive short write and outstanding unsent bytes.
             time.sleep(.10)
             # DD picks the first free slot. No other transfer is active.
-            cancelled = server.events[1]
+            cancelled = server.cancellations[0]
             assert not select.select([cancelled], [], [], 0)[0]
             reset(downstream)
             assert select.select([cancelled], [], [], 2)[0]

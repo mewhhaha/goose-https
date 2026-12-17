@@ -16,10 +16,11 @@ fixtures together.
   Track excluded coverage explicitly. Fix the primary path before expanding
   features. A stock C-backed executable may serve as a separate oracle.
   Never substitute a C backend for a failing direct build.
-- **Next gate** verify Linux and codecs snapshots together, including
-  native templates, stamped completions and shared disconnect semantics.
-  Time producer CPU, queue delays, transport and record processing
-  independently. Keep changes within the owning library. Long term
+- **Next gate** preserve D16–D17 generation ownership and B10 cost
+  attribution. Test a single private bounded DD response destination
+  through cancellation, framing and late decoder failures. Measure
+  peak memory and CPU at the common and maximum sizes. Do not fork
+  codecs or change TLS to improve the producer workload. Long term
   gate real SQL and authenticated activation on the same contracts.
 - **Controls** preserve D13 through D15 in both profiles. Compare the
   shared native and interpreted guests using identical restored routes,

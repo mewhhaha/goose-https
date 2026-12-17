@@ -57,17 +57,58 @@ def terminate(proc):
         os.killpg(proc.pid, signal.SIGKILL)
 
 
+def check_completion(owner, cancellations, native):
+    """One private counter shared by exactly the eight long-lived workers."""
+    def counters(pid):
+        result = {}
+        for path in (Path("/proc")/str(pid)/"fdinfo").iterdir():
+            try:
+                fields = dict(line.split(":", 1) for line in path.read_text().splitlines())
+            except FileNotFoundError:
+                continue
+            if "eventfd-id" in fields:
+                assert int(fields["eventfd-semaphore"]) == 0
+                result[int(path.name)] = (int(fields["eventfd-id"]), int(fields["flags"], 8))
+        return result
+
+    local = counters(os.getpid())
+    parent = counters(owner)
+    fd, = parent.keys() - set(cancellations)
+    event, flags = parent[fd]
+    assert flags & os.O_CLOEXEC and flags & os.O_NONBLOCK
+    assert event not in {v[0] for v in local.values()}
+    assert len({v[0] for v in parent.values()}) == 17
+    assert all(parent[c][0] == local[c][0] for c in cancellations)
+    children = []
+    for proc in Path("/proc").glob("[0-9]*"):
+        try:
+            stat = (proc/"stat").read_text().rsplit(")", 1)[1].split()
+        except (FileNotFoundError, ProcessLookupError, PermissionError):
+            continue
+        if int(stat[1]) == owner:
+            children.append(proc.name)
+    # Synchronous route validation starts before init_fetches. It must
+    # never publish to the event loop or inherit its counter.
+    # Native template preparation joins that lane before public startup.
+    assert len(children) == (8 if native else 9), children
+    groups = [counters(pid) for pid in children]
+    early = {c: parent[c] for c in cancellations}
+    assert groups.count(early) == int(not native) and groups.count(parent) == 8, groups
+    return [Path("/proc")/pid for pid in children]
+
+
 class Server:
-    def __init__(self, stack, binary, grant, key, floor, observed, image, budget=4500):
+    def __init__(self, stack, binary, grant, key, floor, observed, image, *, native, budget=4500):
+        self.native = native
         self.image = image
         self.sock = stack.enter_context(listener())
         events = []
-        for _ in range(17):
+        for _ in range(16):
             fd = os.eventfd(0, os.EFD_NONBLOCK | os.EFD_CLOEXEC)
             stack.callback(os.close, fd)
             events.append(fd)
         self.stack = stack
-        self.events = events
+        self.cancellations = events
         self.grant = grant
         self.floor = floor
         self.observed = observed
@@ -90,10 +131,10 @@ class Server:
         header += hashlib.sha256(self.image).digest()
         args = [self.binary, "--allow-files", ".", "--", ".", str(epoch), self.key,
                 str(self.sock.getsockname()[1]), str(self.budget), base64.b64encode(header).decode(),
-                "goose-managed", *map(str, self.events)]
+                "goose-managed", *map(str, self.cancellations)]
         with child:
             self.proc = self.stack.enter_context(subprocess.Popen(
-                args, cwd=self.grant, stdin=child, stdout=subprocess.PIPE, stderr=self.trace, pass_fds=self.events,
+                args, cwd=self.grant, stdin=child, stdout=subprocess.PIPE, stderr=self.trace, pass_fds=self.cancellations,
                 start_new_session=True))
         self.stack.callback(terminate, self.proc)
         if interrupt:
@@ -106,6 +147,7 @@ class Server:
             assert not select.select([self.sock], [], [], 0)[0]
             return
         assert line, ("startup failed", self.proc.wait(timeout=5))
+        self.workers = check_completion(self.proc.pid, self.cancellations, self.native)
         self.port, size = map(int, line.split())
         assert 65536 < size <= 4*48*49152
         assert self.image == (self.grant/"control.db").read_bytes()
@@ -115,6 +157,7 @@ class Server:
             self.supervisor.stdin.close()
             assert self.supervisor.wait(timeout=4) == 0
         assert self.proc.wait(timeout=12) == 0
+        assert not any(p.exists() for p in self.workers)
         self.stats = Stats(*map(int, self.proc.stdout.read().split()))
         assert self.stats.max_part <= 65536 and self.stats.peak <= 65536
         assert self.image == (self.grant/"control.db").read_bytes()
@@ -221,7 +264,7 @@ def saturation(ev, server, root, stack):
     return old, origin
 
 
-def cases(ev, binary, writer, receiver, root, benchmark=None, mixed=None, *, detailed=False):
+def cases(ev, binary, writer, receiver, root, benchmark=None, mixed=None, *, native, detailed=False):
     certificates(root)
     keys = [issuer(root, name+".key") for name in ("first", "second")]
     current, rollback = [Policy(i, public, sign(key, (root/"ca.pem").read_bytes(), i))
@@ -232,7 +275,7 @@ def cases(ev, binary, writer, receiver, root, benchmark=None, mixed=None, *, det
         def launch(resources, exe, grant, key, floor, observed):
             image = root / ("second-version" if floor == 10 else "first-version")
             durable(grant, "control.db", image.read_bytes())
-            instance = Server(resources, exe, grant, key, floor, observed, image.read_bytes(), budget=3500)
+            instance = Server(resources, exe, grant, key, floor, observed, image.read_bytes(), native=native, budget=3500)
             instance.trace = trace
             return instance
 
@@ -388,7 +431,7 @@ def main():
             def benchmark(server):
                 compare(ev, server, args.native_stock or args.stock, entry.parent, args.rounds,
                         native=args.native_guest)
-        cases(ev, binary, writer, receiver, work, benchmark, mixed, detailed=args.trace_mixed)
+        cases(ev, binary, writer, receiver, work, benchmark, mixed, native=args.native_guest, detailed=args.trace_mixed)
 
 
 if __name__ == "__main__":

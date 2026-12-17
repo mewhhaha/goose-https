@@ -1423,3 +1423,24 @@ record opening 22.00–23.83, polling 4.22–4.55, socket I/O 0.15–0.20
 and content handling 0.76–0.84. The final copy took 0.040–0.043.
 These are observations on a local workload, with no latency threshold
 or implication of production approval.
+
+### D17 generation completion ownership
+
+Use the C42 pairing of codecs `a832c8e` with Linux `1acbd1d` in D16.
+Bind DD's own notify and completion descriptor calls in the disposable
+stage. Keep the single reactor as the sole drainer. Each Scriptw,
+encoder and HTTPS result enters its bounded queue before signalling.
+The supervisor passes only the 16 cancellation counters. The independent
+D9 standalone supervisor tests retain their original notification ABI.
+
+At each successful activation, read Linux fdinfo. Require one new
+nonblocking close-on-exec counter, distinct from every supervisor
+counter, shared with exactly two public Scriptw workers, two encoder
+workers and four HTTPS workers. The synchronous validation worker
+precedes counter creation in the interpreter. Native preparation joins
+it before serving. Require all children gone after shutdown, including
+control loss. Check the interrupted activation shutdown path and
+re-exercise slot zero on the paused POST after changing the layout.
+Retain all D11–D16 gates. This covers staged read-only restored routes.
+It does not establish full live SQL, authenticated production overlap,
+or real publication durability.
