@@ -493,6 +493,9 @@ def run(profile):
     writer = build(profile, "state")
     cuts = build(profile, "state", cuts=True)
     admission = build(profile, "admission")
+    import assignments
+    with tempfile.TemporaryDirectory() as tmp, ExitStack() as stack:
+        assignments.cases(admission,Path(tmp),stack)
     with tempfile.TemporaryDirectory() as tmp:
         root = Path(tmp)
         certificates(root)

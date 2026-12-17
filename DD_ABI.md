@@ -535,3 +535,32 @@ compression, CNAME traversal, IPv6 connections, DNSSEC, OS lookup, proxy
 routing and automatic discovery of safe public destinations remain out
 of scope. A public resolver policy and production address provisioning
 require independent review. Do not infer routability from these tests.
+
+## D41 Authenticated worker assignments
+
+The existing publication verifier accepts `DDCAv02\n` alongside v1.
+Use the same signer, signature over the whole message, exact external
+digest, epoch, times, count, ordered policy IDs, rule bytes and appended
+CA bundle. For v2 append these fields directly after each row's rules.
+
+| Field | Encoding |
+|---|---|
+| Worker | One byte length followed by 1–63 lowercase ASCII letters, digits or internal hyphens. Unique across the table. |
+| Approved releases | One byte count followed by 1–8 distinct 32-byte digests. |
+
+Compute each release digest as SHA-256 of the eight bytes `DDJSv01\n`,
+then the 32-byte SHA-256 of the exact JS source and the 32-byte SHA-256
+of DD's serialized configuration, concatenated in that order and hashed
+together. Keep configuration field order. Changing either input requires
+an approved release. The signature also binds the worker name and the
+exact egress rules to that row. Require canonical increasing positive
+policy IDs and at most 16 entries. Validate every row before committing,
+including rows outside the admission probe. The fixture retains policy
+7 with the original exact route as its supervisor admission check.
+
+The [independent generator](tests/dd/assignments.py) uses Python and
+OpenSSL on disposable keys. The verified snapshot retains assignments
+only after the complete signature, time and CA checks. Version 1
+continues to support the earlier transport tests without granting
+persistent JS authority. This wire format is experimental. Real signer
+provisioning, metadata provenance and key rotation need separate review.

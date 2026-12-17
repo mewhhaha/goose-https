@@ -2165,3 +2165,18 @@ maximum, short and oversized frames, malformed flags, address drift and
 mixed responses. Reject the entire set on any disallowed answer. Require
 selection by trusted preference and unchanged output on malformed input.
 The test adapter must still resolve and connect exclusively to loopback.
+
+### D41 Signed JS assignments
+
+Keep DD's publication path, monotonic authority, UTC sample, admission
+ticket, watchdog and signed CA bundle. Extend that bundle with worker
+identities and approved releases. Use the validated snapshot for both
+HTTPS and JS ownership in the persistent selector. A v1 bundle cannot
+grant a worker assignment. There is no unsigned lookup or fallback.
+See [the exact format](DD_ABI.md#d41-authenticated-worker-assignments).
+
+Run `python3 -B tests/dd/assignments.py --profile fast` and repeat with
+`release`. Both are also covered by the restart suite. Require a valid
+two-worker table, malformed signed tables rejected without committing,
+a pinned body mismatch, unavailable policy, invalid time and stale head
+denied. This admission check alone does not prove active JS enforcement.

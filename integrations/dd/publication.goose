@@ -1,4 +1,4 @@
-// Authenticated managed Debian generation, version 1. Only a trusted
+// Authenticated managed Debian generation, versions 1 and 2. Only a trusted
 // controller can provide the key, publication head and realm assignment.
 namespace publication;
 import std;
@@ -28,7 +28,17 @@ struct Owner {
     rules: u8[..4096] = [],
 }
 
+// Only v2 binds a policy to a permanent JS deployment. Keep the signed
+// table in the verified snapshot. No caller can supply its own policy ID.
+struct Assignment {
+    realm: i64 = 0,
+    name: u8[..63] = [],
+    rules_hash: u8[32] = [0;32],
+    releases: u8[..256] = [],
+}
+
 struct Verified {
+    assignments: Assignment[..16] = [],
     signer: u8[..65] = [],
     head: Head = Head {},
 }
@@ -55,8 +65,42 @@ fn allowed_rules(rules: const u8[:]) -> bool {
 
 // Return the start of the signed PEM bytes, or -1. The canonical table
 // has strictly increasing positive realm IDs and length-prefixed rules.
-fn authorize(body: const u8[:], owner: const Owner&, now: i64) -> i64, i64, i64 {
-    if body.len < 40 || body[..8] != "DDCAv01\n" { return -1, 0, 0; }
+fn worker_name(name: const u8[:]) -> bool {
+    if name.len == 0 || name.len > 63 || name[0] == '-' || name[name.len-1] == '-' { return false; }
+    for c in name {
+        if !(c >= 'a' && c <= 'z') && !(c >= '0' && c <= '9') && c != '-' { return false; }
+    }
+    return true;
+}
+
+fn deployment_policy(verified: const Verified&, name: const u8[:], rules: const u8[:],
+                     source: const u8[:], config: const u8[:]) -> i64 {
+    if source.len == 0 || source.len > 65536 || config.len == 0 || config.len > 4096 ||
+       rules.len == 0 || rules.len > 4096 { return 0; }
+    for grant in verified.assignments {
+        if grant.name[..] != name { continue; }
+        let policy = bignum::sha256(rules);
+        if policy[..] != grant.rules_hash[..] { return 0; }
+        let code = bignum::sha256(source);
+        let cfg = bignum::sha256(config);
+        var frame: u8[..72] = [];
+        frame.append("DDJSv01\n");
+        frame.append(code[..]);
+        frame.append(cfg[..]);
+        let digest = bignum::sha256(frame[..]);
+        for i in grant.releases.len/32 {
+            if grant.releases[i*32..i*32+32] == digest[..] { return grant.realm; }
+        }
+        return 0;
+    }
+    return 0;
+}
+
+fn authorize(body: const u8[:], owner: const Owner&, now: i64,
+             grants: Assignment[>..]&) -> i64, i64, i64 {
+    if body.len < 40 { return -1, 0, 0; }
+    let bound = body[..8] == "DDCAv02\n";
+    if !bound && body[..8] != "DDCAv01\n" { return -1, 0, 0; }
     let epoch, _ = binary::read_i64le(body, 8);
     let first, _ = binary::read_i64le(body, 16);
     let end, _ = binary::read_i64le(body, 24);
@@ -77,6 +121,32 @@ fn authorize(body: const u8[:], owner: const Owner&, now: i64) -> i64, i64, i64 
         if !allowed_rules(rules) { return -1, 0, 0; }
         if realm == owner.realm { found = rules == owner.rules[..]; }
         pos += n;
+        if bound {
+            if pos >= body.len { return -1,0,0; }
+            let size = body[pos] as i64;
+            pos += 1;
+            if size >= body.len-pos { return -1,0,0; }
+            let name = body[pos..pos+size];
+            if !worker_name(name) { return -1,0,0; }
+            for other in grants {
+                if other.name[..] == name { return -1,0,0; }
+            }
+            pos += size;
+            let versions = body[pos] as i64;
+            pos += 1;
+            if versions < 1 || versions > 8 || versions*32 > body.len-pos { return -1,0,0; }
+            var grant = Assignment { realm:realm, rules_hash:bignum::sha256(rules), .. };
+            grant.name.append(name);
+            for i in versions {
+                let digest = body[pos..pos+32];
+                for j in i {
+                    if grant.releases[j*32..j*32+32] == digest { return -1,0,0; }
+                }
+                grant.releases.append(digest);
+                pos += 32;
+            }
+            grants.push(grant);
+        }
     }
     if !found || pos >= body.len { return -1, 0, 0; }
     return pos, first, end - 1;
@@ -99,7 +169,8 @@ fn validate(s: trustsource::Snapshot&, key: u8[>..]&, verified: Verified&,
     if split < 9 || split > 73 || split >= bytes.len { return false; }
     let body = bytes[split..];
     let now = time_ns() / 1000000000;
-    let pos, first, last = authorize(body, owner, now);
+    var grants: Assignment[>..] = [];
+    let pos, first, last = authorize(body, owner, now, grants);
     if pos < 0 { return false; }
     // Exact byte equality under the same signer and independently pinned
     // head is the only cache hit. Realm authorization above is never cached.
@@ -121,6 +192,8 @@ fn validate(s: trustsource::Snapshot&, key: u8[>..]&, verified: Verified&,
     verified.signer.clear();
     verified.signer.append(signer);
     verified.head = owner.head;
+    verified.assignments.clear();
+    verified.assignments.append(grants[..]);
     key.clear();
     key.append(bytes);
     s = copy(next);
