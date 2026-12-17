@@ -502,3 +502,7 @@ The [combined private gate](SPEC.md#d16-combined-private-fixture-gate)
 checks exact source objects with `--sources` and runs both interpreted
 and native Scriptw against the verified DD HTTPS fixture. CI uses
 explicit `--vendored` mode. Neither mode needs production keys.
+
+Use `python3 -uB tests/dd/lifecycle.py --profile release --native-guest --mixed-rounds 5 --trace-mixed`
+to [trace paired public producer and HTTPS costs](SPEC.md#b10-native-mixed-trace).
+Use the D15 command separately for uninstrumented native stock DD timing.

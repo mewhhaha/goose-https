@@ -221,13 +221,13 @@ def saturation(ev, server, root, stack):
     return old, origin
 
 
-def cases(ev, binary, writer, receiver, root, benchmark=None, mixed=None):
+def cases(ev, binary, writer, receiver, root, benchmark=None, mixed=None, *, detailed=False):
     certificates(root)
     keys = [issuer(root, name+".key") for name in ("first", "second")]
     current, rollback = [Policy(i, public, sign(key, (root/"ca.pem").read_bytes(), i))
                          for i, (key, public) in enumerate(keys, 10)]
     with ExitStack() as stack:
-        trace = None
+        trace = stack.enter_context(tempfile.TemporaryFile()) if detailed else None
 
         def launch(resources, exe, grant, key, floor, observed):
             image = root / ("second-version" if floor == 10 else "first-version")
@@ -332,6 +332,7 @@ def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--profile", choices=("fast", "release"), required=True)
     parser.add_argument("--native-guest", action="store_true")
+    parser.add_argument("--trace-mixed", action="store_true")
     parser.add_argument("--stock", type=Path)
     parser.add_argument("--native-stock", type=Path, help="native stock DD executable for timed public requests")
     parser.add_argument("--rounds", type=int, default=0, help="paired public workload rounds per arm")
@@ -343,11 +344,13 @@ def main():
         parser.error("--rounds requires --stock and 1 to 100 rounds")
     if bool(args.native_stock) != bool(args.native_guest and args.rounds):
         parser.error("--native-stock is required exactly when combining --native-guest and --rounds")
+    if args.trace_mixed and not (args.native_guest and args.mixed_rounds and not args.rounds):
+        parser.error("--trace-mixed requires --native-guest --mixed-rounds N without --rounds")
     build_reference()
     receiver = build(args.profile)
     writer = build(args.profile, "state")
     if args.mixed_rounds:
-        arm = build(args.profile, "bench_worker")
+        arm = build(args.profile, "bench_worker", costs=args.trace_mixed)
     with tempfile.TemporaryDirectory(dir=BUILD) as tmp:
         work = Path(tmp)
         mixed = None
@@ -355,17 +358,21 @@ def main():
             import mixed_bench
 
             def mixed(producer, trace):
-                mixed_bench.compare(ev, producer, work, arm, trace, args.mixed_rounds, native=args.native_guest)
+                mixed_bench.compare(ev, producer, work, arm, trace, args.mixed_rounds, native=args.native_guest,
+                                    detailed=args.trace_mixed)
 
         def stage(entry):
             outbound(entry.parent)
             integrate(entry)
             if mixed:
                 mixed_bench.instrument(entry, native=args.native_guest)
+                if args.trace_mixed:
+                    import phases
+                    phases.instrument(entry)
 
         if args.native_guest:
             from native_guest import compile_host
-            ev, entry, binary = compile_host(work, args.profile, stage)
+            ev, entry, binary = compile_host(work, args.profile, stage, trace=args.trace_mixed)
         else:
             ev, entry, _ = shared(work)
             stage(entry)
@@ -381,7 +388,7 @@ def main():
             def benchmark(server):
                 compare(ev, server, args.native_stock or args.stock, entry.parent, args.rounds,
                         native=args.native_guest)
-        cases(ev, binary, writer, receiver, work, benchmark, mixed)
+        cases(ev, binary, writer, receiver, work, benchmark, mixed, detailed=args.trace_mixed)
 
 
 if __name__ == "__main__":

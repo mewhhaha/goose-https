@@ -8,7 +8,7 @@ from unittest.mock import patch
 from server_build import GOOSEW, ROOT, SHARED, VENDOR, packages, retirement
 
 
-def compile_host(work, profile, stage, *, isolation=False):
+def compile_host(work, profile, stage, *, isolation=False, trace=False):
     linux, streams, ev = packages(work)
     from event_loop import replace
     import native_audit
@@ -58,6 +58,9 @@ def compile_host(work, profile, stage, *, isolation=False):
                        "'    } else if job.stream_handle < 0 && executor::expired(job.deadline) {'")
         text = replace(text, "    if job.aborted {", "    } else if job.aborted {")
         adapter.write_text(text)
+        if trace:
+            import phases
+            phases.clock(adapter)
         driver = linux/"integration/native_event.goose"
         driver.write_text(replace(driver.read_text(), "if arg_count() == 3", "if arg_count() == 25"))
     with patch.dict(os.environ, GOOSE_OPT="-O0" if profile == "fast" else "-O2"):

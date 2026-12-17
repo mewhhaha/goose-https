@@ -4,7 +4,7 @@ import struct
 
 TIMES = ("start", "hello", "connect", "poll", "io", "handshake_feed", "body_feed",
          "trust_read", "init_client", "roots", "kem", "ecdh", "fallback",
-         "shared", "chain", "cert_verify", "seal", "open_aead", "record_copy", "body_copy")
+         "shared", "chain", "cert_verify", "seal", "open_aead", "record_copy", "body_copy", "content", "to_reply")
 # TLS on this fixture authenticates one leaf with one ECDSA root, then
 # verifies CertificateVerify with the leaf. Track the call sites separately.
 SIGNATURE = ("curve", "der", "decode", "scalars", "generator_mul", "peer_mul", "affine")
@@ -149,6 +149,16 @@ def stage(build, *, reparse):
                 marker = line
             text = surround(text, marker, before, after)
         path.write_text(text)
+    for name, begin, end, metric in [
+        ("worker_tcp", "        if c.state >= 0 && !coding::drain_content", "\n    }\n}", "content"),
+        ("worker_http", "    if res.decoded { res.body.append", "\n    return true;", "to_reply"),
+    ]:
+        path = build / (name+".goose")
+        text = path.read_text()
+        at = text.index(begin)
+        span = text[at:text.index(end, at)]
+        path.write_text(surround(text, span, "let copy_begin = clock_ns();",
+                                 f"costs::{metric} += clock_ns() - copy_begin;"))
     worker = build / "bench_worker.goose"
     text = worker.read_text().replace("import std;", "import std;\nimport costs;")
     line, = (line for line in text.splitlines() if line.strip().startswith("write_stdout(res.body"))

@@ -53,7 +53,10 @@ def main():
     check(dict(zip(PINS, args.sources, strict=True)) if args.sources else None)
     subprocess.run([sys.executable, HERE.parent/"check-tools.py"], check=True)
     for mode in ([], ["--native-guest"]):
-        for program, options in (("isolation", []), ("lifecycle", ["--mixed-rounds", "1"])):
+        mixed = ["--mixed-rounds", "1"]
+        if mode:
+            mixed.append("--trace-mixed")
+        for program, options in (("isolation", []), ("lifecycle", mixed)):
             subprocess.run([sys.executable, "-uB", HERE/(program+".py"), "--profile", args.profile,
                             *mode, *options], check=True, timeout=300)
     print("Combined staged gate passed. Stock admin, public timing, live SQL and production review NOT RUN.")

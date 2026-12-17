@@ -1,4 +1,5 @@
 """Paired DD transport boundary against the same live restored Scriptw guest."""
+from collections import defaultdict
 from contextlib import ExitStack
 from hashlib import sha256
 import math
@@ -81,6 +82,7 @@ def transaction(ev, port, item, pipe, sock, ctx, packet, expected):
     start = perf_counter_ns()
     pipe.sendall(packet)
     with connect(sock, ctx) as peer:
+        handshake = perf_counter_ns()
         request = read_exact(peer, len(expected))
         head, body = request.split(b"\r\n\r\n", 1)
         assert sorted(head.split(b"\r\n")) == sorted(expected.split(b"\r\n\r\n")[0].split(b"\r\n")), head
@@ -106,7 +108,7 @@ def transaction(ev, port, item, pipe, sock, ctx, packet, expected):
         assert sha256(decoded).hexdigest() == item["decoded_sha256"]
         closed(peer)
     assert not select.select([sock], [], [], 0)[0]
-    return ((end-start, ready-start, emitted-ready, end-emitted), headers.removeprefix(
+    return ((end-start, ready-start, emitted-ready, end-emitted, handshake-start, ready-handshake), headers.removeprefix(
         b"HTTP/1.1 200 OK\r\n").rstrip(b"\r\n"))
 
 
@@ -117,7 +119,10 @@ def summary(name, rows):
           "medians_ms", *(f"{v:.3f}" for v in medians), flush=True)
 
 
-def compare(ev, producer, directory, binary, trace, count, *, native=False):
+def compare(ev, producer, directory, binary, trace, count, *, native=False, detailed=False):
+    if detailed:
+        import phases
+        samples = defaultdict(list)
     modes = [r for r in records() if r["route"] == "bulk"]
     fields = FIELDS[:3] + [ev.BLOCK]
     packet = struct.pack("<5I", 5000, *map(len, fields)) + b"".join(fields)
@@ -153,17 +158,21 @@ def compare(ev, producer, directory, binary, trace, count, *, native=False):
                         headers = []
                         for name in list(arms)[::(-1 if (index+turn+replica)%2 else 1)]:
                             stamps, head = transaction(ev, port, item, *arms[name], ctx, packet, expected)
+                            if detailed and name == "goose":
+                                sample = phases.costs(arms[name][0])
+                                if turn:
+                                    samples["client",item["coding"]].append(sample)
                             headers.append(head)
                             order.append((replica, turn, name, item["coding"]))
                             if turn:
                                 rows[name][item["coding"]].append(stamps)
                         assert headers[0] == headers[1], headers
         assert names == ["fixture.test"] * len(order)
-    print("wall ms: total, request through TLS, producer through last send, remaining reply")
-    for name, samples in rows.items():
-        for mode, group in samples.items():
+    print("wall ms: total, request through TLS, producer through last send, remaining reply, through handshake, remaining POST")
+    for name, by_coding in rows.items():
+        for mode, group in by_coding.items():
             summary(f"{name} {mode}", group)
-        summary(f"{name} mix", sum(samples.values(), []))
+        summary(f"{name} mix", sum(by_coding.values(), []))
     trace.seek(0)
     measured = []
     reasons = ["other", "reset_failed", "no_snapshot", "non_flat", "growth_restored", "same_size", "rejected", "native_restored"]
@@ -172,6 +181,8 @@ def compare(ev, producer, directory, binary, trace, count, *, native=False):
     timeline = [[], []]
     retire = {"continuations": 0, "limit": 0}
     lines = trace.readlines()
+    if detailed:
+        lines = phases.report(lines, order, samples)
     if native:
         # Two startup realms and one public worker on each replica.
         assert lines.count(b"opened\n") == lines.count(b"closed\n") == 6, lines[:8]

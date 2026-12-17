@@ -1373,3 +1373,53 @@ It cannot authorize overlap between HTTPS trust generations. The SQLite
 selection remains the tested read-only deployment snapshot. Live SQL,
 trusted time, independent monotonic publication, physical power loss
 and independent TLS and native review remain open.
+
+### B10 native mixed trace
+
+Run B9 with `--native-guest --mixed-rounds 5 --trace-mixed`. Add the D11
+`--stock` path for backups when available. The D16 native gate requires
+one traced round in each profile. Require all ten Scriptw turns and
+nine encoder operations per coded transfer (zero for identity), both
+signature checks, the expected parse and key copy counts, all B9 wire
+hashes, normalized headers, fresh handshakes and terminal outcomes.
+Missing or unmatched phase events fail the diagnostic. Never use this
+serial correlation method for concurrent clients.
+
+Each arm uses the D15 bulk route on the same restored server. Measure
+encoder process CPU with Linux CLOCK_PROCESS_CPUTIME_ID inside each
+encode_work call, including framing. Use monotonic clocks across forked
+lanes for the matching queue spans. These include scheduling and
+marshalling. The Scriptw span also includes dispatch setup. Track the
+time parked for a socket write and the subset in event waits. Those
+spans can overlap producer work. Separate peer-observed handshake and
+remaining POST from server and remaining response time in both arms.
+For Goose also measure socket calls, poll, handshake processing including
+request sealing, authentication of protected records including handshake,
+parser copies, content decoding and final result transfer. Nested clocks
+overlap. Never sum these medians. Instrument only disposable builds.
+No libcurl or stock DD internals are instrumented.
+
+The trace is a diagnostic with extra clock and logging overhead. Run D15
+separately for uninstrumented public comparisons. Preserve the existing
+producer, framing, flow control and verification even if shared codec or
+signature work dominates. Investigate the memory cost of duplicate full
+bodies separately at the 8 MiB limit.
+
+Three release runs on Linux x64 with D16 inputs and stock backups gave
+the following ranges of run medians. Each included 50 measured requests
+per arm, ten per coding. Times are milliseconds.
+
+| Observation | Goose | libcurl |
+|---|---:|---:|
+| Full mix | 52.70–55.48 | 13.15–13.87 |
+| Mix through handshake | 29.27–29.62 | 1.93–2.21 |
+| Public gzip encoder CPU | 17.52–17.83 | 17.03–17.15 |
+| Gzip queue to encoder | 1.17–1.29 | 1.12–1.31 |
+| Gzip completion to owner | 0.71–0.76 | 0.51–0.71 |
+| Gzip socket park | 0.009 | 0.008 |
+
+For Goose gzip the chain took 9.80–10.04, CertificateVerify 9.62–9.88,
+record opening 22.00–23.83, polling 4.22–4.55, socket I/O 0.15–0.20
+and content handling 0.76–0.84. The final copy took 0.040–0.043.
+These are observations on a local workload, with no latency threshold
+or implication of production approval.
