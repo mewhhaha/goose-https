@@ -13,7 +13,7 @@ from register_http import replace
 from stage import ROOT
 
 
-def require_link(code):
+def require_link(code, exercise):
     # The original L51 gate requires a specific failure. Replace just that
     # expectation when both providers are selected. Keep its raw Wasm
     # imports, static ELF, compiler trace and registered guest audit.
@@ -30,10 +30,16 @@ def require_link(code):
 """+code[end:]
     start = code.index('        print("::warning::BLOCKED')
     end = code.index('if __name__ ==',start)
-    return code[:start]+'        print("All eleven DD HTTP and EVP call sites bound",flush=True)\n\n'+code[end:]
+    checks = '        print("All eleven DD HTTP and EVP call sites bound",flush=True)\n'
+    if exercise:
+        checks += """        subprocess.run([sys.executable, "-uB", os.environ["JS_CASES"],
+                        "--profile", os.environ["JS_PROFILE"], "--registered", stage/"native.elf"],
+                       cwd=work,check=True,timeout=100)
+"""
+    return code[:start]+checks+"\n"+code[end:]
 
 
-def run(profile, linux, codecs, sqlite, *, webcrypto=False):
+def run(profile, linux, codecs, sqlite, *, webcrypto=False, exercise=False):
     compare_linux(linux)
     data = subprocess.check_output(["git", "-C", linux, "archive", LINUX])
     cache = ROOT/"build"/"l51-inputs"
@@ -52,11 +58,14 @@ def run(profile, linux, codecs, sqlite, *, webcrypto=False):
                        '        subprocess.run([sys.executable, "-B", os.environ["REGISTER_HTTP"], tree], check=True)\n'
                        '        trace = work/"compile.trace"')
         if webcrypto:
-            code = require_link(code)
+            code = require_link(code, exercise)
         path.write_text(code)
         env = dict(os.environ, GOOSE_OPT="-O0" if profile == "fast" else "-O2",
                    GOOSEW_DAEMON="0", TMPDIR=str(tree), BUILD_OUT=str(cache),
                    REGISTER_HTTP=str(Path(__file__).with_name("register_evp.py" if webcrypto else "register_http.py").resolve()))
+        if exercise:
+            env.update(REGISTER_HTTP=str(Path(__file__).with_name("full_js.py").resolve()),
+                       JS_CASES=str(Path(__file__).with_name("js_fetch.py").resolve()),JS_PROFILE=profile)
         # Cache only verified downloads, on the same filesystem as TMPDIR.
         subprocess.run([sys.executable,"-B",path,"--check-blocker",sqlite.resolve(),codecs.resolve()],
                        cwd=tree, env=env, check=True, timeout=660)
@@ -73,5 +82,8 @@ if __name__ == "__main__":
     parser.add_argument("--profile", required=True, choices=["fast","release"])
     parser.add_argument("--sources", required=True, nargs=3, type=Path, metavar=("LINUX","CODECS","SQLITE"))
     parser.add_argument("--webcrypto", action="store_true",help="Require the complete registered link")
+    parser.add_argument("--exercise-js",action="store_true",help="Add test-only JS entry to the registered build")
     args = parser.parse_args()
-    sys.exit(run(args.profile, *args.sources, webcrypto=args.webcrypto))
+    if args.exercise_js and not args.webcrypto:
+        parser.error("--exercise-js requires --webcrypto")
+    sys.exit(run(args.profile, *args.sources, webcrypto=args.webcrypto,exercise=args.exercise_js))

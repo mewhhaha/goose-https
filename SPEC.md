@@ -2086,3 +2086,13 @@ a joined isolate. Repeat all D29 checks on the same registered runtime.
 The private full-link gate requires all eleven calls bound, static server
 usage, and the existing SQL and encoder checks. Keep D27/D28 as negative
 controls. Private full linking is separate from the CI JS subset.
+
+### D33 Full registered executable
+
+Repeat the D32 JS and D29 network contract in the [instrumented full
+executable](DD_ABI.md#d33-full-server-js-exercise) on both profiles.
+Require successful server CLI usage and the registered guest controls
+before the same server ELF runs test signals through its actual isolate
+and scheduler. Reject missing private inputs, compiler or import drift,
+an unsuccessful native link or partial JS output. Keep hosted CI and
+private evidence distinct. Live deployment remains out of scope.

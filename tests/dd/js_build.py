@@ -10,9 +10,25 @@ from server_build import BUILD, VENDOR, compile_server, packages
 HERE = Path(__file__).parent
 
 
+OBSERVER = """    if op == 90 {
+        if !js_stopping && linux::wait_one(ddhost::generation_watch(),linux::READ,0) == 0 {
+            write_stdout(field1); write_stdout("\\n"); flush_stdout();
+        }
+        return;
+    }
+    if js_stopping { return; }
+"""
+
+
+def hooks(src):
+    js = src/"dd_web_runtime.js"
+    js.write_text(replace(js.read_text(),"\n})();\n","\n"+(HERE/"js_fetch.js").read_text()+(HERE/"js_evp.js").read_text()+"})();\n"))
+
+
 def select(src):
     install(src)
     register_evp.bridge(src)
+    hooks(src)
     path = src/"dd_worker.goose"
     s = path.read_text()
     def part(begin, end):
@@ -20,8 +36,6 @@ def select(src):
         return s[start:s.index(end,start)]
 
     wasm = (src/"dd_wasm.goose").read_text()
-    js = src/"dd_web_runtime.js"
-    js.write_text(replace(js.read_text(),"\n})();\n","\n"+(HERE/"js_fetch.js").read_text()+(HERE/"js_evp.js").read_text()+"})();\n"))
     code = (part("import std;", "import dd_common;") + """
 import platform.crypto;
 import dd_evp;
@@ -39,14 +53,7 @@ var g_rt = TestRuntime {};
           + part("recursive fn native_host(", "    if op == 14 {")
           + """    if op != 19 && op != 11 && op != 29 && op != 90 { return v_undef(), false; }
 """ + part("    if op == 19 {\n        let realm = realm_now", "    let field2 = msg.data[msg.first..msg.second];")
-          + """    if op == 90 {
-        if !js_stopping && linux::wait_one(ddhost::generation_watch(),linux::READ,0) == 0 {
-            write_stdout(field1); write_stdout("\\n"); flush_stdout();
-        }
-        return;
-    }
-    if js_stopping { return; }
-""" + part("    if op == 29 {", "    if op == 12 {") + "    assert(false);\n}\n"
+          + OBSERVER + part("    if op == 29 {", "    if op == 12 {") + "    assert(false);\n}\n"
           + part("fn js_init_heap(", "fn retire_worker(")
           + part("fn check_turn(", "fn rt_prepare_worker("))
     path.write_text(code)

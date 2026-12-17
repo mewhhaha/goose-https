@@ -41,9 +41,9 @@ class Js:
         self.budget = budget/1000
         cmd = [binary, "--allow-files", grant, "--", grant, str(self.dns.getsockname()[1]),
                key, str(self.sock.getsockname()[1]), str(budget), str(observed),
-               "goose-managed", "0", *map(str, events), str(watch)]
+               "goose-managed", "dd-review-v1", *map(str, events), str(watch)]
         self.proc = stack.enter_context(subprocess.Popen(
-            cmd, pass_fds=(*events,watch), stdin=subprocess.PIPE, stdout=subprocess.PIPE, bufsize=0))
+            cmd, env={}, pass_fds=(*events,watch), stdin=subprocess.PIPE, stdout=subprocess.PIPE, bufsize=0))
         stack.callback(lambda: self.proc.kill() if self.proc.poll() is None else None)
         self.buffer = bytearray()
 
@@ -336,5 +336,6 @@ if __name__ == "__main__":
         raise SystemExit("assertions required")
     parser = argparse.ArgumentParser()
     parser.add_argument("--profile", choices=("fast","release"),required=True)
-    profile = parser.parse_args().profile
-    cases(compile_worker(profile,"admission"),build(profile))
+    parser.add_argument("--registered",type=Path,help="Disposable D33 executable with the test observer")
+    args = parser.parse_args()
+    cases(compile_worker(args.profile,"admission"),args.registered or build(args.profile))

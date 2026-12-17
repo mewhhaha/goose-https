@@ -155,3 +155,31 @@ fence that an arbitrary HTTPS origin can enforce.
   limits. Original-linker thread support and representative throughput
   remain separate gates. Upstream cryptography or native code generation
   work needs separate authorization and review.
+
+## D31–D33 independent WebCrypto review
+
+Keep the staged adapter off production traffic. Require evidence beyond
+the [bounded provider cases](DD_ABI.md#d31-bounded-webcrypto-provider).
+
+- [ ] Review hash ID selection, lengths and integer conversions at every
+  JS, serialization and Goose boundary. Compare approved algorithms, key
+  usages, extractability, import errors and key derivation policy with the
+  deployed DD contract. Treat unsupported short tags and work ceilings as
+  compatibility restrictions. Never lower a requested work factor.
+- [ ] Review Bigmongoose at the pinned SHA, its compiler output and the
+  actual runtime for timing and memory side channels. Check GCM tag
+  authentication before plaintext release, IV uniqueness requirements,
+  rejected-output handling and misuse of legacy algorithms. Test on
+  deployment hardware. No constant-time claim follows from known answers.
+- [ ] Trace key bytes through JS WeakMap state, VM strings, base64, scratch
+  storage, allocator reuse, fork boundaries, logs and crash dumps. Check
+  whether erasure survives optimization and whether retired heaps or
+  recycled realms can observe preceding keys. Use disposable material.
+- [ ] Measure memory and CPU across many adversarial turns and concurrent
+  isolates. Establish cancellation latency for the maximum accepted call,
+  withdrawal during computation and generation drain under load. The
+  one-shot primitives do not accept an interrupt. Require a separately
+  reviewed mechanism before promising preemption.
+- [ ] Exclude fixture op 90, review entry, test roots and local resolver
+  from deployment. Verify authenticated startup, fail-closed operation,
+  independent trust and rollback controls in the actual service.

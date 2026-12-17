@@ -289,3 +289,34 @@ static ELF audit and separate registered SQL/KV/encoder probe. It launches
 the full server with an empty environment and `--help`. This exercises
 argument parsing only. It cannot demonstrate live server storage, deployed
 JS execution or an authorized production startup.
+
+## D33 Full server JS exercise
+
+Use the same private histories and pinned tools as D32.
+
+```sh
+set -e
+for p in fast release; do
+  python3 -B tests/dd/full_http.py --webcrypto --exercise-js --profile "$p" \
+    --sources ../goose-linux ../goose-codecs ../goose-sqlite
+done
+```
+
+This additional [instrumented build](tests/dd/full_js.py) retains DD's
+server, JS engine, scheduler branches, HTTP and WebCrypto registrations.
+It adds a test entry selected by a dedicated argument marker and the
+fixture descriptor layout. The marker selects the harness only. The
+launcher still requires disposable D21 admission, signed policy and a
+live generation watch. The harness launches the checked static
+`native.elf` with an empty environment, runs the same [D32 JS
+cases](tests/dd/js_fetch.py) through the full isolate and bridge, and
+requires joined children, including after revocation. The separate
+D32 build omits the entry and observation hooks entirely.
+
+The test injects JS signals and reads results through fixture op 90.
+It does not load worker code from a production deployment, serve public
+traffic, open a live DD storage cluster or provision a production broker.
+L51's SQL/KV and encoder probe remains a separate executable. The
+private source comparison and both full builds are mandatory local
+evidence. CI uses the smaller public-source JS selection. Never ship
+the test entry, observer, fixture roots or resolver.
