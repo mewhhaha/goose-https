@@ -2465,3 +2465,49 @@ for profile in release fast; do
   taskset -c 0 python3 -B tests/dd/persistent.py --published --profile "$profile" --compare-routed --count 6 --rounds 3 --costs
 done
 ```
+
+#### B17 direct provider gate
+
+[provider.py](tests/dd/provider.py) calls the real AES-GCM entry points
+with a 16,385-byte TLS-shaped input, full tag and five-byte authenticated
+header. Compare every ciphertext and tag byte against independent
+`cryptography==50.0.0` AESGCM. Require exact decryption and rejection
+with zeroed output for separately changed ciphertext and tag. Test the
+shipped bigmongoose 0.9.1 with the existing full-tag TLS entry point
+and the unmodified 0.9.5 provider at 5fa62c6577d1df4854e15cdd74c11fedf1a4b251.
+Check individual source hashes and each direct tool. Do not pass any
+synthesized CPU features. The bulk reachability module is link-only.
+
+After [tool setup](README.md#run-the-tests) use
+`python3 -B tests/dd/provider.py` for both pinned profiles and linkers.
+Exit 77 records an unavailable capability. A build error outside the
+recognized imports, unexpected output or failed vector is a failure.
+To repeat the additional standalone check, use these separate,
+digest-checked release archives in the ignored build tree.
+
+```sh
+mkdir -p build/b17/alt
+(
+  set -eu
+  cd build/b17/alt
+  curl -q -fsSL --proto '=https' https://github.com/mewhhaha/goose-to-wasm/releases/download/v2026.6-10/goose-to-wasm-v2026.6-10-linux-x64.tar.gz -o goose.tar.gz
+  curl -q -fsSL --proto '=https' https://github.com/mewhhaha/wtime/releases/download/v0.17.3/wtime-aot-v0.17.3-x86_64-unknown-linux-gnu.tar.gz -o aot.tar.gz
+  echo 'b82c4d414c970dad8f34e13b17707ba4d6f62cafcc01210b85fed7e30bb405a3  goose.tar.gz' | sha256sum -c -
+  echo 'b3528e6e16ddd1c759248d9f5816e01b91488a5f46c414644ac92f82cbbde444  aot.tar.gz' | sha256sum -c -
+  tar xzf goose.tar.gz
+  tar xzf aot.tar.gz
+)
+python3 -B tests/dd/provider.py --extra build/b17/alt
+```
+
+[Observed results](docs/benchmarks/b17-provider.txt) show six passing
+0.9.1 vectors across both profiles and three linkers. In all six builds
+the actual 0.9.5 entry point stops at `env.gslc_cpu_crypto` and the
+independent bulk module stops at `env.gslc_gcm_blocks`. The 0.9.5 vectors
+could not execute. Upstream describes the accelerated bulk call as a C
+kernel. The project requires reviewed native AOT support for the
+[B16 interfaces](#b16-fresh-handshake-guard-and-acceleration-boundary),
+including all operations reachable after that first link error.
+Neither compiler change nor C linkage is part of this experiment.
+The supplemental release pair was only a provider probe. It does not
+establish DD compatibility, timing safety, or independent security review.

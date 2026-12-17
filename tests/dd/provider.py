@@ -1,0 +1,117 @@
+"""Separate B17 provider compatibility probe. Never link a substitute import."""
+import argparse
+from hashlib import sha256
+from pathlib import Path
+import re
+import shutil
+import subprocess
+import sys
+import tempfile
+
+from cryptography.hazmat.primitives.ciphers.aead import AESGCM
+
+from accelerator import BLOCKS, PROGRAM, REV, SHA
+from native import BUILD, GOOSEW, ROOT, linker
+
+MODULES = {
+    "cpu": SHA,
+    "ct": "5b1e7daddf7b86c1580cfd9ae5cb7ebcfb76d1d07cfb7a8eb02db8242c16f5b9",
+    "aes": "2acc4993c585df6c0a066f9afd93669859398170e1e30d6677272886b92ace0e",
+    "gcm": "911365fed36411f92fe5bebdafdf3f360e338fe7aa0716fa315b109e3437b713",
+}
+EXTRA = {
+    "goose-to-wasm-v2026.6-10-linux-x64/bin/goosew":
+        "67f4fc615e4c893228ff67be5909f1136bef8f15d9ea2c34eebf84d27c669515",
+    "wtime-aot": "1deab92ba3a9646b01842be5ae53f438ba1f71939bc87cf5ef86247079be3782",
+}
+
+
+def check(path, digest):
+    if sha256(path.read_bytes()).hexdigest() != digest:
+        raise ValueError(f"unexpected digest for {path.name}")
+    return path.resolve()
+
+
+def inputs(stage, source):
+    for name, digest in MODULES.items():
+        path = stage / (name + ".goose")
+        if source:
+            shutil.copyfile(source / path.name, path)
+        else:
+            subprocess.run(["curl", "-q", "-fsS", "--proto", "=https", "--retry", "3",
+                            f"https://raw.githubusercontent.com/SorinS/bigmongoose/{REV}/{path.name}",
+                            "-o", path], check=True)
+        check(path, digest)
+    (stage/"feature.goose").write_text(PROGRAM)
+    (stage/"bulk.goose").write_text(BLOCKS)
+
+
+def probe(stage, compiler, tools, opt, *, shipped):
+    expected = AESGCM(bytes(range(32))).encrypt(bytes(range(32, 44)),
+        bytes(range(256))*64 + b"\x17", bytes.fromhex("1703034011"))
+    shutil.copyfile(Path(__file__).with_name("provider.goose"), stage/"provider.goose")
+    blocked = False
+    for case in (["provider"] if shipped else ["provider", "feature", "bulk"]):
+        module = stage / (case + ".wasm")
+        subprocess.run([compiler, stage/(case+".goose"), "--target", "wasm-direct",
+                        "--wasm-memory64", "--wasm-max-pages", "65535", "--no-daemon",
+                        opt, "-o", module], check=True)
+        for name, tool in tools:
+            binary = stage / (name+"-"+case)
+            mode = ["--baseline"] if opt == "-O0" else []
+            label = f"{opt} {name} {'0.9.1' if shipped else '0.9.5'} {case}"
+            result = subprocess.run([tool, module, "--backend", "x64", "--guard-pages",
+                                     *mode, "-o", binary], capture_output=True, text=True)
+            if result.returncode:
+                error = result.stderr + result.stdout
+                symbol = re.search(r'import "env"::"(gslc_[a-z0-9_]+)" .*is not supported', error)
+                if (shipped or result.returncode != 4 or not symbol or
+                    (case == "feature" and symbol[1] != "gslc_cpu_crypto") or
+                    (case == "bulk" and symbol[1] != "gslc_gcm_blocks")):
+                    raise RuntimeError(label + " " + error)
+                print("BLOCKED", label, error.strip())
+                blocked = True
+            elif case == "bulk":
+                print("LINK ONLY", label)  # reachability check uses synthetic state
+            else:
+                output = subprocess.check_output([binary], timeout=10)
+                if case == "provider":
+                    if output != expected:
+                        raise ValueError(label + " ciphertext or tag mismatch")
+                    print("PASS", label, "full vector, corrupt ciphertext/tag rejection and erasure")
+                else:
+                    if output not in [b"capable", b"unavailable"]:
+                        raise ValueError(label + " bad feature result")
+                    blocked |= output != b"capable"
+                    print(label, output.decode())
+    return blocked
+
+
+def main():
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--source", type=Path, help="local bigmongoose v0.9.5 directory")
+    parser.add_argument("--extra", type=Path, help="also probe the pinned newer standalone pair")
+    args = parser.parse_args()
+    subprocess.run([sys.executable, ROOT/"tests/check-tools.py"], check=True)
+    subprocess.run([sys.executable, ROOT/"scripts/prepare.py"], check=True)
+    blocked = False
+    with tempfile.TemporaryDirectory(dir=BUILD) as tmp:
+        work = Path(tmp)
+        stage = work/"upstream"
+        stage.mkdir()
+        inputs(stage, args.source)
+        for opt in ("-O0", "-O2"):
+            host = work/opt
+            host.mkdir()
+            tools = [("standalone", "wtime-aot"), ("DD", linker(host, opt, probe=True))]
+            for shipped, path in [(True, BUILD), (False, stage)]:
+                blocked |= probe(path, GOOSEW, tools, opt, shipped=shipped)
+            if args.extra:
+                compiler, aot = [check(args.extra/p, h) for p,h in EXTRA.items()]
+                for shipped, path in [(True, BUILD), (False, stage)]:
+                    blocked |= probe(path, compiler, [("extra", aot)], opt, shipped=shipped)
+    return 77 if blocked else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
