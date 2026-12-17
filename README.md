@@ -18,7 +18,9 @@ runs the same cases inside an instrumented native server. The
 [worker tests](DD_ABI.md#d36-native-module-and-service-comparison)
 compare that server with stock Node WebCrypto and check key isolation
 when DD cancels work, reuses a slot or replaces a deployment in memory.
-Production use remains blocked.
+The [persistent gate](DD_ABI.md#d39-persistent-js-worker) exercises
+verified HTTPS and WebCrypto through a deployed JS worker across
+replacement, restart and storage-backed rollback. Production use remains blocked.
 
 ## Run the tests
 

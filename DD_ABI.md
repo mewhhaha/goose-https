@@ -445,3 +445,52 @@ stock SQLite checks of copies of the stopped control and cache stores
 with their WALs. Require the full D36 suite on the same static ELF.
 These two invocations exercise separate processes. They alone cannot
 prove that a persisted JS deployment can call HTTPS.
+
+## D39 Persistent JS worker
+
+Run D38 unchanged. After Linux's warm Scriptw suite the same server
+ELF runs [the deployed JS module](tests/dd/deployed.mjs) via DD's normal
+public listener and private authenticated API. No test signal dispatches
+a request in this stage. [The launcher](tests/dd/deployed.py) uses the
+existing disposable supervisor and 16 cancellation descriptors. The
+[registration](tests/dd/register_store.py) consumes D33 admission before
+DD initialization, adds the watch to the poll set and appends DD's
+ordinary server flags after the launcher arguments. Only this disposable
+server gets a writable temporary directory with the public signed bundle
+and its own databases. The policy signer and authority state remain
+outside it. Linux L59 supplies initialization, executor retirement, socket
+ownership and independent stock database checks. The staged JS and HTTP
+children detach inherited server sockets through that same registry.
+
+The fixture's permanent active worker named `fixture` maps to signed
+policy 7. Check the current DD realm and isolate before enqueueing.
+The job must match the exact signed egress rule. DD's separate instance
+ID still owns cancellation and result delivery. No client or JS parameter
+assigns the policy. On replacement cancel the previous instance's active
+transfers and abort its heap at DD's publication boundary. Keep normal
+DD storage lookup, validation, active pointer update and recovery. This
+fixed binding assumes a trusted disposable administrator. Production
+needs authenticated worker-to-policy assignments and independent review
+of deployment authorization, inherited descriptors and revocation races.
+
+1. Reject a wrong token. Deploy the first JS version. Derive a
+   nonextractable HMAC key with HKDF. Check a fresh heap, sign across
+   requests and compare the verified gzip response, digest and MAC with
+   Node. Reject address drift, bad signature, expiry, EKU and SAN.
+2. Keep the first key after a denied deploy and HTTP 503 for an oversized
+   deployment. SQLite at this pin rejects records needing overflow pages.
+   Deploy the second version and verify new bytes and a new key.
+3. Stop, check copies with stock SQLite, restart and verify the second
+   version with no retained key. Reject a bad token and a rollback whose
+   worker name disagrees with the historical row.
+4. While a POST awaits its final response byte, roll back through
+   `/v1/admin/rollback`. Require the original deployment ID, upstream
+   closure, HTTP 500 for the old stream and no replay. Verify a fresh
+   first-version heap, stop and inspect the database again.
+5. Restart on the original route. Revoke the supervisor with another
+   partial response. Require both sockets closed, all children joined,
+   no late DNS or TLS connections and unchanged history.
+
+This is process restart on Linux x64 with bounded local inputs. The
+fixture provides no evidence of general SQL support, real host trust,
+hostile rollback resistance, physical durability or production readiness.

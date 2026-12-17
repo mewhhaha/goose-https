@@ -15,8 +15,10 @@ fixtures together.
   registration inventory. Preserve D28 and D29 queue and delivery
   tests and both full-link variants. Keep the D36 shared module and
   two-epoch publication checks alongside the D37 Linux socket probe.
-  Next exercise persisted deployment and rollback through the original
-  DD control plane. Avoid a second
+  Preserve D39's real DD control plane and persistent JS lifecycle.
+  Next isolate DNS wire parsing and exercise bounded answers against
+  strict address pins before any socket is opened. Keep general host
+  policy and resolver selection outside the protocol engine. Avoid a second
   key registry because DD already owns each key in its isolate.
   Retain D27 and D28 as negative controls. Long term
   require a complete server, independent DNS and trust evidence, and

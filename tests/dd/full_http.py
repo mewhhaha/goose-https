@@ -35,6 +35,14 @@ def run(profile, linux, codecs, sqlite, *, webcrypto=False, exercise=False, sock
                            """                subprocess.run([sys.executable,"-uB",os.environ["JS_CASES"],
                                 "--profile",os.environ["JS_PROFILE"],"--registered",server],
                                 cwd=work,check=True,timeout=180)""")
+        if persist:
+            code = replace(code,'            live_registered.install(tree)',
+                           """            live_registered.install(tree)
+            subprocess.run([sys.executable,"-B",os.environ["STORE_SETUP"],tree],check=True)""")
+            code = replace(code,'            if exercise:', """                subprocess.run([sys.executable,"-uB",os.environ["STORE_CASES"],
+                                os.environ["JS_PROFILE"],server,dd.ROOT/"integration"],
+                                cwd=work,check=True,timeout=120)
+            if exercise:""")
         if not webcrypto:
             # Negative control alone expects exactly the five EVP imports.
             code = replace(code,'            missing = {}','            assert len(missing) == 5')
@@ -46,6 +54,9 @@ def run(profile, linux, codecs, sqlite, *, webcrypto=False, exercise=False, sock
         if exercise:
             env.update(REGISTER_HTTP=str(Path(__file__).with_name("full_js.py").resolve()),
                        JS_CASES=str(Path(__file__).with_name("js_fetch.py").resolve()),JS_PROFILE=profile)
+        if persist:
+            env.update(STORE_SETUP=str(Path(__file__).with_name("register_store.py").resolve()),
+                       STORE_CASES=str(Path(__file__).with_name("deployed.py").resolve()))
         # Cache only verified downloads, on the same filesystem as TMPDIR.
         options = ["--exercise-js"] if exercise else []
         if sockets:

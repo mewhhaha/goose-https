@@ -46,10 +46,13 @@ class Js:
         cmd = [binary, "--allow-files", grant, "--", grant, str(self.dns.getsockname()[1]),
                key, str(self.sock.getsockname()[1]), str(budget), str(observed),
                "goose-managed", self.marker, *map(str, events), str(watch)]
-        self.proc = stack.enter_context(subprocess.Popen(
-            cmd, env={}, pass_fds=(*events,watch), stdin=subprocess.PIPE, stdout=subprocess.PIPE, bufsize=0))
-        stack.callback(lambda: self.proc.kill() if self.proc.poll() is None else None)
         self.buffer = bytearray()
+        self.start(stack,cmd,dict(env={},pass_fds=(*events,watch),stdin=subprocess.PIPE,
+                                  stdout=subprocess.PIPE,bufsize=0))
+
+    def start(self,stack,cmd,options):
+        self.proc = stack.enter_context(subprocess.Popen(cmd,**options))
+        stack.callback(lambda: self.proc.kill() if self.proc.poll() is None else None)
 
     def line(self):
         until = time.monotonic()+8

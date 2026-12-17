@@ -2143,3 +2143,15 @@ in both profiles. Require the real private API, original deployment IDs,
 a drained live generation, independent stock recovery and the same full
 native executable for both the persistent selector and JS controls.
 Keep writable state confined to disposable fixtures.
+
+### D39 Persistent JS, WebCrypto and outbound delivery
+
+Extend [D38](DD_ABI.md#d38-shared-persistent-native-gate) with the
+[deployed worker contract](DD_ABI.md#d39-persistent-js-worker). In the
+same executable require authenticated deployment, two public route
+versions, two restarts, storage-backed rollback during a partial TLS
+response and revocation. Verify the exact active and historical rows on
+stopped-database copies. Require nonextractable key state to start empty
+after every replacement or restart, correct Node-compatible signatures,
+verified TLS and no replay. Failed authorization, wrong-worker rollback
+and an unsupported overflow write must preserve the active deployment.
