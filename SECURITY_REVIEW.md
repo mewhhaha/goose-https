@@ -58,3 +58,16 @@ close any item here.
   real JS delivery queue and SQL lifecycle. Measure revocation latency
   during active load, loss of time service and controlled shutdown. Audit
   the stock selection point and demonstrate no automatic replay.
+
+## D12 review boundary
+
+- [ ] Confirm the eventual guest API keeps atomic JSON separate from
+  provisional response streams. Require all consumers to discard failed
+  streams, including after valid prefixes, checksum errors or resets.
+- [ ] Review the compressed-input cursor, cumulative limits, record and
+  decoder allocation sizes, queue credits, blocked upload cancellation
+  and terminal ownership under concurrent policy revocation. Verify no
+  stale completion or retry with the actual deployed supervisor.
+- [ ] Before optimizing Scriptw initialization, independently validate
+  isolation after memory growth, failed reset, timer suspension, cancelled
+  codec jobs and worker retirement. Include cross-realm leakage tests.

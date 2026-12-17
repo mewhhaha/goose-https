@@ -11,16 +11,18 @@ import time
 
 from coding import corrupt, fixed
 from managed import connect, context, retired
-from reference import CODINGS
+from reference import CODINGS, GZIP
 from slots import read
 from test import REQUEST
 from wire import LIMIT, records
 
 
-def open_tls(stack, ev, server, root, data, slow=False):
+def open_tls(stack, ev, server, root, data, slow=False, pause=False):
     downstream = stack.enter_context(ev.request(server.port, "relay-coded", body=data, slow=slow))
     peer = stack.enter_context(connect(server.sock, context(root)))
     peer.setsockopt(socket.SOL_SOCKET, socket.SO_SNDBUF, 16384)
+    if pause:
+        time.sleep(.10)
     head = REQUEST.split(b"Content-Length:")[0].replace(b"Connection: close\r\n", b"")
     expected = head.replace(b"identity", CODINGS) + b"Content-Length: %d\r\n\r\n" % len(data)
     assert read(peer, len(expected)) == expected
@@ -186,3 +188,32 @@ def version(ev, server, root, expected):
             assert reply.read() == expected
         retired(peer)
     print("ok live generation", expected, flush=True)
+
+
+def uploads(ev, server, root):
+    # Set this on the listener before the handshake so the advertised
+    # receive window is small even for the first application record.
+    server.sock.setsockopt(socket.SOL_SOCKET, socket.SO_RCVBUF, 2048)
+    data = ev.BLOCK + ev.BLOCK[:8192]
+    ev.read(server.port, "relay-coded", 400, body=data+b"!")
+    assert not select.select([server.sock], [], [], 0)[0]
+    with ExitStack() as stack:
+        downstream, peer, _ = open_tls(stack, ev, server, root, data, pause=True)
+        peer.sendall(GZIP)
+        with success(ev, downstream) as reply:
+            assert reply.read() == b"zipped"
+        retired(peer)
+    with ev.request(server.port, "relay-coded", body=data) as downstream:
+        with connect(server.sock, context(root)) as peer:
+            # Do not read application data. Reset while the worker is
+            # waiting for writability. Its terminal packet must confirm
+            # both a positive short write and outstanding unsent bytes.
+            time.sleep(.10)
+            # DD picks the first free slot. No other transfer is active.
+            cancelled = server.events[1]
+            assert not select.select([cancelled], [], [], 0)[0]
+            reset(downstream)
+            assert select.select([cancelled], [], [], 2)[0]
+            assert remaining(peer) < len(data)
+    assert not select.select([server.sock], [], [], 0)[0]
+    print("ok 40 KiB paused upload, oversized request denied and blocked POST cancelled", flush=True)

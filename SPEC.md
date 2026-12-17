@@ -1043,6 +1043,26 @@ guest-visible streaming fetch API, live SQL, production authority, real
 power-loss recovery and [independent review](SECURITY_REVIEW.md) remain
 open. No production behavior or crypto implementation changes here.
 
+#### D12 request pressure
+
+The public POST must fit 40,960 bytes before admission. DD buffers this
+bounded input and sends it as one fixed-length request. Arbitrary duplex
+or incremental guest uploads remain unsupported. Reject one byte more
+before opening TCP. For two maximum-size POSTs, use a 2 KiB receive
+buffer request on the TLS listener and a 4 KiB sender buffer request via
+the shared trusted Linux host. These are socket options, not hard bounds
+on kernel allocation. Leave the receiver paused. On the first transfer
+read every request byte after the pause and return a valid gzip reply.
+On the second, reset the downstream connection and require the matching
+slot eventfd to signal before resuming peer reads. Require less than a
+complete POST and no repeated connection.
+
+Both tagged completions must report a real positive short write while
+sending application records. Only the cancelled one may have an unsent
+suffix. The probe never splits a write in software or counts EAGAIN as
+progress. The small sender setting is confined to the staged maximum-size
+probe. B9 uses the ordinary verified TCP settings.
+
 #### D12 drain timing
 
 On control loss invalidate all public handles immediately, even while a

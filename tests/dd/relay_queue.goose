@@ -12,6 +12,10 @@ struct RelayPart {
     lane: i64 = 0,
     data: u8[>..] = [],
 }
+// Worker-local observations. Return them only on the tagged terminal
+// packet, including when no downstream response ever became available.
+var short_upload = false;
+var unfinished_upload = false;
 var relay_coded = false;
 var relay_expiry: i64 = 0;
 var relay_owner = RelayPart {};

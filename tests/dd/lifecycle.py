@@ -48,6 +48,8 @@ class Stats:
     coded_frames: int
     coded_stopped: int
     revoked_streams: int
+    short_posts: int
+    cancelled_writes: int
 
 
 def terminate(proc):
@@ -249,6 +251,7 @@ def cases(ev, binary, writer, receiver, root, benchmark=None, mixed=None):
         live.complete(ev, server, root)
         live.cancellation(ev, server, root)
         live.invalid(ev, server, root)
+        live.uploads(ev, server, root)
         # The restored guest parked its second chunk behind a timer.
         # Control loss must invalidate the socket even during suspension.
         with ev.request(server.port, "stream") as sock, ev.response(sock) as reply:
@@ -256,7 +259,8 @@ def cases(ev, binary, writer, receiver, root, benchmark=None, mixed=None):
             host.drain()
             incomplete(reply)
         assert server.stats.revoked_streams == 1
-        assert server.stats.finished == 25 and server.stats.coded_stopped == 2
+        assert server.stats.finished == 27 and server.stats.coded_stopped == 3
+        assert server.stats.short_posts == 2 and server.stats.cancelled_writes == 1
         assert server.stats.short_writes > 0 and server.stats.coded_frames > 32
         assert server.stats.cancelled >= 4 and server.stats.waits > 0
         assert host.activate(current)

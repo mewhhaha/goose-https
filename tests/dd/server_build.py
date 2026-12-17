@@ -94,17 +94,33 @@ def integrate(entry):
     startup = block(text, "    if transfer_threads.len == 0 {", "    var slot = 0;")
     text = replace(text, startup, "    assert(transfer_threads.len == 4);\n")
     text += "\nfn start_transfers() {\n    qlimit<RelayPart>(4);\n" + startup + "}\n"
+    text = replace(text, "struct TransferResult {", """struct TransferResult {
+    short_post: bool = false,
+    partial_post: bool = false,""")
     text = replace(text, "struct Transfer {", "struct Transfer {\n    coded: bool = false,\n    expires: i64 = 0,")
     text = replace(text, "var task = Transfer { realm:", "var task = Transfer { coded:relay_coded, expires:relay_expiry, realm:")
     text = replace(text, "        let rules = task.bytes", """        relay_owner = RelayPart { slot:task.slot, serial:task.serial, lane:lane, .. };
         relay_expiry = task.expires;
         relay_coded = task.coded;
+        short_upload = false;
+        unfinished_upload = false;
         relay_wake = ddhost::option(8,2147483647);
         let rules = task.bytes""")
     text = replace(text, "        previous = task.serial;", """        assert(lease.fd < 0);
+        done.short_post = short_upload;
+        done.partial_post = unfinished_upload;
         c.streaming = false;
         previous = task.serial;""")
     slots.write_text("import relay_queue;\n"+text)
+
+    pump = src / "pump.goose"
+    pump.write_text(replace(pump.read_text(), "    let active = transfer_slots[done.slot];", """
+    let active = transfer_slots[done.slot];
+    if done.short_post { short_posts += 1; }
+    if done.partial_post && linux::wait_one(ddhost::cancel_fd(done.slot),linux::READ,0) > 0 {
+        assert(done.short_post);
+        cancelled_writes += 1;
+    }""") + "\nvar short_posts: i64 = 0;\nvar cancelled_writes: i64 = 0;\n")
 
     http = src / "worker_http.goose"
     http.write_text("import relay_queue;\n" + replace(http.read_text(),
@@ -119,9 +135,18 @@ def integrate(entry):
         error.append("cancelled");
         return false;
     }""")
+    # Restrict the real Linux buffer for the maximum-size upload probe.
+    # Do not cap writes in software or count EAGAIN as a partial write.
     text = replace(text, "            let n = linux::write(fd, out[sent..]);",
                    """            if linux::wait_one(0,linux::READ,0) != 0 { error.append("cancelled"); return false; }
-            let n = linux::write(fd, out[sent..]);""")
+            if sent == 0 && relay_coded && c.state == https::READING && out.len > 40960 {
+                assert(linux::send_buffer(fd,4096) == 0);
+            }
+            let n = linux::write(fd, out[sent..]);
+            if relay_coded && c.state == https::READING && out.len > 40960 && n > 0 {
+                unfinished_upload = n < out.len - sent;
+                if unfinished_upload { short_upload = true; }
+            }""")
     text = replace(text, "        if c.state >= 0 && !coding::drain_content(body, br, zs, c, cancel, deadline, error) {",
                    """        while c.state >= 0 {
             if coding::drain_content(body, br, zs, c, cancel, deadline, error) &&
@@ -186,7 +211,7 @@ def integrate(entry):
     for c, idx in g_pool.conns { if c.active { pool_close_conn(g_pool,idx); } }
     stop_transfers();
     assert(pool_active_count(g_pool) == 0);"""),
-        ('cancelled," ",peak,"\\n");', '''cancelled," ",peak," ",parts_sent," ",max_part," ",full," ",stopped," ",finished," ",blocked," ",short_writes," ",coded_frames," ",coded_stopped," ",revoked_streams,"\\n");'''),
+        ('cancelled," ",peak,"\\n");', '''cancelled," ",peak," ",parts_sent," ",max_part," ",full," ",stopped," ",finished," ",blocked," ",short_writes," ",coded_frames," ",coded_stopped," ",revoked_streams," ",short_posts," ",cancelled_writes,"\\n");'''),
     ]:
         text = replace(text, old, new)
     entry.write_text(text + (here / "relay.goose").read_text())
