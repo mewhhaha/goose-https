@@ -16,6 +16,11 @@ fixtures together.
   Track excluded coverage explicitly. Fix the primary path before expanding
   features. A stock C-backed executable may serve as a separate oracle.
   Never substitute a C backend for a failing direct build.
+- **Current deliverable** require D8 differential evidence on managed Debian
+  generations and B7 matched persistence. Keep the long-term supervisor
+  responsible for authenticated policy, request isolation and revocation.
+  Skip bundle-only system discovery and shared pooling because neither
+  preserves those contracts on the current host.
 - **Performance** keep both B3 controls and the stock comparator when
   measuring further changes. Use B4 to distinguish path building from
   signature math. Evaluate any joint P-256 multiplication in the upstream

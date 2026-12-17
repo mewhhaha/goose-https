@@ -523,3 +523,45 @@ on a hit, in addition to the five B4 path and peer parses and both signature
 checks. Time uninstrumented transfers separately. Report the limitations
 of a local single-chain benchmark and the stock cache's refresh semantics.
 See [B6 results and commands](BENCHMARKS.md#reused-worker-trust-b6).
+
+### D8. Managed Debian trust policy
+
+Short term, test the actual Debian generator and libcurl defaults in
+disposable Linux filesystems. Long term, the supervisor must authenticate
+and publish a complete immutable system policy. A parser for the concatenated
+PEM alone cannot establish this. Debian libcurl may also use the OpenSSL
+hashed directory. Keep the ordinary system mode on stock.
+
+* Restrict the candidate to a managed Debian 13 generation with the pinned
+  Mozilla inventory, explicit package additions, an ordered nonempty
+  ca-certificates.conf and no unaccounted local configuration. Each
+  package path appears once. A leading `!` excludes the named file.
+  No implied distrust of a key present in a different enabled file.
+  Require exact agreement between enabled bytes in order, the generated
+  CA file, per-certificate links and numbered subject-hash links. Reject
+  ambiguous entries and mixed generations. Keep the D6 restrictions.
+* Build a fresh private generation with Debian update-ca-certificates.
+  Confirm that enabled, disabled, untrusted, removed and restored
+  authorities have the expected result with DD's own libcurl handle.
+  Use its compiled CAINFO and CAPATH defaults in an isolated filesystem
+  without changing the host. Include the stale-hash case and policy
+  denial. Never dispatch on an invalid generation. Use fresh handles
+  when testing updates because retained stock caches may defer removal.
+* The trusted provisioning fixture can select a D7 generation only after
+  these checks. An unsupported system (local overrides, p11-kit, other
+  layouts, unverified inventory or policy) needs preselected stock or
+  refusal. No retry, environment-based override or weakening of checks.
+  Active host discovery, distro-wide coverage and independent review
+  remain open. CI requires both direct profiles and a pinned Debian image.
+
+### B7. Single-owner HTTP persistence
+
+Measure warm DD calls with fresh TLS and with an already authenticated
+HTTP/1.1 connection as two separate matched workloads. Require equal
+connection counts, HTTP bytes and verification policies within each pair.
+Never skip signatures for a new TLS connection. No resumption, automatic
+retry, shared pool or cross-authority or cross-policy reuse. Test closure,
+trust removal, time limits, cancellation, framing errors and cleanup.
+Only explicitly scoped single-owner hosts may opt in. Keep real DD
+production workers on their existing path until ownership, invalidation,
+security and operational gates have independent evidence.

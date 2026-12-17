@@ -26,7 +26,7 @@ def payload(url=URL, method="POST"):
 
 def worker(binary, directory, response, *, cert="leaf", roots="ca", host="fixture.test",
            method="POST", reject=False, stall=None, rules=None, request=None, refuse=False,
-           mode="goose", unavailable=False):
+           mode="goose", unavailable=False, sysroot=None):
     ctx = context(directory, cert)
     url = URL.replace("fixture.test", host)
     cancel, signal = socket.socketpair()
@@ -40,7 +40,7 @@ def worker(binary, directory, response, *, cert="leaf", roots="ca", host="fixtur
         grant = directory / "trust" if snapshot else directory
         source = grant if snapshot else directory / (roots + ".der")
         if mode in ("goose-debian", "goose-rhel"):
-            source = directory / "etc"
+            source = (sysroot or directory) / "etc"
             grant = source / ("ssl/certs" if mode == "goose-debian" else "pki/ca-trust/extracted/pem")
         command = [binary, "--allow-files", grant, "--", source,
                    host + ":8443\n" if rules is None else rules, request or payload(url, method),
@@ -55,6 +55,8 @@ def worker(binary, directory, response, *, cert="leaf", roots="ca", host="fixtur
         # must be zero unless preselected and policy actually permitted it.
         ca = "system" if mode == "system" else directory / (roots + ".pem")
         route = [DD / "transport", str(port), ca, str(cancel.fileno())]
+        if mode == "system" and sysroot:
+            route.append(sysroot)
         legacy, app = socket.socketpair()
         with legacy, app, subprocess.Popen(route, stdin=legacy, stdout=legacy,
                                           pass_fds=(cancel.fileno(),),

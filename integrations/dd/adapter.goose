@@ -60,6 +60,7 @@ fn send(req: const Request&, method: const u8[:], url: const u8[:], body: const 
     // attempted transfer, including on certificate and content errors.
     var mode: u8[>..] = [];
     ddhost::mode(mode);
+    if mode[..] == "deny-trust" { res.error.append("unsupported trust policy"); return false; }
     if mode[..] == "curl" || mode[..] == "decode" || mode[..] == "system" {
         if !http1::valid_fields(fields[..]) || body.len > http1::MAX_BODY ||
            (method != "GET" && method != "POST" && method != "HEAD") ||

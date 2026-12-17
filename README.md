@@ -382,3 +382,20 @@ It uses Linux clone workers with separate linear memories. See the
 for the original `thread_spawn` reproducer. Exit 77 and a CI warning
 record the missing capability on the original linkers only. Scheduler
 failures and unexpected diagnostics are fatal.
+
+### Managed Debian generation test
+
+Run `python3 -B tests/dd/active.py --profile fast` and repeat with
+`--profile release` in the [pinned CI image](.github/workflows/direct.yml).
+The test needs Debian's CA generator, libcurl 8.14.1-2+deb13u7,
+libssl3t64 3.5.10-1~deb13u1 and permission for a disposable stock
+child to chroot into its test tree. No system files change. The
+`--candidate-only` local option reports the stock test as **NOT RUN**.
+CI always requires the full oracle. See [D8](SPEC.md#d8-managed-debian-trust-policy).
+
+The Python supervisor fixture owns a closed inventory and an immutable
+staging tree. It checks the configuration, exact bundle and full hash
+directory before selecting the Goose path. Unaccounted local policy
+or any inconsistency selects `deny-trust` before transport. This models
+a deployment contract. The library does not scan or approve live host
+policy. Keep the preselected system backend on libcurl.

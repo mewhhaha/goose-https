@@ -1,5 +1,6 @@
 // Test-only pipe endpoint for DD's unchanged native adapter. Trusted local
 // inputs, Linux x64 little endian. No C is linked with a Goose executable.
+#define _DEFAULT_SOURCE
 #include "curl.c"
 #include <stdio.h>
 #include <poll.h>
@@ -140,7 +141,19 @@ int main(int argc, char **argv) {
     int cache = !strcmp(argv[3], "cache");
     int installed = cache || !strcmp(argv[3], "reload");
     int rc, matched = installed || !strcmp(argv[3], "matched");
-    if (argc != (matched ? 5 : 4)) return 2;
+    if (!matched && argc == 5 && !strcmp(argv[2], "system")) {
+        // The D8 reference runs with the compiled defaults. Only the
+        // disposable oracle child enters this private filesystem.
+        const char *file = NULL, *dir = NULL;
+        easy = curl_easy_init();
+        if (!easy || curl_easy_getinfo(easy, CURLINFO_CAINFO, &file) ||
+            curl_easy_getinfo(easy, CURLINFO_CAPATH, &dir) || !file || !dir ||
+            strcmp(file, "/etc/ssl/certs/ca-certificates.crt") || strcmp(dir, "/etc/ssl/certs") ||
+            chroot(argv[4]) || chdir("/")) {
+            fputs("unsupported default trust paths or missing test chroot capability\n", stderr);
+            return 2;
+        }
+    } else if (argc != (matched ? 5 : 4)) return 2;
     int setting = -1;
     if (matched) {
         if (!strcmp(argv[4], "on")) setting = 1;
