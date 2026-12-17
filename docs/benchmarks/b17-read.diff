@@ -1,0 +1,51 @@
+diff --git a/integrations/dd/trust.goose b/integrations/dd/trust.goose
+index 3c6dbb1..629f474 100644
+--- a/integrations/dd/trust.goose
++++ b/integrations/dd/trust.goose
+@@ -25,23 +25,18 @@ fn read_snapshot(file: linux::File&, pem: u8[>..]&) -> bool {
+ fn read_extent(file: linux::File&, size: i64, pem: u8[>..]&) -> bool {
+     // Require EOF at the announced size. Administrators must replace the
+     // immutable file atomically. This cannot detect same-size in-place edits.
+-    // Match the runner's 4 KiB read limit. Probe one byte beyond the
+-    // announced extent, including an extra read at exact page multiples.
++    // read_at handles the runner's bounded partial reads. Reserve only
++    // the checked extent and keep the final probe outside the PEM.
+     if size <= 0 || size > MAX_PEM || pem.len != 0 { return false; }
+-    var page: u8[4096] = [0; 4096];
+-    var pos: i64 = 0;
+-    loop {
+-        let left = size - pos;
+-        let want = min(page.len, left + 1);
+-        let n, rc = linux::read_at(file, pos, page[..want]);
+-        if rc != 0 || n != min(left, page.len) {
+-            pem.clear();
+-            return false;
+-        }
+-        pem.append(page[..n]);
+-        if n < want { return true; }
+-        pos += n;
++    pem.resize(size, 0);
++    let n, rc = linux::read_at(file, 0, pem[..]);
++    if rc == 0 && n == size {
++        var extra: u8[1] = [0; 1];
++        let tail, err = linux::read_at(file, size, extra);
++        if err == 0 && tail == 0 { return true; }
+     }
++    pem.clear();
++    return false;
+ }
+
+ // A self-signature is metadata on an out-of-band trust anchor. Some
+diff --git a/tests/dd/instrument.py b/tests/dd/instrument.py
+index 90a4500..84c7b25 100644
+--- a/tests/dd/instrument.py
++++ b/tests/dd/instrument.py
+@@ -88,7 +88,7 @@ def stage(build, *, reparse, borrow=False):
+     text = text.replace("key[split..] == pem[..] {", "key[split..] == pem[..];\n    costs::trust_match += clock_ns() - match_start;\n    if hit {")
+     trust.write_text(text)
+     for name, points in {
+-        "trust": [("pem.append(page[..n]);", "trust_fill"),
++        "trust": [("pem.resize(size, 0);", "trust_fill"),
+                   ("let n, rc = linux::read_at(file,", "trust_io")],
+         "worker_http": [("if !ddhost::trust(mode[..], lease)", "trust_read"),
+                         ("var c = https::Client", "init_client"),

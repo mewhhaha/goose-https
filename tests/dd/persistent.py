@@ -15,22 +15,13 @@ from time import perf_counter_ns
 from bench import LARGE, PACKET, endpoint, process_cpu, read_exact, resources
 from distro import package
 from instrument import FRAME, TIMES, COUNTS, B15_FRAME, B15_COUNTS, check_record_paths
+from b17 import B17, DIGEST
 from baseline import baseline
 from native import BUILD, build
 from peer import closed, context, listener
 from reference import FIXED, URL, build_reference, certificates
 from stage import DD
 from test import REQUEST
-
-
-# Immutable direct builds of the last routed HTTP / AAAA / WebCrypto pin.
-B17 = "a1437881cddd78d3647509521a8a8b567e591621"
-DIGEST = {
-    ("fast", False): "7da15494d12665f10af411ef4bb5ab46ed46e9abbb57653d561f4cd7ac875941",
-    ("fast", True): "e6b47514a91c5be8f512f6eda6a951e039ac0b77de61e50f41b409c98d286b6e",
-    ("release", False): "d5a3e07f9b911b42cf75de3a4722d3c4aba2f0d16da831898ea9afc05edcbee0",
-    ("release", True): "5af4fe8d2c32b0206655ef852442faef9632209d6fd024c559fab8025c30a4b5",
-}
 
 
 def connect(sock, ctx):

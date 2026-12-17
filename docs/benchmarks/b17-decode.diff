@@ -1,0 +1,48 @@
+diff --git a/integrations/dd/content.goose b/integrations/dd/content.goose
+index 41c003d..ca76b92 100644
+--- a/integrations/dd/content.goose
++++ b/integrations/dd/content.goose
+@@ -29,14 +29,16 @@ root struct Content {
+     progress: Progress = Progress {},
+     selected: bool = false,
+     kind: i64 = 0,
+-    decoder: codecs::Decoder = codecs::decoder(codecs::GZIP, http1::MAX_BODY, http1::MAX_BODY),
++    // Zero or one per exchange. Do not construct a DEFLATE window
++    // before the final headers select gzip or zlib.
++    decoder: codecs::Decoder[>..] = [],
+     plain: u8[>..]&,
+ }
+
+ fn abort_content(state: Content&, br: brread::Reader&, zs: zsread::Reader&) {
+     if state.kind == BROTLI { codecs::cancel(br); }
+     else if state.kind == ZSTD { codecs::cancel(zs); }
+-    else if state.kind != 0 { codecs::cancel(state.decoder); }
++    else if state.decoder.len != 0 { codecs::cancel(state.decoder[0]); }
+     state.plain.clear();
+ }
+
+@@ -61,12 +63,14 @@ fn drain_content(state: Content&, br: brread::Reader&, zs: zsread::Reader&, c: h
+             if http1::same(v, "identity") { continue; }
+             if http1::same(v, "deflate") {
+                 state.kind = codecs::ZLIB;
+-                state.decoder = codecs::decoder(codecs::ZLIB, http1::MAX_BODY, http1::MAX_BODY);
+             } else if http1::same(v, "gzip") { state.kind = codecs::GZIP; }
+             else if http1::same(v, "br") { state.kind = BROTLI; }
+             else if http1::same(v, "zstd") { state.kind = ZSTD; }
+             else { return false; }
+         }
++        if state.kind == codecs::GZIP || state.kind == codecs::ZLIB {
++            state.decoder.push(codecs::decoder(state.kind, http1::MAX_BODY, http1::MAX_BODY));
++        }
+         state.selected = true;
+     }
+     if state.kind == 0 {
+@@ -80,7 +84,7 @@ fn drain_content(state: Content&, br: brread::Reader&, zs: zsread::Reader&, c: h
+     }
+     if state.kind == BROTLI { return drain(br, state.plain, state.progress, c, cancel, deadline, error); }
+     if state.kind == ZSTD { return drain(zs, state.plain, state.progress, c, cancel, deadline, error); }
+-    return drain(state.decoder, state.plain, state.progress, c, cancel, deadline, error);
++    return drain(state.decoder[0], state.plain, state.progress, c, cancel, deadline, error);
+ }
+
+ fn active(cancel: i64, deadline: i64, error: u8[>..]&) -> bool {

@@ -1,0 +1,84 @@
+"""Summarize a B17 --compare-routed wall log. Timings alone cannot approve a change."""
+from itertools import product
+from pathlib import Path
+import re
+from statistics import median
+import sys
+
+# Immutable direct builds of the last routed HTTP / AAAA / WebCrypto pin.
+B17 = "a1437881cddd78d3647509521a8a8b567e591621"
+DIGEST = {
+    ("fast", False): "7da15494d12665f10af411ef4bb5ab46ed46e9abbb57653d561f4cd7ac875941",
+    ("fast", True): "e6b47514a91c5be8f512f6eda6a951e039ac0b77de61e50f41b409c98d286b6e",
+    ("release", False): "d5a3e07f9b911b42cf75de3a4722d3c4aba2f0d16da831898ea9afc05edcbee0",
+    ("release", True): "5af4fe8d2c32b0206655ef852442faef9632209d6fd024c559fab8025c30a4b5",
+}
+
+
+CELLS = list(product(("3B", "64KiB"), ("fresh", "reused")))
+ARMS = ("before", "goose", "curl")
+FIELDS = ("first_ms", "wall50", "wall95", "cpu50", "cpu95", "peak_KiB")
+
+
+def read(lines):
+    # Ignore compiler diagnostics only before the build identity.
+    lines = iter(lines)
+    identity = next(line for line in lines if line.startswith("profile "))
+    _, profile, ref, commit, digest, arm, candidate, stock, curl = identity.split()
+    assert (ref, commit, digest, arm, stock) == ("control", B17, DIGEST[profile, False], "candidate", "curl")
+    assert all(re.fullmatch("[0-9a-f]{64}", value) for value in (candidate, curl))
+    rows = {(cell, arm): [] for cell in CELLS for arm in ARMS}
+    for index in range(1, 7):
+        assert next(lines) == f"round={index} published=True instrumented=False borrow=False"
+        for size, policy in CELLS:
+            for name in ("goose", "curl", "before"):
+                key = f"{name} {policy} {size}"
+                first = re.fullmatch(rf"first {key} ms=([0-9.]+) cpu_ms=[0-9.]+ peak_kib=(\d+)", next(lines))
+                connections = 25 if policy == "fresh" else 1
+                records = 1 if size == "3B" else 5
+                row = re.fullmatch(
+                    rf"{key} n=24 handshakes_including_warmup={connections} median=([0-9.]+)ms p95=([0-9.]+)ms "
+                    rf"records={records} cpu_ms=([0-9.]+) cpu_p95_ms=([0-9.]+) fds=\d+\.\.\d+ "
+                    r"peak_kib_warmup_to_last=(\d+)\.\.(\d+)", next(lines))
+                assert first and row and first[2] == row[5]
+                values = tuple(map(float, (first[1], *row.groups()[:4], row[6])))
+                assert min(values) > 0 and values[1] <= values[2] and values[3] <= values[4]
+                rows[(size, policy), name].append(values)
+            for metric in ("wall", "cpu"):
+                assert re.fullmatch(rf"{metric} before-minus-goose median_ms=-?[0-9.]+ positive=\d+/24", next(lines))
+    assert not list(lines)
+    return profile, rows
+
+
+def compare(samples, reference):
+    # Require both latency measures to improve in the same round.
+    lower = sum(x[1] < y[1] and x[2] < y[2] for x, y in zip(samples, reference, strict=True))
+    ratios = tuple(median(row[i] for row in samples) / median(row[i] for row in reference)
+                   for i in (1, 2))
+    return lower, ratios
+
+
+def report(path):
+    profile, rows = read(path.read_text().splitlines())
+    print(path, profile, *FIELDS)
+    guard = True
+    ahead = True
+    for cell in CELLS:
+        control, candidate, stock = (rows[cell, arm] for arm in ARMS)
+        for name in ARMS:
+            print(*cell, name, *(f"{median(col):.4f}" for col in zip(*rows[cell, name], strict=True)))
+        wins, delta = compare(candidate, control)
+        faster, ratio = compare(candidate, stock)
+        guard &= max(delta) < 1.05
+        ahead &= faster >= 5 and max(ratio) <= 0.95
+        print("candidate vs control", *(f"{(r-1)*100:+.2f}%" for r in delta),
+              f"both lower vs control {wins}/6 vs stock {faster}/6")
+    print("5% regression guard", "clear" if guard else "reject",
+          "release latency target", "met" if profile == "release" and guard and ahead else "no win")
+
+
+if __name__ == "__main__":
+    if not __debug__ or len(sys.argv) < 2:
+        raise SystemExit("python3 -B tests/dd/b17.py WALL_LOG ... (assertions required)")
+    for file in sys.argv[1:]:
+        report(Path(file))

@@ -1,5 +1,87 @@
 # Local HTTPS measurements
 
+## B17 routed worker
+
+**Keep the a143788 worker and retain libcurl as the default.** Stock
+had lower p50 in every round for both body sizes, both connection
+policies and both build profiles. Neither experimental worker cleared the
+[release target](SPEC.md#b17-runtime-performance-target). The
+[full tables and raw logs](docs/benchmarks/b17/README.md) separate first
+command, warm p50/p95, process CPU, peak RSS and instrumented stage costs.
+
+### What the timings say
+
+The first trial compared the retained worker to deferred decoder setup
+and stock. With release AOT and 64 KiB, the current worker's fresh median
+was 37.750 ms versus 3.010 ms for stock. Reuse reduced those medians to
+7.690 and 0.516 ms. In separate current-worker traces, the chain signature
+and CertificateVerify took 11.084 and 10.586 ms on fresh connections.
+On reused connections AES-GCM opening took 5.950 ms within 6.017 ms of
+record and body processing. HTTP framing took 0.006 ms. Optimizing
+framing alone cannot close that gap. On reused 3 B responses the trust
+file check took 1.054 ms while record opening took just 0.013 ms.
+These worker timings exclude DNS, JS and scheduling in DD's event loop.
+
+* **Deferred decoder setup** allocated the DEFLATE window only if the
+  headers selected it. On reused 3 B responses setup fell from 98.763
+  to 0.283 µs, peak worker memory fell from 8,092 to 8,024 KiB and wall
+  p50 fell 4.91%. Fresh 3 B p95 increased 9.25% (35.358 to 38.628 ms),
+  failing the 5% guard. No claim of causality from a noisy tail.
+* **Single-buffer CA read** added a pre-sized buffer and an explicit
+  EOF probe to the first experiment. The required zero fill took 631 µs
+  on reused 3 B responses versus 34 µs for the current page appends.
+  Wall p50 rose 31.46% for reused 3 B and 8.13% for reused 64 KiB
+  against the concurrent control. Both experiments retained the full
+  trust check. These identity-response trials did not qualify the patches
+  for compressed traffic or deployment.
+
+The [actual provider test](SPEC.md#b17-direct-provider-gate) verified
+the shipped AES-GCM implementation against an independent full-record
+vector and rejected ciphertext and tag corruption. Newer bigmongoose
+0.9.5 fails x64 linking on feature detection (`env.gslc_cpu_crypto`)
+and an isolated bulk call (`env.gslc_gcm_blocks`) on all three tested
+tool paths. See the [linker errors](docs/benchmarks/b17-provider.txt).
+The next provider checkpoint requires reviewed native lowering with
+real CPU dispatch and a no-C bulk implementation, followed by the
+same vectors, negative cases, TLS conformance and all four cells.
+Fresh TLS also needs separately reviewed P-256 acceleration. For tiny
+reused responses the next integration opportunity is an authenticated
+trust generation supplied by the host with equivalent invalidation,
+rotation and revocation guarantees. A stale or metadata-only cache
+would change the security contract.
+
+### Reproduce B17
+
+Use a full disposable checkout with [direct tools](README.md#run-the-tests)
+and the [DD reference dependencies](README.md#independent-dd-reference).
+Host was a Linux 6.18.64 x86-64 Intel Xeon Platinum 8370C VM with four
+CPUs of quota. Pin the entire benchmark including the loopback peer to
+CPU 0. The original setup used GCC 14.2, Debian libcurl4t64
+8.14.1-2+deb13u7 and libssl3t64 3.5.7-1~deb13u3. The benchmark pins DD,
+the CA package and the control executable. Verify host packages separately.
+All three arms shared one freshly generated chain and local trust input
+per invocation. Compare within each trial. Host noise, ephemeral keys
+and independent processes limit comparisons across trials.
+
+With a clean tree the two Goose arms should have identical hashes.
+To reproduce the rejected trials from the repo root, apply the patches
+in sequence **only in the disposable checkout**. Each experiment gets
+its own concurrent a143788 control from Git. The first command in each
+profile measures latency. The second instruments the providers separately.
+
+```sh
+set -eu
+for trial in decode read; do
+  git apply "docs/benchmarks/b17-$trial.diff"
+  for profile in release fast; do
+    file="build/b17-$trial-$profile"
+    taskset -c 0 python3 -B tests/dd/persistent.py --published --profile "$profile" --compare-routed --count 24 --rounds 6 >"$file-wall.txt"
+    python3 -B tests/dd/b17.py "$file-wall.txt"
+    taskset -c 0 python3 -B tests/dd/persistent.py --published --profile "$profile" --compare-routed --count 6 --rounds 3 --costs >"$file-trace.txt"
+  done
+done
+```
+
 ## B16 matched 64 KiB responses
 
 **Stock libcurl won every round median**, for 3 B and 64 KiB responses

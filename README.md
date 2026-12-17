@@ -20,40 +20,42 @@ trust and durability gates are tracked in [VERIFICATION.md](VERIFICATION.md).
 
 ## Benchmarks against DD’s libcurl
 
-**Stock libcurl 8.14.1 had the lower median in every round**, both
-fresh and reused. For a 64 KiB response, Goose spent most of the fresh
-handshake verifying two P-256 signatures. On reused connections,
-AES-GCM record processing dominated. See the [rounds and cost breakdown](BENCHMARKS.md#b16-matched-64-kib-responses).
+**DD with libcurl 8.14.1 and OpenSSL 3.5.7 was faster in all four cases.**
+These are release timings from the [first B17 trial](docs/benchmarks/b17/README.md#decode-release)
+for the retained worker and stock. Two experimental changes missed the
+[performance target](SPEC.md#b17-runtime-performance-target). See the
+[profiles and compiler limits](BENCHMARKS.md#b17-routed-worker).
 
-| Connection policy | Goose median / p95 | Stock libcurl median / p95 |
-| --- | ---: | ---: |
-| Fresh TLS connection | 45.531 / 70.885 ms | 3.692 / 12.001 ms |
-| Opt-in reused connection | 10.045 / 11.908 ms | 0.808 / 6.469 ms |
+Each column shows the median of six rounds for p50 and p95 separately.
+Lower is better. The charts start at zero and use different time scales.
+Reuse is opt-in and limited to one owner. Streaming does not opt into reuse.
 
-Each value is the median of three rounds, calculated separately for
-the median and p95. The charts start at zero and use different time
-scales. Lower latency is better. Reuse is opt-in and limited to one
-owner. Streaming does not opt into reuse.
+| Body | Connection | Goose p50 / p95 | Stock libcurl p50 / p95 |
+| --- | --- | ---: | ---: |
+| 3 B | Fresh TLS | 31.539 / 35.358 ms | 2.708 / 3.843 ms |
+| 3 B | Opt-in reuse | 1.488 / 2.109 ms | 0.165 / 0.368 ms |
+| 64 KiB | Fresh TLS | 37.750 / 47.035 ms | 3.010 / 4.310 ms |
+| 64 KiB | Opt-in reuse | 7.690 / 10.890 ms | 0.516 / 0.858 ms |
 
-![Fresh TLS connection, 64 KiB response. Typical round median and p95 in milliseconds were 45.531 and 70.885 for goose-https, versus 3.692 and 12.001 for DD with libcurl.](docs/benchmarks/https-64k-fresh.svg)
+![Fresh TLS connection, 64 KiB response. Median and p95 in milliseconds were 37.750 and 47.035 for goose-https, versus 3.010 and 4.310 for DD with libcurl.](docs/benchmarks/https-64k-fresh.svg)
 
-![Opt-in reused connection, 64 KiB response. Typical round median and p95 in milliseconds were 10.045 and 11.908 for goose-https, versus 0.808 and 6.469 for DD with libcurl.](docs/benchmarks/https-64k-reused.svg)
+![Opt-in reused connection, 64 KiB response. Median and p95 in milliseconds were 7.690 and 10.890 for goose-https, versus 0.516 and 0.858 for DD with libcurl.](docs/benchmarks/https-64k-reused.svg)
 
 ### What the benchmark measures
 
-The [B16 replay](SPEC.md#b16-fresh-handshake-guard-and-acceleration-boundary)
-ran on Linux x86-64 with a four-CPU quota using release AOT. Both
-clients sent the same three-byte binary POST to a loopback TLS 1.3 server
-and received a fixed-length response. Both negotiated X25519 and
-`TLS_AES_256_GCM_SHA384`. The driver alternated client order and timed
+The [B17 comparison](SPEC.md#b17-runtime-performance-target)
+ran on Linux x86-64 with a four-CPU quota using release AOT. All
+three workers sent the same three-byte binary POST to a loopback TLS 1.3 server
+and received a fixed-length response. All negotiated X25519 and
+`TLS_AES_256_GCM_SHA384`. The driver rotated the order of the three workers and timed
 24 requests per client and connection mode in each round after one
 excluded warm-up. Each round used new workers.
 
 - **Fresh** used 25 separate connections per client including warm-up.
   Every connection performed a full handshake, with session resumption off.
-- **Reused** used one connection per client including warm-up. Both
-  clients checked the same certificate and hostname at establishment.
-- Both used TCP_NODELAY and the same 149-root CA file. libcurl could
+- **Reused** used one connection per client including warm-up. All
+  workers checked the same certificate and hostname at establishment.
+- All used TCP_NODELAY and the same 149-root CA file. libcurl could
   cache the CA file. Goose rechecked it on each request.
 
 The timer runs from submitting the worker command to receiving the
@@ -62,18 +64,17 @@ and queueing. These local measurements do not predict production latency.
 
 ### Reproduce the comparison
 
-Use [checkpoint `1c3a4d8`](https://github.com/mewhhaha/goose-https/tree/1c3a4d850632006bc122711e2730a70b645d84b7)
-with the [direct build setup](#run-the-tests), [DD reference dependencies](#independent-dd-reference)
+Use the [direct build setup](#run-the-tests), [DD reference dependencies](#independent-dd-reference)
 and Debian’s [pinned CA package](tests/dd/distro.py) `20250419+deb13u1`.
-Run the [paired benchmark](tests/dd/persistent.py) without instrumentation.
+Follow [the trial instructions](BENCHMARKS.md#reproduce-b17) to regenerate
+the graphs’ source measurements. To check the recorded rounds locally, run
 
 ```sh
-python3 -B tests/dd/persistent.py --published --profile release --count 24 --rounds 3
+python3 -B tests/dd/b17.py docs/benchmarks/b17/decode-release-wall.txt
 ```
 
-Use the 64 KiB rows from the [two-client run](docs/benchmarks/b16.txt).
-The [historical run](SPEC.md#b9-observations-before-l28-72c9b49) used an
-earlier build under different host load. Compare clients within a run.
+The [earlier two-client comparison](BENCHMARKS.md#b16-matched-64-kib-responses)
+used another revision and different host conditions.
 
 ## Integration coverage
 
