@@ -11,6 +11,10 @@ need independent review and interoperability testing before deployment.
 
 See the [review packet](REVIEW.md) for the evidence and open deployment gates.
 
+The [DD native handoff](DD_ABI.md) identifies six unbound HTTP and five
+unbound WebCrypto imports. The staged transport works within a narrower
+contract. Full native DD remains blocked.
+
 ## Run the tests
 
 See [SPEC.md](SPEC.md) for the contract and uncovered gates, and

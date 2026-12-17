@@ -11,6 +11,12 @@ fixtures together.
 
 ## Plan
 
+- **DD providers** keep [D27](DD_ABI.md) aligned with the pinned Linux
+  registration inventory. Next stage the existing typed outbound worker
+  in the full link experiment. Long term require complete JS delivery,
+  independent DNS and trust evidence and a reviewed WebCrypto owner.
+  Never satisfy an import with a placeholder or substitute TLS primitive.
+
 - **Recovery** test the broker against the existing direct admission and
   DD shutdown paths. Synchronize each change before success, retain
   ownership through crashes and quarantine prior approvals on restart.

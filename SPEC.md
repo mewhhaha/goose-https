@@ -1995,3 +1995,12 @@ retires pre-suspend leases, and revalidates independently provisioned
 time, policy and ownership before fresh dispatch. Exercise the real
 clock, host lifecycle and independent fence under suspension and rollback.
 Do not count the pause as meeting D22's scheduled-host retirement bound.
+
+### D27 DD provider ownership and unbound imports
+
+Follow [the L51 handoff](DD_ABI.md). Both profiles require exact unsupported
+signatures on both original and trusted scheduler linkers, no output ELF
+and an explicit blocked status. Local verification additionally compares
+the pinned private goose-linux provider table and full-link inventory.
+Preserve the typed staged HTTPS path and all policy and no-replay gates.
+The full server and independently reviewed WebCrypto provider remain open.

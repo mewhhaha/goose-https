@@ -15,6 +15,7 @@ STEPS = {
     "Verify signed publication and four-worker DD lease ownership",
     "Verify independent policy and time admission, restart and process crashes",
     "Require combined DD isolation and live HTTPS on both guest modes",
+    "Record unresolved DD HTTP and WebCrypto imports",
 }
 
 

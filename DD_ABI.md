@@ -1,0 +1,124 @@
+# DD native HTTP and WebCrypto handoff
+
+**Full DD link blocked. Keep production on the existing providers.**
+This boundary matches [goose-linux L51](https://github.com/mewhhaha/goose-linux/blob/15dd7e959f1723025763bd7c48659a99f1ec261c/HOST_ABI.md)
+and [DD ca6dff2](https://github.com/mewhhaha/dd/tree/ca6dff2f2a5a09cafd2ce8e27f53ab5fccdcbeae).
+L51 registers the three encoder imports when its pinned codecs checkout
+is present. The remaining eleven are listed here. This is an ABI
+reference pin only. [The restored server](tests/dd/combined.py) retains
+its own tested Linux, codecs and SQLite source pins.
+
+Each `env` parameter word is i64. A byte slice is an address followed
+by a byte count in the caller's memory. Check ranges and lengths before
+borrowing. Never queue a pointer, socket number, cryptographic context or
+local object handle for interpretation by another process. Keep these
+imports out of untrusted guest linkers.
+
+## HTTP ownership
+
+| Import | Words | Returns | Owner and integration |
+|---|---:|---|---|
+| http_authority | 4 | i64 | DD policy caller uses the transport URL parser. Write host and effective port or return −1. |
+| http_perform | 11 | i64 | Outbound worker accepts method, URL, header lines, body, timeout ms, redirect cap and slot. Return status or −1. |
+| http_size | 1 | i64 | The same worker reports the exact length of a completed result component. |
+| http_take | 3 | void | The same worker copies to the exact caller destination and consumes the component once. |
+| http_cancel_set | 2 | void | DD scheduler controls one of 16 slots. Linux carries the wakeup across processes. |
+| http_close | 0 | void | The individual worker retires its TLS state and closes its socket before join. |
+
+Use the existing typed integration at the DD call sites in a disposable
+build. [stage.py](tests/dd/stage.py) retains DD's `allowed_destination`,
+JSON boundary, worker loop and completion ownership. The following
+pieces work together in the staged managed path.
+
+1. Keep DD's allowlist before dispatch. Use [client::authority and
+   endpoint](integrations/dd/adapter.goose) for both policy and transfer.
+   Require a valid destination buffer, reject userinfo and unsupported
+   forms, and keep `follow: false`. Never swap in a more permissive parser
+   after policy approval. The managed route is loopback HTTPS with a
+   canonical authority and explicit path. General DNS, proxy routing,
+   HTTP and redirect following are outside this evidence.
+2. Allocate one `https::Client` and [ddtcp::Lease](integrations/dd/tcp.goose)
+   per worker. Call `ddtcp::assign` with the scheduler's realm, policy
+   head, rules and exact previous receipt. Use `client::dispatch` with
+   DD's typed Request and Response. Keep [trust and routing](tests/dd/host.goose)
+   on the trusted side. Maintain signed generation, certificate chain,
+   hostname, usage, time and CA checks even with warm connections. Reject
+   new work on watch loss. The fixture uses a fixed physical route and
+   private test roots. Never ship those settings.
+3. The typed path writes directly into worker-owned Response buffers. It
+   bypasses the three native sink calls in staged sources. If preserving
+   the native ABI, drain components 0 effective URL or error, 1 raw headers
+   and 2 decoded body even on failure. Test exact lengths, one consumption,
+   stale indices and worker isolation against DD's curl.c. Do not publish
+   a partial error body. Stock may retain partial bytes on transfer error.
+   Typed fetch behavior alone cannot establish native sink parity.
+4. Linux owns the process lifecycle, event descriptors and wakeups.
+   Wire the [slot events](tests/dd/slots.goose) and D24 generation watch
+   into every queued and blocked operation. Only the scheduler clears a
+   cancellation when assigning a retired slot. Reject stale serials and
+   cross-realm receipts. The stock negative slot disables its progress
+   callback. The managed scheduler requires a valid slot. Never turn
+   invalid managed slots into uncancellable requests.
+5. Complete or discard exactly once on the originating realm. Use
+   [the receipt mailboxes](tests/dd/managed_queue.goose) to confirm
+   delivery before reuse and require `ddtcp::release` before worker exit.
+   Keep the 64 KiB shared packet limit and 61,440-byte result cap in this
+   queue. The separate incremental public route has different ownership.
+   A large JS response still needs a bounded consumer delivery contract.
+   A trusted operator may select stock before dispatch. Never retry on
+   policy failure, cancellation, partial output or a TLS error.
+
+The current [loopback comparison](tests/dd/compare.py), [signed queue](tests/dd/managed.py)
+and [restart suite](tests/dd/restart.py) demonstrate scoped behavior.
+They do not register these six imports in the Linux full server. The
+next joint test should stage the typed outbound owner in L51, leave
+WebCrypto unresolved, inspect the remaining imports, then prove cancellation
+and result retirement through the real JS scheduler. Require tested DNS
+and address policy, end-to-end deadlines and independent trust review
+before widening egress.
+
+## WebCrypto ownership
+
+DD's synchronous WebCrypto executor owns these five operations. Linux
+must keep memory and execution local to that executor. A separately
+reviewed WebCrypto provider must satisfy both DD's platform wrapper and
+its native provider contract. The result is i32 boolean in every case.
+
+| Import | Words | Arguments in order |
+|---|---:|---|
+| evp_digest | 5 | hash ID, input, output |
+| evp_hmac | 7 | hash ID, key, input, output |
+| evp_gcm | 12 | encrypt, tag bytes, key, IV, additional data, input, output |
+| evp_pbkdf2 | 8 | hash ID, rounds, key, salt, output |
+| evp_hkdf | 9 | hash ID, key, salt, info, output |
+
+Preserve digest IDs 1–4 for SHA-1, SHA-256, SHA-384 and SHA-512, exact
+digest and MAC lengths, signed-int bounds at native conversions, positive
+PBKDF2 rounds and HKDF extract and expand. DD's wrapper additionally
+rejects SHA-1 for HKDF and limits derivation size. Its GCM wrapper
+permits 4, 8 and 12–16 byte tags. The underlying native function accepts
+4–16. Require 16 or 32 byte keys, 12 byte IVs, appended tags, exact output
+sizes and no plaintext release before authentication. Clear tentative
+output on failure. Require independent known-answer, malformed-input,
+resource-limit and native-equivalence evidence. Never repurpose TLS record
+helpers as a WebCrypto provider. No substitute or dummy provider is included.
+
+## Reproduce D27
+
+Use [the pinned toolchain](REVIEW.md#reproduction). Run each command with
+the private Linux history containing the L51 commit.
+
+```sh
+python3 -B tests/dd/dd_abi.py --profile fast --linux ../goose-linux
+python3 -B tests/dd/dd_abi.py --profile release --linux ../goose-linux
+```
+
+Each returns **77** only on the expected blocker. The [probe](tests/dd/dd_abi.py)
+checks the private HOST_ABI table and pinned full-link inventory, extracts
+the actual declarations from the verified DD archive, and compiles one
+direct Wasm64 module per import. Both the original x64 linker and the
+trusted scheduler linker must reject the exact signature without producing
+an executable. No probe is executed. Unexpected success or diagnostic drift
+requires re-evaluation. CI uses `--manifest` and explicitly reports that
+the private Git comparison was omitted. A green blocker check establishes
+neither a successful full link nor runtime behavior.
