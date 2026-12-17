@@ -28,7 +28,7 @@ def words(channel, count):
     return struct.unpack(f"<{count}I", read(channel, 4 * count))
 
 
-def worker_pids(binary, parent):
+def worker_pids(binary, parent, count=4):
     # /proc/.../children requires CONFIG_CHECKPOINT_RESTORE. Check
     # the PPID for instances of our own executable on either kernel.
     pids = []
@@ -38,7 +38,7 @@ def worker_pids(binary, parent):
                 pids.append(exe.parent.name)
         except (FileNotFoundError, PermissionError, ProcessLookupError):
             continue
-    assert len(pids) == 4, pids
+    assert len(pids) == count, pids
     return pids
 
 

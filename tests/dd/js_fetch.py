@@ -12,14 +12,15 @@ import subprocess
 import tempfile
 import time
 
+from fencing import pause
 from js_build import build
 from managed import RULE, issuer, sign
 from native import build as compile_worker
-from peer import listener, context, closed
+from peer import listener, context, closed, serve
 from persistent import connect
-from reference import certificates
+from reference import certificates, FIXED, GZIP, PARTIAL, REDIRECT, negotiation
 from restart import Policy, Supervisor, provision
-from slots import read
+from slots import read, worker_pids
 
 URL = "https://fixture.test:8443/check?q=1"
 
@@ -35,6 +36,8 @@ class Js:
             stack.callback(os.close, fd)
         watch = guard.stdout.fileno()
         self.events = events
+        self.children = []
+        self.budget = budget/1000
         cmd = [binary, "--allow-files", grant, "--", grant, str(self.dns.getsockname()[1]),
                key, str(self.sock.getsockname()[1]), str(budget), str(observed),
                "goose-managed", "0", *map(str, events), str(watch)]
@@ -57,6 +60,7 @@ class Js:
     def advance(self, epoch, blob):
         self.proc.stdin.write(struct.pack("<q",epoch)+sha256(blob).digest())
         assert self.line() == b"ready"
+        self.isolate, = worker_pids(self.proc.args[0],self.proc.pid,1)
 
     def command(self, op, seq):
         assert self.proc.stdin.write(op+bytes([seq])) == 2
@@ -67,12 +71,40 @@ class Js:
     def result(self):
         return json.loads(self.line())
 
+    def expect(self, seq, *, body=None, length=None, error=None, aborted=False):
+        if error:
+            expected = dict(id=seq, error=error, aborted=aborted)
+        else:
+            expected = dict(id=seq, status=200, url=URL, value=None, encoding=None,
+                            length=length, bytes=list(body))
+        result = self.result()
+        assert result == expected, (result, expected)
+
+    def cancel(self, seq, slot):
+        self.command(b"c",seq)
+        self.expect(seq,error="The operation was aborted.",aborted=True)
+        # JS can reject a promise before its worker is done. Check the
+        # actual descriptor without consuming the scheduler's event.
+        assert select.select([self.events[slot]],[],[],1)[0], slot
+
+    def stats(self, seq, active=0):
+        until = time.monotonic()+5
+        while True:
+            self.command(b"s",0)
+            data = self.result()
+            assert isinstance(data,list) and time.monotonic() < until, data
+            if data == [seq,active,active,0]:
+                break
+            time.sleep(0.01)
+        self.quiet()
+
     def quiet(self):
         assert not select.select([self.sock,self.dns],[],[],0)[0], "unexpected DNS, TLS or replay"
 
     def stop(self):
         assert self.proc.wait(timeout=5) == 0
         assert not self.buffer and not self.proc.stdout.read()
+        assert self.children and all(not Path("/proc",pid).exists() for pid in self.children)
         self.quiet()
 
     def question(self):
@@ -86,12 +118,21 @@ class Js:
         assert request[2:] == struct.pack("!5H",0,1,0,0,0) + b"\x07fixture\x04test\0"+struct.pack("!HH",1,1)
         return conn, request
 
-    def resolve(self, address="127.0.0.1"):
+    def resolve(self, address="127.0.0.1", corrupt=None):
         conn, request = self.question()
         with conn:
             response = (request[:2]+struct.pack("!5H",0x8400,1,1,0,0)+request[12:]+
                         struct.pack("!HHHIH",0xc00c,1,1,0,4)+socket.inet_aton(address))
             frame = struct.pack("!H",len(response))+response
+            if corrupt is not None:
+                # Frame length, transaction, question, answer or short EOF.
+                frame = bytearray(frame)
+                if corrupt == -1:
+                    frame.pop()
+                else:
+                    frame[corrupt] ^= 1
+                conn.sendall(frame)
+                return
             conn.sendall(frame[:5])
             conn.sendall(frame[5:])
 
@@ -106,14 +147,66 @@ class Js:
         head, _, body = bytes(data).partition(b"\r\n\r\n")
         assert head.startswith(b"POST /check?q=1 HTTP/1.1\r\n"),head
         assert b"host: fixture.test:8443" in head.lower() and b"x-test: goose" in head.lower(),head
+        negotiation(head)
         assert body+read(peer,3-len(body)) == b"a\0b"
         return peer
+
+
+def wrong_hostname(root):
+    # Same issuer, key and CN as the valid leaf, different SAN.
+    config = (root/"ca.cnf").read_text().replace("DNS:fixture.test","DNS:other.test")
+    (root/"other.cnf").write_text(config)
+    subprocess.run(["openssl","ca","-batch","-config","other.cnf","-in","leaf.csr","-days","1",
+                    "-notext","-out","other.pem"],cwd=root,check=True,capture_output=True)
+    check = ["openssl","verify","-CAfile","ca.pem","-purpose","sslserver","-verify_hostname"]
+    subprocess.run(check+["other.test","other.pem"],cwd=root,check=True,capture_output=True)
+    bad = subprocess.run(check+["fixture.test","other.pem"],cwd=root,capture_output=True)
+    assert bad.returncode and b"error 62" in bad.stderr, bad
+
+
+def deadlines(js, root):
+    workers = [int(pid) for pid in js.children if pid != js.isolate]
+    assert len(workers) == 4
+    # Stop only the workers. A job left in the real queue must not
+    # initiate DNS when workers resume after its absolute deadline.
+    with ExitStack() as hold:
+        pause(hold,workers)
+        js.fetch(25)
+        js.stats(26,1)
+        time.sleep(js.budget+.08)
+    js.expect(25,error="timeout")
+    js.stats(26)
+    js.fetch(26)
+    conn, _ = js.question()
+    with conn:
+        js.expect(26,error="timeout")
+        closed(conn)
+    js.stats(27)
+    js.fetch(27)
+    with js.request(root) as peer:
+        peer.sendall(PARTIAL)
+        js.expect(27,error="timeout")
+        closed(peer)
+    js.stats(28)
+    # Hold the parent while the worker receives a complete valid response
+    # and closes the TLS connection. A late success must never reach JS.
+    js.fetch(28)
+    with js.request(root) as peer:
+        with ExitStack() as hold:
+            pause(hold,[js.proc.pid])
+            peer.sendall(FIXED)
+            closed(peer)
+            time.sleep(js.budget+.08)
+        js.expect(28,error="timeout")
+    js.stats(29)
+    print("DD JS fetch deadlines at dequeue, DNS, partial response and delayed delivery",flush=True)
 
 
 def cases(writer, binary):
     with tempfile.TemporaryDirectory() as tmp, ExitStack() as stack:
         root = Path(tmp)
         certificates(root)
+        wrong_hostname(root)
         key, public = issuer(root,"sign.key")
         policy = Policy(10,public,sign(key,(root/"ca.pem").read_bytes(),10,table=[(7,RULE)]))
         services = provision(stack,root,policy)
@@ -129,8 +222,74 @@ def cases(writer, binary):
             result = js.result()
             assert result == dict(id=1,status=201,url=URL,value="ok",encoding=None,
                                   length="3",bytes=[97,0,98]), result
-        host.drain()
-        print("DD JS fetch verified POST, 103 then 201, final headers and binary body", flush=True)
+        js.children = worker_pids(binary,js.proc.pid,5)
+        js.stats(1)
+        js.fetch(2)
+        with js.request(root) as peer:
+            peer.sendall(GZIP)
+            js.expect(2,body=b"zipped")
+        js.fetch(3)
+        with js.request(root) as peer:
+            peer.sendall(REDIRECT)
+            js.expect(3,error="destination not allowed by egress_allow_hosts")
+        js.stats(4)  # Redirect submitted a new job. Its destination was denied before DNS.
+        print("DD JS fetch POST, 103 then 201, binary body, gzip and redirect policy", flush=True)
+
+        js.fetch(4)
+        js.resolve("127.0.0.2")
+        js.expect(4,error="address policy rejected")
+        for seq, index in enumerate((1,2,4,9,15,35,43,-1),5):
+            js.fetch(seq)
+            js.resolve(corrupt=index)
+            js.expect(seq,error="address policy rejected")
+            js.quiet()
+        js.stats(13)
+        for seq, name in enumerate(("bad_sig","wrong_eku","expired","other"),13):
+            js.fetch(seq)
+            js.resolve()
+            serve(js.sock,context(root,name),b"",reject=True)
+            js.expect(seq,error="TLS verification or handshake failed")
+        js.stats(17)
+        print("DD JS fetch rejected address drift, eight malformed DNS and bad signature, EKU, expiry and SAN",flush=True)
+        js.fetch(17)
+        conn, _ = js.question()
+        with conn:
+            js.cancel(17,0)
+            closed(conn)
+        js.stats(18)
+        with ExitStack() as peers:
+            pending = {}
+            for seq in range(18,22):
+                js.fetch(seq)
+                pending[seq] = peers.enter_context(js.request(root))
+            js.fetch(22)
+            js.stats(23,5)
+            js.cancel(22,4)
+            js.stats(23,5)
+            js.cancel(18,0)
+            closed(pending[18])
+            js.stats(23,3)
+            for seq in (21,19,20):
+                pending[seq].sendall(FIXED)
+                js.expect(seq,body=b"x\0y",length="3")
+        js.stats(23)
+        print("DD JS fetch DNS, active and queued abort, four busy workers and slot retirement",flush=True)
+        js.fetch(23)
+        with js.request(root) as peer:
+            peer.sendall(PARTIAL)
+        js.expect(23,error="incomplete response")
+        js.fetch(24)
+        with js.request(root) as peer:
+            peer.sendall(b"HTTP/1.1 200 OK\r\nContent-Length: 47000\r\n\r\n"+b"a"*47000)
+            js.expect(24,error="result exceeds queue limit")
+        js.stats(25)
+        deadlines(js,root)
+        js.fetch(29)
+        with js.request(root) as peer:
+            peer.sendall(PARTIAL)
+            host.drain()
+            closed(peer)
+        print("DD JS fetch truncated body, return bound, revocation, join and no replay",flush=True)
 
 
 if __name__ == "__main__":

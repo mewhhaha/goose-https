@@ -2026,3 +2026,30 @@ hostname for SNI and certificate validation. Use one connection per
 assignment, no resolver cache, retries, OS lookup or fallback. General
 DNS, other answers, arbitrary network destinations and proxying remain
 unsupported. All fixtures and keys are disposable.
+
+### D29 JS cancellation and delivery fences
+
+Require [the JS fixture](tests/dd/js_fetch.py) on both direct profiles.
+Count actual DD submissions, outstanding jobs, JS pins and queued messages.
+With four workers held after POST, cancel the fifth job through DD's JS
+AbortController. Require its slot event readable, no DNS on dequeue and
+exactly one rejected promise. Abort a busy worker and a resolver read,
+then verify independent responses and slot recycling. Require no stale
+observations, extra TCP connections, outstanding transfers or children
+after shutdown with an interrupted POST. The fixture uses one JS isolate.
+
+The scheduler and worker share the same absolute monotonic expiry from
+submission. Expiry covers queue wait, resolution, connect, TLS, response
+and return queue through the scheduler's delivery decision. Test stopped
+workers, stalled DNS, partial body and a stopped scheduler with completed
+TLS. Do not renew a deadline or convert an expired success back to
+success. This excludes time after posting to the JS lane, JS execution
+time and system suspend. Test timeouts are 2.5 s under a 25 s owner grant.
+The D26 ordered host resume and independent fencing requirements still apply.
+
+Require rejection of off-route addresses, invalid physical ports, wrong
+DNS frame length, ID, flags, answer count, question, type, record length
+or EOF. Reject a redirect outside the DD rule before resolution. Reject
+invalid signature, wrong EKU, expired leaf and mismatched SAN with matching
+CN. Independently check the name fixture with OpenSSL. Test coded header
+removal on gzip, incomplete EOF and overflow of the result packet.

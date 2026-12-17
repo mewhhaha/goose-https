@@ -110,6 +110,14 @@ for p in fast release; do
 done
 ```
 
+[D29](SPEC.md#d29-js-cancellation-and-delivery-fences) covers resolver
+and TLS rejection, real queued and active abort, result bounds and joins
+in the same JS run. Retain the absolute deadline in the DD slot as well
+as the worker task. Pausing the scheduler while the worker completed a
+response previously delivered a stale 200. The deadline check at return
+dequeue now yields a timeout. A successful transfer alone cannot prove
+the JS scheduler delivered it on time.
+
 Status **77** means blocked with the expected unresolved operations.
 Actions runs the JS subset and D27. It reports the private step as
 unrun. Never expose the signing, DNS or socket configuration to JS.

@@ -110,8 +110,11 @@ fn perform(method: const u8[:], url: const u8[:], headers: const u8[:], body: co
         return -1;
     }
     ddtcp::release(lease,client_state);
-    if clock_ns() >= ddhost::expires || ddtcp::withdrawn(lease) ||
-       linux::wait_one(ddhost::cancel_fd(slot),linux::READ,0) != 0 {
+    if clock_ns() >= ddhost::expires {
+        effective.append("timeout");
+        return -1;
+    }
+    if ddtcp::withdrawn(lease) || linux::wait_one(ddhost::cancel_fd(slot),linux::READ,0) != 0 {
         effective.append("cancelled");
         return -1;
     }

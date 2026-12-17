@@ -19,6 +19,12 @@ fn main() {
     assert(valid && ddhttp::configure(epoch,grant[8..]));
     let fd = completion::descriptor();
     assert(fd >= 3);
+    // Exercise the physical route gate independently of DNS rejection.
+    let drift: u8[4] = [127,0,0,2];
+    let ip: u8[4] = [127,0,0,1];
+    assert(route::permit(ip,8443,8443));
+    assert(!route::permit(drift,8443,8443) && !route::permit(ip,8444,8443));
+    assert(!route::permit(ip,0,0) && !route::permit(ip,65536,65536));
     g_rt.str_buf.append(route::RULES);
     js_slots.push(JsSlot { realm:7, instance:7, rules_len:route::RULES.len, .. });
     js_slots[0].thread = thread_spawn(js_thread,0,false,js_limit);

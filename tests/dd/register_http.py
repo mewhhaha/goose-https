@@ -70,6 +70,11 @@ fn http_cancel_set(slot: i64, value: i64) { ddhttp::cancel(slot,value); }
 fn http_close() { ddhttp::close_worker(); }
 
 '''+code[code.index("const OUTBOUND_LIMIT"):]
+    # Keep an independent deadline in the scheduler's slot. A completed
+    # worker result can sit in the return queue while the scheduler sleeps.
+    code = replace(code, "struct TransferSlot {", "struct TransferSlot {\n    deadline: i64 = 0,")
+    code = replace(code, "TransferSlot { realm, transfer_seq }",
+                   "TransferSlot { deadline, realm, transfer_seq }")
     code = replace(code, "struct Transfer {", """struct Transfer {
     realm: i64 = 0,
     deadline: i64 = 0,
@@ -77,8 +82,8 @@ fn http_close() { ddhttp::close_worker(); }
     code = replace(code, "    if transfer_count >= OUTBOUND_LIMIT", """    if !ddhttp::armed || pay.len > 57344 || rules.len > 4096 ||
        linux::wait_one(ddhost::generation_watch(),linux::READ,0) != 0 { return 0; }
     if transfer_count >= OUTBOUND_LIMIT""")
-    code = replace(code, "var task = Transfer { slot:", """var task = Transfer { realm:realm,
-                          deadline:clock_ns()+ddhttp::budget_ms*1000000, head:ddhttp::head, slot:""")
+    code = replace(code, "var task = Transfer { slot:", """let deadline = clock_ns()+ddhttp::budget_ms*1000000;
+    var task = Transfer { realm:realm, deadline:deadline, head:ddhttp::head, slot:""")
     code = replace(code, "        transfer_one(task.slot, task.bytes[task.split..], task.bytes[..task.split], done.bytes);",
                    r'''        if ddhttp::enter(task.slot,task.realm,task.bytes[..task.split],task.head,task.deadline) {
             transfer_one(task.slot, task.bytes[task.split..], task.bytes[..task.split], done.bytes);
@@ -102,6 +107,9 @@ fn http_close() { ddhttp::close_worker(); }
            linux::wait_one(ddhost::generation_watch(),linux::READ,0) != 0 {
             result.bytes.clear();
             result.bytes.append("{\"error\":\"cancelled\"}");
+        } else if clock_ns() >= transfer_slots[result.slot].deadline {
+            result.bytes.clear();
+            result.bytes.append("{\"error\":\"timeout\"}");
         }
         let active = finish_transfer(result.slot);''')
     isolate.write_text("import worker_host;\nimport linux.poll;\n"+code)
