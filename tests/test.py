@@ -154,6 +154,8 @@ def exchange_with(command, directory, name, response, expected, *, host="fixture
                   option=None, request_bytes=REQUEST, alpn=True):
     ctx = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
     ctx.minimum_version = ssl.TLSVersion.TLSv1_3
+    if option in ("split", "coalesce", "tamper"):
+        ctx.num_tickets = 0  # exactly two application records after the handshake
     if alpn:
         ctx.set_alpn_protocols(["h2", "http/1.1"])
     names = []
@@ -189,7 +191,14 @@ def exchange_with(command, directory, name, response, expected, *, host="fixture
                     assert request == request_bytes, request
                     for part in response:
                         peer.sendall(part)
-                    if truncate:
+                    if option == "tamper":
+                        try:
+                            peer.recv(1)
+                        except ssl.SSLError as exc:
+                            assert exc.reason == "SSLV3_ALERT_BAD_RECORD_MAC", exc
+                        else:
+                            raise AssertionError("missing bad_record_mac alert")
+                    elif truncate:
                         peer.shutdown(socket.SHUT_WR)
                     else:
                         assert peer.recv(1) == b""
@@ -233,6 +242,11 @@ def main():
         fields = b"Set-Cookie: a\r\nSet-Cookie: b\r\nContent-Length: 3\r\n"
         exchange(directory, "verified POST", [b"HTTP/1.1 200 OK\r", b"\n" + fields + b"\r\nx", b"\x00y"],
                  b"3\n0\n200\n" + fields + b"\r\nx\x00y")
+        if target == "aot":
+            parts = [b"HTTP/1.1 200 OK\r\n" + fields + b"\r\nx", b"\x00y"]
+            for mode in ("split", "coalesce", "tamper"):
+                expected = b"-3\n0\n" if mode == "tamper" else b"3\n0\n200\n" + fields + b"\r\nx\x00y"
+                exchange(directory, "TLS records " + mode, parts, expected, option=mode)
         exchange(directory, "intermediate CA", [b"HTTP/1.1 204 No Content\r\n\r\n"],
                  b"3\n0\n204\n\r\n", cert="chain")
         exchange(directory, "missing intermediate", [], b"-3\n6\n", cert="issued", reject=True)

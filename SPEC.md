@@ -2302,3 +2302,25 @@ feature and OS checks, Wasm bounds and alias validation, counter and
 authentication-state semantics and independent differential and
 side-channel review before enabling acceleration. Link success alone
 cannot pass this gate. No capability substitution or C fallback.
+
+#### TLS record integrity gate
+
+Both direct profiles of [tests/test.py](tests/test.py) must pass
+[crypto.goose](tests/crypto.goose) with SHA-384 traffic keys, a padded
+TLS 1.3 AES-256-GCM record containing a NUL and a second record at
+sequence one. A one-bit change at every header, ciphertext or tag byte
+in turn must fail with no returned plaintext or sequence advance.
+Reopening the first record at sequence one must fail authentication.
+The second known record must still open at the expected sequence.
+These are standalone record checks. A live TLS authentication failure
+is terminal. Never try the next record on a failed connection.
+
+Independently regenerate and check both public vectors offline with
+`python3 -B tests/record_vectors.py` using `cryptography==50.0.0`.
+The direct clients do not import this reference implementation.
+[client.goose](tests/client.goose) must also complete a verified exchange
+with one-byte delivery and another with coalesced records. Corrupt the
+second tag in a coalesced input. Require the peer to receive the fatal
+bad_record_mac alert and the client to report TLS failure, wiped keys,
+no response status and no buffered body. Keep all existing hostname,
+issuer, validity, usage and streaming tests.
