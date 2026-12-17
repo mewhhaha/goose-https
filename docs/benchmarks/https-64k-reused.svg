@@ -1,6 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="960" height="370" viewBox="0 0 960 370" role="img" aria-labelledby="title description">
   <title id="title">Reused HTTPS connection latency for a 64 KiB response</title>
-  <desc id="description">Opt-in reused connection, 64 KiB response. Typical round median and p95 in milliseconds were 14.380 and 18.563 for goose-https, versus 1.279 and 2.793 for DD with libcurl. Each value is the middle of three round statistics. Lower is better.</desc>
+  <desc id="description">Opt-in reused connection, 64 KiB response. Typical round median and p95 in milliseconds were 10.045 and 11.908 for goose-https, versus 0.808 and 6.469 for DD with libcurl. Each value is the middle of three round statistics. Lower is better.</desc>
   <rect x="1" y="1" width="958" height="368" rx="16" fill="#f8fafc" stroke="#cbd5e1"/>
   <g font-family="Arial, Helvetica, sans-serif" fill="#101828">
     <text x="30" y="46" font-weight="700" font-size="31">Reused HTTPS connection</text>
@@ -12,15 +12,15 @@
       <path d="M258 119V312" stroke="#94a3b8"/>
       <text x="258" y="342">0 ms</text>
       <path d="M370 119V312" stroke="#d3dce8"/>
-      <text x="370" y="342">25 ms</text>
+      <text x="370" y="342">3 ms</text>
       <path d="M482 119V312" stroke="#d3dce8"/>
-      <text x="482" y="342">50 ms</text>
+      <text x="482" y="342">6 ms</text>
       <path d="M594 119V312" stroke="#d3dce8"/>
-      <text x="594" y="342">75 ms</text>
+      <text x="594" y="342">9 ms</text>
       <path d="M706 119V312" stroke="#d3dce8"/>
-      <text x="706" y="342">100 ms</text>
+      <text x="706" y="342">12 ms</text>
       <path d="M818 119V312" stroke="#d3dce8"/>
-      <text x="818" y="342">125 ms</text>
+      <text x="818" y="342">15 ms</text>
     </g>
     <text x="30" y="342" font-size="18" fill="#334155">Lower is better</text>
     <g font-size="20" font-weight="700">
@@ -34,14 +34,14 @@
       <text x="238" y="300">DD / libcurl</text>
     </g>
     <g font-size="20" font-weight="700">
-      <rect x="258" y="129" width="64.42240" height="26" fill="#7347ff"/>
-      <text x="334.42240" y="149" paint-order="stroke" stroke="#f8fafc" stroke-width="5" stroke-linejoin="round">14.380 ms</text>
-      <rect x="258" y="171" width="5.72992" height="26" fill="#009880"/>
-      <text x="275.72992" y="191" paint-order="stroke" stroke="#f8fafc" stroke-width="5" stroke-linejoin="round">1.279 ms</text>
-      <rect x="258" y="238" width="83.16224" height="26" fill="#7347ff"/>
-      <text x="353.16224" y="258" paint-order="stroke" stroke="#f8fafc" stroke-width="5" stroke-linejoin="round">18.563 ms</text>
-      <rect x="258" y="280" width="12.51264" height="26" fill="#009880"/>
-      <text x="282.51264" y="300" paint-order="stroke" stroke="#f8fafc" stroke-width="5" stroke-linejoin="round">2.793 ms</text>
+      <rect x="258" y="129" width="375.0133" height="26" fill="#7347ff"/>
+      <text x="645.0133" y="149" paint-order="stroke" stroke="#f8fafc" stroke-width="5" stroke-linejoin="round">10.045 ms</text>
+      <rect x="258" y="171" width="30.1653" height="26" fill="#009880"/>
+      <text x="300.1653" y="191" paint-order="stroke" stroke="#f8fafc" stroke-width="5" stroke-linejoin="round">0.808 ms</text>
+      <rect x="258" y="238" width="444.5653" height="26" fill="#7347ff"/>
+      <text x="714.5653" y="258" paint-order="stroke" stroke="#f8fafc" stroke-width="5" stroke-linejoin="round">11.908 ms</text>
+      <rect x="258" y="280" width="241.5093" height="26" fill="#009880"/>
+      <text x="511.5093" y="300" paint-order="stroke" stroke="#f8fafc" stroke-width="5" stroke-linejoin="round">6.469 ms</text>
     </g>
   </g>
 </svg>

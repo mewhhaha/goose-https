@@ -1,5 +1,109 @@
 # Local HTTPS measurements
 
+## B16 matched 64 KiB responses
+
+**Stock libcurl won every round median**, for 3 B and 64 KiB responses
+on both fresh and reused connections. A stock outlier lifted its first
+reused 64 KiB p95 above Goose. That result did not repeat. Keep libcurl
+as the default. See the [complete rounds](docs/benchmarks/b16.txt) and
+[isolated fresh recheck](docs/benchmarks/b16-guard.txt).
+
+### Request latency
+
+Median / nearest-rank p95 in milliseconds. Use the middle of the three
+round medians and the middle of the three round p95s for each README
+bar pair. Only the uninstrumented two-client run supplies those charts.
+
+| Policy | Round | goose-https | DD/libcurl |
+| --- | ---: | ---: | ---: |
+| Fresh | 1 | 47.303 / 70.885 | 3.692 / 16.014 |
+| Fresh | 2 | 45.531 / 82.428 | 3.546 / 12.001 |
+| Fresh | 3 | 44.772 / 52.344 | 3.738 / 11.178 |
+| Reused | 1 | 10.064 / 14.824 | 0.883 / 28.768 |
+| Reused | 2 | 10.045 / 11.749 | 0.793 / 6.469 |
+| Reused | 3 | 9.375 / 11.908 | 0.808 / 2.713 |
+
+Same [host, toolchain and fixture as B15](#b15-matched-64-kib-responses).
+Linux x64 Xeon Platinum 8370C, four-CPU quota. Direct goosew v2026.6-5
+Wasm64 `-O2` → wtime-aot v0.15.0 x64 with guard pages. DD ca6dff2,
+libcurl 8.14.1 / OpenSSL 3.5.7, Python 3.12.14 / OpenSSL 3.5.8 peer.
+Each round starts new workers with one checked warm-up and 24 timed
+requests per cell. Both clients use the same 149-root file, P-256 chain,
+hostname, TCP_NODELAY, X25519, TLS 1.3 AES-256-GCM and binary POST.
+Stock may cache the CA file. Goose rereads it on every request.
+Count 25 verified handshakes or one with opt-in serial reuse. No
+resumption. Measure submission through the complete checked reply.
+The peer sends the 65,536-byte body plus headers in one write across five
+records. Exclude worker startup, DD JSON and queues. Host load varied.
+Cross-run wall-time differences from B15 do not establish a speedup.
+
+### Why the previous path was restored
+
+- The [fresh guard](SPEC.md#b16-fresh-handshake-guard-and-acceleration-boundary)
+  repeated B15's regression. In five CPU-pinned, three-arm rounds, the
+  middle paired median favored the earlier byte comparison by 0.646 ms
+  fresh at 64 KiB. B15 led by 0.066 ms reused. Prefer the earlier
+  fresh path. Its release worker matches e8c98dd byte for byte,
+  5,718,479 bytes, SHA-256
+  `b5bab3a99c21491d2eb7b1e49832c93005e9a5c3c03a44bf8c3550154daf3957`.
+- On the restored path, the middle of three instrumented round medians
+  for a fresh 64 KiB reply was 15.036 ms in issuer signature checking
+  and 13.886 ms in CertificateVerify. For reuse, opening records took
+  8.886 ms versus 8.984 ms for the entire body feed. Reading and
+  checking trust took 1.684 ms. These are separate medians with nested
+  spans, so do not sum them or subtract them from uninstrumented times.
+- The [benchmark-only variant](SPEC.md#record-staging-experiment) avoided
+  two copies on 16,470 of 65,688 wire bytes per reused 64 KiB reply at
+  the median. Other records crossed reads. Median paired savings were
+  2.578 µs at receive and 3.079 µs at staging. Its uninstrumented fresh
+  paired median lost to e8c98dd in four of seven rounds and B15 in four
+  of five. It also lost on reuse in four of seven and four of five.
+  It is excluded from normal builds. Exploratory plaintext borrowing
+  and Wasm outlining also failed to show a consistent win.
+- The [provider probe](tests/dd/accelerator.py) independently reproduced
+  missing `gslc_cpu_crypto` and `gslc_gcm_blocks` on both pinned linkers.
+  The next actionable dependency is reviewed direct AOT support for the
+  provider's feature detection and bulk operations. Both signatures and
+  AES-GCM remain unchanged. Production would also require independent
+  cryptographic and native runtime review.
+
+### Repeat B16
+
+Use the [README setup](README.md#reproduce-the-comparison), a full
+checkout and the same x86-64-v4 target for historical binary checks.
+Run each command alone. The three-arm driver uses all six client orders.
+For the original five-round guard, use the [acaff70 command](SPEC.md#b16-fresh-handshake-guard-and-acceleration-boundary).
+There `goose` is B15 and `before` is e8c98dd. Below, `--compare-b15`
+sets `before` to B15 and `--compare-snapshot` sets it to e8c98dd.
+
+```sh
+python3 -B tests/dd/persistent.py --published --profile release --count 24 --rounds 3
+taskset -c 0 python3 -B tests/dd/persistent.py --published --profile release --count 24 --rounds 3 --compare-b15 --costs
+taskset -c 0 python3 -B tests/dd/persistent.py --published --profile release --count 24 --rounds 7 --borrow-records --compare-snapshot
+taskset -c 0 python3 -B tests/dd/persistent.py --published --profile release --count 24 --rounds 5 --borrow-records --compare-b15
+taskset -c 0 python3 -B tests/dd/persistent.py --published --profile release --count 24 --rounds 3 --borrow-records --compare-snapshot --costs
+python3 -B tests/dd/persistent.py --published --profile release --count 24 --rounds 3 --borrow-records
+python3 -B tests/dd/accelerator.py  # expected blocked status 77 on these pins
+```
+
+### Local checks at 1c3a4d8
+
+Both fast and release passed the direct protocol, [record integrity](SPEC.md#tls-record-integrity-gate),
+wtime host boundary, DD reference and comparison, installed CA,
+serial, persistent, instrumented worker, managed policy and staged JS
+fetch tests. These include malformed certificates, bounds, cancellation,
+deadline, rotation, revocation and no-replay cases. The benchmark-only
+worker passed the published transfer checks with and without counters.
+Independent vector regeneration used cryptography 50.0.0.
+
+The active Debian policy test ran with `--candidate-only`. The stock
+default-trust chroot test requires libssl3t64 3.5.10-1~deb13u1. This host
+has 3.5.7. The explicit-CA stock comparisons above ran normally.
+[GitHub Actions](https://github.com/mewhhaha/goose-https/actions/runs/50044979180)
+could not start either job due to account billing. This is local evidence.
+No live resolver, deployment, independent security audit or production
+trust and durability approval is implied.
+
 ## B15 matched 64 KiB responses
 
 **Stock libcurl won every latency comparison in the three two-client
@@ -26,7 +130,7 @@ taskset -c 0 python3 -B tests/dd/persistent.py --published --profile release --c
 
 [All round summaries](docs/benchmarks/b15.txt) include the 3 B control,
 CPU time, descriptor counts, peak RSS and two independent runs of the
-last command. Only the first command supplies the README graphs. Each
+last command. Only the first command supplied the B15 graphs. Each
 graph shows the median of three per-round medians and the median of
 three per-round p95s, calculated separately. The p95 is observation 23
 of 24 after sorting. These summaries do not estimate a pooled p95.
@@ -112,7 +216,7 @@ CPU. Exploratory size, profile-guided and Wasm outlining controls did
 not establish a repeatable improvement in both policies. Keep the
 original compiler settings.
 
-The [optional provider probe](tests/dd/accelerator.py) checks only feature
+At B15 the [optional provider probe](https://github.com/mewhhaha/goose-https/blob/acaff70e0c7ec9f0b9093646afa70e412ad7cbbf/tests/dd/accelerator.py) checked only feature
 detection from bigmongoose v0.9.5 at 5fa62c6. It verifies the source
 digest and never links C. Run `python3 -B tests/dd/accelerator.py`
 after tool setup. Both the standalone and DD x64 linkers reject the
