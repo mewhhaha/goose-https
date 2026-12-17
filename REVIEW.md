@@ -31,9 +31,10 @@ supports an independent review. It is not an approval.
   cancellation and interrupted POSTs. Check no launch or replay after
   admission failure. Live SQL, deployment fencing, autonomous loss
   detection, full JS delivery and original-linker thread support remain open.
-- [D27](DD_ABI.md) records missing HTTP and WebCrypto providers. The CI
-  step checks that the exact blocker is still present. Require a separate
-  private Linux comparison and eventual full-link and runtime evidence.
+- [D27 and D28](DD_ABI.md) separate the unregistered baseline from
+  the six source bindings. CI runs the real JS fetch subset. Require
+  separate private L51 runs, inspect their five remaining EVP signatures,
+  and require independently reviewed providers before full server testing.
 - [CI](https://github.com/mewhhaha/goose-https/actions/workflows/direct.yml)
   checks both direct profiles using fixed manifests. The generated
   packet's CI.json identifies the exact SHA, run, profiles and steps.

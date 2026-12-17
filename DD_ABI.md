@@ -4,7 +4,7 @@
 This boundary matches [goose-linux L51](https://github.com/mewhhaha/goose-linux/blob/15dd7e959f1723025763bd7c48659a99f1ec261c/HOST_ABI.md)
 and [DD ca6dff2](https://github.com/mewhhaha/dd/tree/ca6dff2f2a5a09cafd2ce8e27f53ab5fccdcbeae).
 L51 registers the three encoder imports when its pinned codecs checkout
-is present. The remaining eleven are listed here. This is an ABI
+is present. The baseline leaves eleven imports. This is an ABI
 reference pin only. [The restored server](tests/dd/combined.py) retains
 its own tested Linux, codecs and SQLite source pins.
 
@@ -68,14 +68,54 @@ pieces work together in the staged managed path.
    A trusted operator may select stock before dispatch. Never retry on
    policy failure, cancellation, partial output or a TLS error.
 
-The current [loopback comparison](tests/dd/compare.py), [signed queue](tests/dd/managed.py)
-and [restart suite](tests/dd/restart.py) demonstrate scoped behavior.
-They do not register these six imports in the Linux full server. The
-next joint test should stage the typed outbound owner in L51, leave
-WebCrypto unresolved, inspect the remaining imports, then prove cancellation
-and result retirement through the real JS scheduler. Require tested DNS
-and address policy, end-to-end deadlines and independent trust review
-before widening egress.
+## D28 registered HTTP experiment
+
+[Registration](tests/dd/register_http.py) replaces the six declarations at
+their typed call sites in a disposable DD tree. It installs no general Wasm
+imports. The original platform wrapper still drains every sink. The
+[owner](integrations/dd/http_owner.goose) handles one assignment at a time,
+releases its connection even on success, retires each sink in order and
+drops the local trust cache on worker close. Fresh connections avoid
+depending on a reusable DNS decision or a receipt from a previous job.
+The parser captures bounded raw status and header blocks on request so
+DD selects final headers itself. Queue payload, rules and return bytes
+are capped at 57,344, 4,096 and 61,440 respectively.
+
+The [private experiment](tests/dd/full_http.py) runs L51's SQL, encoder,
+guest, compiler trace and exact Wasm import checks. It inserts this
+registration after the encoder installation. Only the five EVP functions
+below may remain unresolved. A full ELF or any diagnostic drift fails.
+The full-server entry is deliberately unarmed. Only the separate
+[JS fixture](tests/dd/js_build.py) configures the owner after supervisor
+admission. It selects DD's ES isolate, real web runtime, fetch and
+cancellation bridge, queue and delivery branches. Test signal hooks
+invoke fetch and report the resulting JS values. Other native operations
+are excluded. This exercises a real promise through the worker pool,
+without claiming a running full server or arbitrary worker support.
+
+Run from this repository with [the test toolchain](REVIEW.md#reproduction).
+Use local histories containing Linux L51 above, codecs
+`eebb064cd85299176fb1c410e9edee93063731c3` and SQLite
+`b7a3c7bb77750ef1b9fb60545cf27a4fcdf778b9`. The private experiment
+uses L51's own pinned tools. The required JS run uses the HTTPS pins.
+
+```sh
+set -e
+for p in fast release; do
+  python3 -B tests/dd/js_fetch.py --profile "$p"
+  status=0
+  python3 -B tests/dd/full_http.py --profile "$p" \
+    --sources ../goose-linux ../goose-codecs ../goose-sqlite || status=$?
+  test "$status" = 77
+done
+```
+
+Status **77** means blocked with the expected unresolved operations.
+Actions runs the JS subset and D27. It reports the private step as
+unrun. Never expose the signing, DNS or socket configuration to JS.
+Production requires an admitted launcher, independent trust, time and
+durability, resolver and egress review, complete server tests and the
+[security review](REVIEW.md).
 
 ## WebCrypto ownership
 

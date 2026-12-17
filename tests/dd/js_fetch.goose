@@ -1,0 +1,71 @@
+// Trusted fixture control. One JS isolate, four actual DD transfer workers.
+import std;
+import os;
+import binary;
+import dd_worker;
+import dd_isolates;
+import dd_outbound;
+import es_core;
+import linux.poll;
+import linux.completion;
+import http_owner;
+import worker_host;
+import fixture_dns;
+
+fn main() {
+    var grant: u8[>..] = [];
+    assert(read_stdin(grant,40) && grant.len == 40);
+    let epoch, valid = binary::read_i64le(grant[..],0);
+    assert(valid && ddhttp::configure(epoch,grant[8..]));
+    let fd = completion::descriptor();
+    assert(fd >= 3);
+    g_rt.str_buf.append(route::RULES);
+    js_slots.push(JsSlot { realm:7, instance:7, rules_len:route::RULES.len, .. });
+    js_slots[0].thread = thread_spawn(js_thread,0,false,js_limit);
+    let watch_fd = ddhost::generation_watch();
+    var set = linux::PollSet {};
+    assert(linux::watch(set,fd,linux::READ) == 0);
+    assert(linux::watch(set,0,linux::READ) == 1);
+    assert(linux::watch(set,watch_fd,linux::READ) == 2);
+    write_stdout("ready\n"); flush_stdout();
+    loop {
+        let n = linux::wait(set,30000);
+        if n == linux::INTR { continue; }
+        if n <= 0 || linux::ready(set,2) != 0 { break; }
+        if linux::ready(set,1) != 0 {
+            var cmd: u8[>..] = [];
+            if !read_stdin(cmd,2) || cmd.len != 2 { break; }
+            if cmd[0] == 'q' { break; }
+            if cmd[0] == 's' {
+                var info: u8[>..] = [];
+                format(info,"[",transfer_seq,",",transfer_count,",",js_slots[0].pins,",",js_slots[0].queued,"]\n");
+                write_stdout(info[..]); flush_stdout();
+            } else {
+                var msg = JsPacket { kind:JS_SIGNAL, id:cmd[1] as i64, .. };
+                if cmd[0] == 'c' { js_pack(msg,"__cancel","","",""); }
+                else { js_pack(msg,"__probe","check?q=1","",""); }
+                js_post(0,msg);
+            }
+        }
+        assert(completion::descriptor() == fd);
+        js_pump();
+    }
+    js_stopping = true;
+    js_slots[0].aborted = true;
+    for active in transfer_slots {
+        if active.id != 0 { cancel_transfer(active.realm,active.id); }
+    }
+    while transfer_count > 0 || js_slots[0].queued > 0 {
+        assert(completion::descriptor() == fd);
+        js_pump();
+        if transfer_count > 0 || js_slots[0].queued > 0 {
+            assert(linux::wait_one(fd,linux::READ,3000) > 0);
+        }
+    }
+    assert(js_slots[0].pins == 0 && js_slots[0].transfers == 0);
+    let stop = JsPacket { kind:JS_STOP, .. };
+    js_send_command(0,stop);
+    thread_wait(js_slots[0].thread);
+    stop_transfers();
+    assert(completion::shutdown() == 0);
+}

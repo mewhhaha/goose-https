@@ -2004,3 +2004,25 @@ and an explicit blocked status. Local verification additionally compares
 the pinned private goose-linux provider table and full-link inventory.
 Preserve the typed staged HTTPS path and all policy and no-replay gates.
 The full server and independently reviewed WebCrypto provider remain open.
+
+### D28 Registered DD HTTP calls and closed resolution
+
+[The handoff](DD_ABI.md#d28-registered-http-experiment) requires two
+separate results. The private full-link experiment must remove all six
+HTTP imports and stop on exactly five WebCrypto imports. The runnable
+[JS test](tests/dd/js_fetch.py) must observe the POST target, headers and
+binary payload on the TLS peer and the final 201, URL, header and binary
+body in DD fetch following an informational 103.
+
+Only a supervisor-confirmed generation, realm 7 and the exact signed
+rule for fixture.test:8443 may dispatch. Retain DD's allowlist and
+revalidate the logical host and port. [The DNS fixture](integrations/dd/fixture_dns.goose)
+uses TCP to a supervisor-pinned loopback port. Require a matching random
+ID, the absolute IN A question, authoritative untruncated success,
+one compressed owner pointing to the question, zero TTL and one IPv4
+loopback address equal to 127.0.0.1. Require that exact address again
+with the assigned physical port before connecting. Keep the original
+hostname for SNI and certificate validation. Use one connection per
+assignment, no resolver cache, retries, OS lookup or fallback. General
+DNS, other answers, arbitrary network destinations and proxying remain
+unsupported. All fixtures and keys are disposable.

@@ -152,6 +152,11 @@ fn pump(lease: const Lease&, body: coding::Content&, br: brread::Reader&, zs: zs
 fn exchange(lease: Lease&, body: coding::Content&, c: https::Client&, out: u8[>..]&, ip: const u8[:], port: i64,
             cancel: i64, budget: i64, error: u8[>..]&) -> bool {
     let deadline = clock_ns() + budget * 1000000;
+    return exchange_until(lease, body, c, out, ip, port, cancel, deadline, error);
+}
+
+fn exchange_until(lease: Lease&, body: coding::Content&, c: https::Client&, out: u8[>..]&, ip: const u8[:], port: i64,
+                  cancel: i64, deadline: i64, error: u8[>..]&) -> bool {
     // A queued task may have been cancelled before a worker picked it up.
     loop {
         let state = linux::wait_one(cancel, linux::READ, 0);
@@ -164,6 +169,11 @@ fn exchange(lease: Lease&, body: coding::Content&, c: https::Client&, out: u8[>.
     if withdrawn(lease) {
         https::stop(c, true);
         error.append("cancelled");
+        return false;
+    }
+    if clock_ns() >= deadline {
+        https::stop(c, true);
+        error.append("timeout");
         return false;
     }
     let fd = if lease.fd >= 0 { lease.fd } else { linux::start_connect(ip, port) };

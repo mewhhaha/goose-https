@@ -93,7 +93,7 @@ def stage(build, *, reparse):
                         ("https::start_pool(", "start"),
                         ("var content = coding::Content", "content_setup")],
         "https": [("tls::client_start(", "hello"),
-                  ("let phase = http1::feed(", "http_feed"),
+                  ("let phase = http1::feed_capture(", "http_feed"),
                   ("c.cfg = tls::client_config_pool(", "roots")],
         "worker_tcp": [("let fd = if lease.fd", "connect"),
                        ("let count = linux::wait(", "poll"),

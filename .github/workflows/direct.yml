@@ -69,13 +69,18 @@ jobs:
           export PATH="$PWD/build/tools/goose-to-wasm-v2026.6-5-linux-x64/bin:$PWD/build/tools:$PATH"
           python3 -B tests/dd/combined.py --profile "${{ matrix.profile }}" --vendored
           echo 'D23 staged supervisor races passed with vendored manifests. Private Git comparison, stock admin, public timing and live SQL require separate evidence.' >> "$GITHUB_STEP_SUMMARY"
+      - name: Verify registered DD HTTP through JS fetch and local DNS
+        run: |
+          export PATH="$PWD/build/tools/goose-to-wasm-v2026.6-5-linux-x64/bin:$PWD/build/tools:$PATH"
+          python3 -B tests/dd/js_fetch.py --profile "${{ matrix.profile }}"
+          echo 'D28 JS runtime subset passed. **NOT RUN** private Linux L51 full-link experiment with SQL and codecs. WebCrypto remains blocked.' >> "$GITHUB_STEP_SUMMARY"
       - name: Record unresolved DD HTTP and WebCrypto imports
         run: |
           export PATH="$PWD/build/tools/goose-to-wasm-v2026.6-5-linux-x64/bin:$PWD/build/tools:$PATH"
           status=0
           python3 -B tests/dd/dd_abi.py --profile "${{ matrix.profile }}" --manifest || status=$?
           test "$status" = 77
-          echo '::warning::Full native DD blocked on six HTTP and five WebCrypto imports.'
+          echo '::warning::Baseline without registration lacks six HTTP and five WebCrypto imports.'
           echo '**BLOCKED** D27 confirmed all eleven unbound declarations. Private L51 comparison requires a separate checkout.' >> "$GITHUB_STEP_SUMMARY"
       - name: Record DD thread queue capability separately
         run: |

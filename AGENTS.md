@@ -12,8 +12,9 @@ fixtures together.
 ## Plan
 
 - **DD providers** keep [D27](DD_ABI.md) aligned with the pinned Linux
-  registration inventory. Next stage the existing typed outbound worker
-  in the full link experiment. Long term require complete JS delivery,
+  registration inventory. Exercise the same D28 source bindings under
+  queue saturation, cancellation, DNS rejection and deadlines through
+  the real JS scheduler. Long term require complete server JS delivery,
   independent DNS and trust evidence and a reviewed WebCrypto owner.
   Never satisfy an import with a placeholder or substitute TLS primitive.
 

@@ -237,6 +237,13 @@ fn parse_line(d: Decoder&, line: const u8[:]) -> bool {
 // Until DONE, streamed bytes are provisional. A short read, even at a line boundary,
 // is never a signal of completion. The caller must fail incomplete EOF.
 fn feed(d: Decoder&, data: const u8[:]) -> i64 {
+    var unused: u8[>..] = [];
+    return feed_capture(d,data,unused,false);
+}
+
+// This opt-in metadata sink shares the parser's total budget. It retains
+// status lines and informational blocks, never body or chunk framing.
+fn feed_capture(d: Decoder&, data: const u8[:], wire: u8[>..]&, capture: bool) -> i64 {
     var i: i64 = 0;
     while i < data.len {
         if d.phase == FAILED || d.phase == DONE { d.phase = FAILED; break; }
@@ -253,6 +260,10 @@ fn feed(d: Decoder&, data: const u8[:]) -> i64 {
         i += 1;
         d.meta += 1;
         if d.meta > MAX_META { d.phase = FAILED; break; }
+        if capture && (d.phase == STATUS || d.phase == FIELDS) {
+            if wire.len >= MAX_META { d.phase = FAILED; break; }
+            wire.push(c);
+        }
         if d.cr {
             d.cr = false;
             if c != '\n' || !parse_line(d, d.line[..]) { d.phase = FAILED; break; }

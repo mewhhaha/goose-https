@@ -33,6 +33,8 @@ root struct Client {
     port: i64 = 0,
     upload_left: i64 = 0,
     response: http1::Decoder = http1::Decoder {},
+    capture_head: bool = false,
+    wire_head: u8[>..] = [],
     pending: u8[>..] = [],
     cfg: tls::ClientConfig = tls::client_config("", ""),
     conn: tls::Conn = tls::new_conn(false, 0),
@@ -139,6 +141,7 @@ fn reset_retired(c: Client&) {
     if c.state == NEW { return; }
     assert(c.conn.wiped && !c.streaming);
     c.conn = tls::new_conn(false, 0);
+    c.wire_head.clear();
     c.response = http1::Decoder {};
     c.pending.clear();
     c.state = NEW;
@@ -150,6 +153,7 @@ fn again(c: Client&, host: const u8[:], port: i64, method: const u8[:], target: 
        !http1::encode(method, host, port, target, fields, body, c.pending, false, true) {
         return finish(c, BAD_REQUEST, out);
     }
+    c.wire_head.clear();
     c.response = http1::Decoder {};
     c.response.head = method == "HEAD";
     if !tls::send(c.conn, c.pending[..], out) { return finish(c, TLS_ERROR, out); }
@@ -210,7 +214,7 @@ fn feed(c: Client&, input: const u8[:], out: u8[>..]&) -> i64 {
             c.state = if c.upload_left > 0 { UPLOADING } else { READING };
         }
     } else {
-        let phase = http1::feed(c.response, app[..]);
+        let phase = http1::feed_capture(c.response, app[..], c.wire_head, c.capture_head);
         if c.state == UPLOADING && c.response.status >= 200 { c.state = READING; }
         if phase == http1::FAILED { return finish(c, BAD_RESPONSE, out); }
         if phase == http1::DONE {
