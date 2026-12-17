@@ -19,7 +19,8 @@ import zlib
 
 from managed import connect, context, issuer, post, retired, sign
 from peer import listener
-from reference import certificates, FIXED, PARTIAL
+from reference import certificates, build_reference, FIXED
+from wire import capture, receive
 from restart import Policy, Supervisor, durable
 from server_build import BUILD, shared, outbound, integrate, compile_server
 from native import build
@@ -207,7 +208,7 @@ def saturation(ev, server, root, stack):
     return old
 
 
-def cases(ev, binary, writer, root, benchmark=None):
+def cases(ev, binary, writer, receiver, root, benchmark=None):
     certificates(root)
     keys = [issuer(root, name+".key") for name in ("first", "second")]
     current, rollback = [Policy(i, public, sign(key, (root/"ca.pem").read_bytes(), i))
@@ -263,10 +264,12 @@ def cases(ev, binary, writer, root, benchmark=None):
             peer.sendall(FIXED)
             with ev.response(sock) as reply:
                 assert reply.read() == b"x\0y"
+        records = capture(ev, server.port)
         if benchmark:
             benchmark(server)
         host.drain()
         assert server.stats.finished == 1
+        receive(receiver, root, records)
         print("ok supervisor SIGKILL with 16 transfers, confirmed restart and route rollback without replay")
 
 
@@ -280,6 +283,8 @@ def main():
     args = parser.parse_args()
     if args.rounds and (not args.stock or not 1 <= args.rounds <= 100):
         parser.error("--rounds requires --stock and 1 to 100 rounds")
+    build_reference()
+    receiver = build(args.profile)
     writer = build(args.profile, "state")
     with tempfile.TemporaryDirectory(dir=BUILD) as tmp:
         work = Path(tmp)
@@ -297,7 +302,7 @@ def main():
 
             def benchmark(server):
                 compare(ev, server, args.stock, entry.parent, args.rounds)
-        cases(ev, binary, writer, work, benchmark)
+        cases(ev, binary, writer, receiver, work, benchmark)
 
 
 if __name__ == "__main__":

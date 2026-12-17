@@ -928,7 +928,7 @@ The route intercepts after public lookup. Normal Scriptw requests still
 execute their restored program. This does not implement a general guest
 fetch API. Streaming is limited to a single nonpersistent downstream
 request with 1–40,960 input bytes, a 200 identity upstream response and
-the 8 MiB framing cap. Do not forward arbitrary fields. Deny new work on
+the 8 MiB framing cap. Do not forward arbitrary fields. Deny new relay work on
 loss of the supervisor or expiry of the 30-second trusted time sample.
 A new launch supplies fresh time. The D9 JSON result limit remains intact.
 
@@ -982,3 +982,25 @@ reused connection. Both arms check the same CA file, TCP_NODELAY and
 response contract. B7 excludes D11 activation and public routing. Keep
 both performance gates open. Profile the common guest scheduler and
 copy costs independently of the outstanding TLS signature work.
+
+#### D11 producer and receiver cross-check
+
+Both lifecycle profiles require [the C34 contract](https://github.com/mewhhaha/goose-codecs/blob/f888640cc37c3d1329e48c67365748f47a99962e/HTTPS_PRODUCER.md).
+[The pinned manifest](tests/dd/c34.json) comes from that independent
+producer using Linux `70e3f7c` and has SHA-256
+`f9e9906c1029b1414eea2eaf90296f533bd44f9e4917bddac6c76ac7b26dce31`.
+Reproduce with its documented `integration/https_producer.py` command.
+Only the manifest is retained here. Do not regenerate it from the HTTPS
+candidate. Its Linux and guest identifiers describe the oracle. D11 uses
+the distinct restored guest and host specified above.
+
+[Capture](tests/dd/wire.py) the actual restored server's complete HTTP/1.1
+wire bytes for stream, bulk and broken routes under identity, gzip, deflate,
+Brotli and Zstandard. Enforce 320 KiB per capture and require all 15
+independent SHA-256 values. Send those unchanged bytes through a separate
+verified TLS fixture to the staged DD outbound worker. Check the entire
+result against libcurl and the independent decoded digest for all ten
+complete responses. Require an incomplete-response error on every broken
+stream, without releasing a prefix. These are bounded offline captures.
+The live D11 relay only accepts identity. No simultaneous compressed
+cross-socket flow control or production proxy claim follows.

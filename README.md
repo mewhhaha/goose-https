@@ -463,3 +463,8 @@ under a new signed policy. The required CI cases use independent SQLite
 backups. Add `--stock /absolute/path/to/out/dd_server` to use the pinned
 stock server’s live deploy and rollback backups. SQL access remains
 offline in the candidate. No public or production deployment is included.
+
+The same test also requires [C34 wire interoperability](SPEC.md#d11-producer-and-receiver-cross-check)
+for all five codings. Use `--rounds 20` with the stock binary for the
+[matched public workload](SPEC.md#d11-matched-traffic). Outbound TLS
+comparisons remain separate.
