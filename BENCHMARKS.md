@@ -1,5 +1,10 @@
 # Local HTTPS measurements
 
+For more recent installed trust, authenticated record and queue timings
+see the [B13 and B14 release observations](SPEC.md#b13-and-b14-release-observations).
+Use the pinned historical controls for a reproducible local comparison.
+Production and independent review gates remain open.
+
 ## Serial HTTP persistence (B7)
 
 Warm worker comparisons on Linux x64 6.18.64, Xeon Platinum 8370C,

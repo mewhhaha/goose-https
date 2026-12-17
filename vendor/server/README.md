@@ -3,10 +3,11 @@
 Private CI has no cross-repository credentials. Keep this repository
 private. Copy only the listed files unchanged from these revisions.
 
-- [goose-linux b89d44f](https://github.com/mewhhaha/goose-linux/tree/b89d44f5115be9ab2d67db4a2fb56e06c7140583)
+- [goose-linux 5283154](https://github.com/mewhhaha/goose-linux/tree/5283154318f5681fc4da8299fa6519a8a77bdd1e)
   supplies the server, restore, TCP, native templates, disconnect and handoff fixtures.
-- [goose-codecs cdcdd56](https://github.com/mewhhaha/goose-codecs/tree/cdcdd56ac3dca4359875e3bdf618ef7b5f10e6ca)
-  supplies the C43 selector with the C42 completion and C41 stream workers.
+- [goose-codecs 690e049](https://github.com/mewhhaha/goose-codecs/tree/690e04993466c9b3820a20104554d89d12b42b1e)
+  supplies the C43 selector with the C42 completion, C41 stream workers
+  and shared greedy DEFLATE implementation.
 - [goose-sqlite dbe93e5](https://github.com/mewhhaha/goose-sqlite/tree/dbe93e56f897e47c2c8084ce982a833032fb070b)
   supplies the read-only snapshot modules and reference version contract.
 

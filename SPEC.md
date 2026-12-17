@@ -1667,3 +1667,25 @@ remains a separate upstream cost. Keep production blocked on the
 [review checklist](SECURITY_REVIEW.md), trusted authority and time,
 physical durability, supported host policy, runtime review and full
 live consumer integration. The speed comparisons grant no approval.
+
+### D19 shared poll and DEFLATE integration
+
+Reapply D16–D18 at Linux 5283154 and codecs 690e049 using the
+[current pins](vendor/server/README.md). Include the shared termination
+module and its worker dependency in the trusted host snapshot. DD still
+drains via the existing supervisor pipe. The standalone signal installer
+is not enabled by this fixture. Do not infer deployment signal behavior
+from a supervised test. Retain the C43 selector on restored read-only
+routes and use the shared greedy DEFLATE implementation unchanged.
+
+Require exact private Git blobs and both guest modes in both profiles.
+Exercise all 15 C34 wire digests, complete and interrupted transfers,
+simultaneous cancellation, partial writes, reset, owner drain, rejection
+without replay and generation rollback. Keep B12's gzip header and stream
+checks and D15's independent native stock oracle for public measurements.
+The B13/B14 numbers above were collected before this repin, with
+510e114 and the queued implementation in 5939aae respectively.
+As the shared objects feed both worker binaries, repeat the measurements
+on the selected pins before using them for capacity planning. Historical
+ELF comparisons include all changes since each baseline. The B14
+instrumented encoder comparison holds the shared versions fixed.
