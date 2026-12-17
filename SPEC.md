@@ -2114,3 +2114,16 @@ isolate instance in a live slot. Reject invalid indexes, retirement, abort
 and shutdown. The launcher watch and turn deadline remain independently
 mandatory. Reproduce with D32 and D33 in [DD_ABI.md](DD_ABI.md). Keep the
 provider synchronous, with no exported native key handle.
+
+### D36 Native worker key lifetime
+
+Run the private D33 command with Node v24.22.3 and OpenSSL 3.5.9 as
+specified in [DD_ABI.md](DD_ABI.md#d36-native-module-and-service-comparison).
+Require two signed launcher epochs with independent DD module heaps and
+a rejected return to the old policy. Compare the same JS module against
+stock for every supported primitive family, negative inputs, service
+serialization and key use across calls. Deny unsupported tags, IVs and
+HKDF SHA-1 explicitly. Require fresh keys after cancellation, replacement
+and rollback, including a new instance of the same realm. Reject a
+pending result and a queued call on publication. No extra reply, network
+activity, surviving child or outstanding service lease is acceptable.

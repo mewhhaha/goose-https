@@ -340,3 +340,55 @@ retract previously delivered data. They add two scheduler calls. Review
 starvation, queue failure, cancellation and call cost before broader use.
 The D32 launch also checks slot bounds, mismatched identities, retirement
 and shutdown. D27's unregistered imports still have to fail.
+
+## D36 Native module and service comparison
+
+Run the D33 command above in both profiles. It requires Node v24.22.3
+with OpenSSL 3.5.9 on PATH. Run `node tests/dd/realm_stock.mjs` to
+inspect the independent results. Both runtimes use the same
+[worker source](tests/dd/realm_worker.mjs), public test bytes, Request
+and Response interface. Node imports two module instances and forwards
+a fresh Request to the second. DD uses its native service binding, JS
+queues and separate worker processes. No stock provider runs inside the
+candidate. The harness checks each reply against the live stock result.
+
+| Check | Required outcome |
+|---|---|
+| Digest, HMAC sign and verify, PBKDF2 | SHA-1, SHA-256, SHA-384 and SHA-512 match. A changed MAC fails verification. |
+| HKDF and PBKDF2 | Compare deriveBits and raw export of derived AES-128 keys. HKDF uses SHA-256, SHA-384 and SHA-512. |
+| AES-GCM | 128- and 256-bit keys, 96-bit IV, 128-bit tag, binary AAD and plaintext match. Wrong AAD or tag rejects. |
+| Common errors | MD5, wrong key usage, 127-bit tag, short ciphertext and zero iterations reject with the same exception names. |
+| Intentionally narrower | Node accepts 96-bit tags, a 16-byte IV and HKDF SHA-1. The candidate must reject each with OperationError. |
+| Service boundary | A nonextractable key serializes to an empty object. The receiving worker rejects it and a prototype lookalike with TypeError. Its own key remains usable. |
+
+[The native driver](tests/dd/realms.goose) calls DD's prepare, load and
+publish functions and the real service handler. It uses a test signal for
+the initial Request. The slot budget is three, with two active workers
+and one candidate. Checked observations per policy epoch include the
+following.
+
+- The source buffer is overwritten after import. Keys retain the original
+  identity across calls. Separate workers sign the same bytes differently.
+- Abort at the first scheduler confirmation with another call queued.
+  Join and reacquire the same slot and deployment with a new instance.
+  Reject stale and cross-worker tuples. A read starts empty.
+- Queue work on all three slots and require reservation to fail. Reject
+  a packet exceeding the outstanding byte budget. Check queues, bytes,
+  pins, service requests and transfers after each drain.
+- Hold the second confirmation for an actual HMAC, publish version two,
+  then release the check. Both that invocation and the next queued
+  invocation must report HMAC OperationError to the internal observer.
+  An absent response alone would miss a stale computation.
+- Republish version one through the same loader. Deployment generations
+  advance 1, 2, 3 with new realms. Each starts empty. Repeat the service
+  test and check 27 external replies, no extras and no DNS or TLS.
+- Drain the supervisor before running again under signed epoch 11.
+  Reject a subsequent attempt to activate epoch 10. A worker rollback
+  never authorizes a policy rollback.
+
+The module revisions differ by a source comment and deployment ID.
+This verifies in-memory publication and reloading of the original source.
+The exercise does not call the storage-backed deploy or rollback API,
+transport a JS object reference across processes, or prove heap erasure.
+The service protocol carries bytes. There is no transferable native key
+handle. Read [the review checklist](REVIEW.md) before extending this scope.

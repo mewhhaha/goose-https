@@ -1,5 +1,6 @@
 """Closed DD fetch fixtures. All DNS and TLS addresses are IPv4 loopback."""
 import argparse
+import base64
 from contextlib import ExitStack
 from hashlib import sha256
 import json
@@ -27,6 +28,9 @@ URL = "https://fixture.test:8443/check?q=1"
 
 
 class Js:
+    marker = "dd-review-v1"
+    slots = 1
+
     def __init__(self, stack, binary, grant, key, floor, observed, guard, *, budget):
         self.sock = stack.enter_context(listener())
         self.dns = stack.enter_context(listener())
@@ -41,7 +45,7 @@ class Js:
         self.budget = budget/1000
         cmd = [binary, "--allow-files", grant, "--", grant, str(self.dns.getsockname()[1]),
                key, str(self.sock.getsockname()[1]), str(budget), str(observed),
-               "goose-managed", "dd-review-v1", *map(str, events), str(watch)]
+               "goose-managed", self.marker, *map(str, events), str(watch)]
         self.proc = stack.enter_context(subprocess.Popen(
             cmd, env={}, pass_fds=(*events,watch), stdin=subprocess.PIPE, stdout=subprocess.PIPE, bufsize=0))
         stack.callback(lambda: self.proc.kill() if self.proc.poll() is None else None)
@@ -61,7 +65,8 @@ class Js:
     def advance(self, epoch, blob):
         self.proc.stdin.write(struct.pack("<q",epoch)+sha256(blob).digest())
         assert self.line() == b"ready"
-        self.isolate, = worker_pids(self.proc.args[0],self.proc.pid,1)
+        self.children = worker_pids(self.proc.args[0],self.proc.pid,self.slots)
+        self.isolate = self.children[0]
 
     def command(self, op, seq):
         assert self.proc.stdin.write(op+bytes([seq])) == 2
@@ -239,6 +244,55 @@ def revoked_crypto(host, policy):
     print("DD JS revoked queued crypto work, no delivery or egress, isolate joined",flush=True)
 
 
+class Realms(Js):
+    marker = "dd-realms-v1"
+    slots = 2
+
+
+def realms(writer, binary):
+    oracle = Path(__file__).with_name("realm_stock.mjs")
+    stock = json.loads(subprocess.check_output(["node",oracle],timeout=10))
+    # Narrower than Node. Never accept truncated tags, long IVs or HKDF SHA-1.
+    assert stock["limited"] == ["accepted"]*3
+    stock["limited"] = ["OperationError"]*3
+    expected = ["empty","imported","empty","imported","first","second","send",
+                "hash","derive","aes","errors","limited","empty","second","imported","first",
+                "first","second","empty","empty","imported","second","empty","imported","first","second","send"]
+    with tempfile.TemporaryDirectory() as tmp, ExitStack() as stack:
+        root = Path(tmp)
+        certificates(root)
+        key, public = issuer(root,"sign.key")
+        policy = Policy(10,public,sign(key,(root/"ca.pem").read_bytes(),10,table=[(7,RULE)]))
+        services = provision(stack,root,policy)
+        def launch(*args, **kw):
+            return Realms(*args, **kw, budget=2500)
+        host = Supervisor(stack,root,writer,binary,services,controller=launch)
+        next_policy = Policy(11,public,sign(key,(root/"ca.pem").read_bytes(),11,table=[(7,RULE)]))
+        for assignment in (policy,next_policy):
+            if assignment is next_policy:
+                services.approve(assignment)
+            assert host.activate(assignment)
+            js = host.running
+            assert js.proc.stdin.write(b"+") == 1
+            seen = set()
+            for seq in range(1,len(expected)+1):
+                data = js.result()
+                i = data["id"]
+                assert i not in seen and (seq == i or (17 <= i <= 19 and 17 <= seq <= 19)),data
+                seen.add(i)
+                response = data["response"]
+                assert response.get("status") == 200,data
+                value = json.loads(base64.b64decode(response["body_b64"],validate=True))
+                name = expected[i-1]
+                assert value == stock[name],(i,name,value,stock[name])
+            assert js.line() == b"done"
+            js.children += worker_pids(binary,js.proc.pid,2)
+        assert not host.activate(policy) and host.running is None
+        assert (host.state/"current").read_bytes() == services.head()
+        print("DD JS modules matched Node WebCrypto including AES-128/256-GCM, rejected three unsupported cases",flush=True)
+        print("DD service key denial, 27 replies per epoch, abort, slot saturation, publish during result, rollback, join, stale epoch denied",flush=True)
+
+
 def cases(writer, binary):
     with tempfile.TemporaryDirectory() as tmp, ExitStack() as stack:
         root = Path(tmp)
@@ -338,4 +392,7 @@ if __name__ == "__main__":
     parser.add_argument("--profile", choices=("fast","release"),required=True)
     parser.add_argument("--registered",type=Path,help="Disposable D33 executable with the test observer")
     args = parser.parse_args()
-    cases(compile_worker(args.profile,"admission"),args.registered or build(args.profile))
+    writer = compile_worker(args.profile,"admission")
+    if args.registered:
+        realms(writer,args.registered)
+    cases(writer,args.registered or build(args.profile))

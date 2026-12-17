@@ -80,3 +80,30 @@ separate authorization and independent review.
 From a verified checkout, run `python3 scripts/review.py RUN_ID OUTPUT.tar.gz`
 after both jobs finish. This reads GitHub Actions metadata for this private
 repository and packages committed files only. Keep the packet private.
+
+## Independent review of JS ownership
+
+Reproduce [D36](DD_ABI.md#d36-native-module-and-service-comparison)
+on a clean machine with both toolchain profiles. Check the private
+source pins and independently regenerate the Node results. Preserve
+the D27 and D28 negative links. Review the following before expanding
+the supported surface.
+
+- Trace every route to op 13 and the internal owner operation. Confirm
+  the JS caller cannot select a slot, realm, instance, watch or deadline.
+  Check integer limits, starvation, thread loss between confirmations,
+  draining on shutdown, and all alternate paths for returning a result.
+- Audit the VM's WeakMap, mutable prototypes, algorithm and usage copies,
+  garbage collection, exception and debug paths. Verify key bytes cannot
+  escape via a service, structured clone, snapshots, logs or process
+  reuse. Characterize residual raw and encoded copies. Fixture rejection
+  of JSON handles does not prove confidentiality against untrusted JS.
+- Independently review primitive implementations, JS verification loops,
+  generated native code, randomness, IV discipline, side channels,
+  key destruction and cross-tenant memory pressure. The fixture tests
+  deterministic public inputs and never certifies these properties.
+- Repeat publication races at persistent deploy, restore and rollback
+  boundaries and under worker crashes. Authenticate the real broker,
+  clock and monotonic state. Test power loss on the deployment filesystem.
+  Keep the current providers selected until these and the existing TLS
+  and fallback gates are independently approved.

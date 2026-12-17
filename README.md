@@ -14,8 +14,11 @@ See the [review packet](REVIEW.md) for the evidence and open deployment gates.
 The [DD native handoff](DD_ABI.md) binds six HTTP and five WebCrypto calls
 in a disposable build. It exercises a bounded crypto subset and DD JS
 fetch on a closed DNS and TLS fixture. The [full JS exercise](DD_ABI.md#d33-full-server-js-exercise)
-runs the same cases inside an instrumented native server. Production
-use remains blocked.
+runs the same cases inside an instrumented native server. The
+[worker tests](DD_ABI.md#d36-native-module-and-service-comparison)
+compare that server with stock Node WebCrypto and check key isolation
+when DD cancels work, reuses a slot or replaces a deployment in memory.
+Production use remains blocked.
 
 ## Run the tests
 
