@@ -199,5 +199,6 @@ the [bounded provider cases](DD_ABI.md#d31-bounded-webcrypto-provider).
 - [ ] Establish behavior when the broker changes during a storage commit.
   Require independent fencing and time, a power-loss and recovery campaign
   on the intended filesystem, safe size limits, and consistency between
-  durable deployment selection and authority after recovery. The D43
-  stopped-copy checks cover ordinary restart only.
+  durable deployment selection and authority after recovery. D43 checks ordinary restart.
+  D44 adds process interruption, changed grants and broker loss. Neither
+  proves persistence after a device power cut or atomicity between stores.

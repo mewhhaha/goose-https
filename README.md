@@ -9,7 +9,8 @@ and [wtime's WASI HTTPS work](https://github.com/mewhhaha/wtime/issues/15).
 Neither consumer has been changed. The library and its dependencies still
 need independent review and interoperability testing before deployment.
 
-See the [review packet](REVIEW.md) for the evidence and open deployment gates.
+See the [production verification matrix](VERIFICATION.md) for release gates
+and the [review packet](REVIEW.md) for the underlying evidence.
 
 The [DD native handoff](DD_ABI.md) binds six HTTP and five WebCrypto calls
 in a disposable build. It exercises a bounded crypto subset and DD JS
@@ -23,7 +24,8 @@ verified HTTPS and WebCrypto through a deployed JS worker across
 replacement, restart and storage-backed rollback. The
 [concurrent publication tests](DD_ABI.md#d43-concurrent-persistent-publications)
 bind two permanent workers to signed releases and check retained traffic,
-key isolation, partition expiry and revocation. This covers small local
+key isolation, partition expiry and revocation. The [recovery cases](DD_ABI.md#d44-interrupted-sql-selection-and-runtime-publication)
+interrupt publication before and after SQL selection. This covers small local
 deployments only. Production use remains blocked.
 
 ## Run the tests

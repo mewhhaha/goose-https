@@ -4,6 +4,8 @@
 deployment or upstream crypto change is included. This private packet
 supports an independent review. It is not an approval.
 
+See the [production verification matrix](VERIFICATION.md) for current limits.
+
 ## Scope and evidence
 
 - [D21](SPEC.md#d21-independent-policy-and-time-admission) defines the
@@ -43,6 +45,11 @@ supports an independent review. It is not an approval.
   across policy ID changes. Review the issuer and the resolver's exact
   pins independently before considering any wider authority. Inspect [D40](DD_ABI.md#d40-dns-answer-policy) for what the
   local DNS tests can establish.
+- [Interrupted selection](tests/dd/store_cases.py) drives [D44](DD_ABI.md#d44-interrupted-sql-selection-and-runtime-publication)
+  at both sides of the control store. Inspect the stopped database, the
+  process group and the supervisor's watch separately. Verify that lost
+  acknowledgments never cause blind retries or implicit rollback. Check
+  physical durability and external fencing independently.
 - [D27 and D28](DD_ABI.md) separate the unregistered baseline from
   the six source bindings. CI runs the real JS fetch subset. Require
   separate private L59 runs. Compare the five remaining EVP signatures

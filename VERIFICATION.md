@@ -1,0 +1,15 @@
+# Production verification matrix
+
+**Keep production on libcurl.** These results concern the disposable Linux x64 DD integration only. Each open row needs its own evidence before rollout.
+
+| Gate | Evidence available | Required next evidence |
+|---|---|---|
+| Local integration · passed | [D38–44](DD_ABI.md#d38-shared-persistent-native-gate) in fast and release. The composed native server ran authenticated deploy and rollback, verified TLS and JS key checks, interruption before and after selection, concurrent requests and recovery against a changed or revoked grant. Stock SQLite checked stopped copies. | Repeat on the intended pins. Interrupt within the SQL transaction and after publication before acknowledgment. Check reconciliation without duplicate dispatch. |
+| Hosted CI · blocked | Both local direct profiles used verified inputs. The affected local suites passed. GitHub reported a payment or spending-limit block before the jobs ran. | Obtain both hosted jobs on the reviewed SHA. Run the private composed gate separately with all three pinned sibling histories. |
+| Independent review · open | [Negative certificates, published answers, stock comparisons and ownership tests](REVIEW.md) cover bounded inputs. | Independent reviewers must assess TLS, CA policy, DNS and egress, WebCrypto semantics, key handling, side channels, generated native code and isolation. |
+| Production trust and time · open | Disposable signer, monotonic broker, clock peer and watch. Revocation and broker loss withheld publication. | Operators must provision and authenticate the issuer, trust source, reliable UTC, independent monotonic state and enforcement against unreachable hosts. Verify rotation, outages and revoked roots. |
+| Platform durability · open | Supervised process loss, broker synchronization faults and SQL/WAL reopen. The broker and DD commit separately. | Test power cuts, torn writes, suspend and resume, storage rollback and external fencing on the target platform. Verify supervisor recovery and orphan retirement. |
+| Size and compatibility · open | Two workers and four compact deployments. Larger signed writes can return 503. The outbound result cap is 61,440 bytes. DNS and route are fixture-only. | Qualify page splits and overflow with the shared SQL provider, realistic release history, response sizes, resolver policy and pre-dispatch fallback. Never replay after dispatch. |
+| Representative performance · open | [Historical B13](SPEC.md#b13-and-b14-release-observations) 64 KiB medians were 33.73–36.06 ms fresh and 6.76–7.45 ms reused. DD/libcurl measured 2.43–2.59 and 0.47–0.53 ms respectively. | Compare matched traffic on deployment hardware, with identical trust, reuse, concurrency and compression. Report tail latency, CPU, memory, throughput and cancellation against agreed budgets. Keep crypto changes subject to independent review. |
+
+[Reproduction](DD_ABI.md#d44-interrupted-sql-selection-and-runtime-publication) · [Review checklist](SECURITY_REVIEW.md) · [Prior measurements](BENCHMARKS.md)
