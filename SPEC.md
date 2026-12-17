@@ -2062,3 +2062,14 @@ version, published vectors and rejection behavior listed in the
 [operation inventory](DD_ABI.md#d30-stock-webcrypto-reference). This tests
 DD's old native provider only. Keep D27, D28 and the explicit full-server
 blocker until a reviewed direct implementation passes independent tests.
+
+### D31 Typed WebCrypto contract
+
+Require [the D31 subset and resource ceilings](DD_ABI.md#d31-bounded-webcrypto-provider).
+Run [the actual decoder](tests/dd/evp.py) against 38 independently
+generated stock WebCrypto cases, with published answers for each family
+and a separate D30 native executable. Reject malformed frames, corrupted
+tags, unsupported tag sizes, excess work and invalid dimensions. Require
+no previous result after failure, isolation of caller buffers, rejection
+on signalled watch or deadline, and recovery on subsequent valid frames.
+Both direct profiles must pass. No approval for production key material.

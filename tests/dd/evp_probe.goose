@@ -1,0 +1,47 @@
+import dd_common;
+import std;
+import os;
+import binary;
+import platform.crypto;
+import dd_evp;
+
+fn main() {
+    var arg_fd: u8[>..] = [];
+    arg(1,arg_fd);
+    let fd, valid = parse_i64_decimal(arg_fd[..]);
+    assert(valid && fd >= 3);
+    var out: u8[>..] = [];
+    // Caller-owned buffers must never expose aborted or tentative output.
+    var buf: u8[32] = [7;32];
+    let zeros: u8[32] = [0;32];
+    assert(!ddevp::digest(1,"",buf) && buf[..] == zeros[..]);
+    assert(!ddevp::hmac(0,"","",buf));
+    assert(!ddevp::gcm(2,16,zeros,zeros[..12],"",zeros[..16],buf));
+    assert(!ddevp::gcm(1,16,zeros,zeros[..12],"",zeros,buf));
+    assert(!ddevp::pbkdf2(2,-1,"","",buf));
+    assert(!ddevp::hkdf(1,"","","",buf));
+    var scratch: u8[>..] = [];
+    scratch.resize(32,9);
+    ddevp::discard(scratch);
+    assert(scratch.len == 0);
+    loop {
+        var header: u8[>..] = [];
+        if !read_stdin(header,6) || header.len == 0 { break; }
+        assert(header.len == 6);
+        let n: i64 = binary::u32le(header[..],2);
+        assert(n <= 65537);
+        var input: u8[>..] = [];
+        if n > 0 { assert(read_stdin(input,n) && input.len == n); }
+        let deadline = clock_ns() + (if header[1] == 1 { 0 } else if header[1] == 2 { 1000000 } else { 3000000000 });
+        let ok = webcrypto::run(header[0] as i64,input[..],out,fd,deadline);
+        assert(ok || out.len == 0);
+        var reply: u8[>..] = [];
+        reply.push(if ok { 1 } else { 0 });
+        binary::write_u32le(reply,out.len as u32);
+        write_stdout(reply[..]);
+        write_stdout(out[..]);
+        flush_stdout();
+        ddevp::discard(input);
+    }
+    ddevp::discard(out);
+}

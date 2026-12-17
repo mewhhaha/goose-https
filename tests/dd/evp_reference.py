@@ -31,7 +31,7 @@ def check():
         report = subprocess.check_output([oracle], cwd=work, timeout=10, text=True)
         assert report.splitlines()[0].split()[:2] == ["OpenSSL",version.split("-")[0]]
         print(report,end="")
-    print("BLOCKED candidate WebCrypto. No WebCrypto provider linked or executed in Goose.")
+    print("Independent stock reference only. Candidate runs separately.")
 
 
 if __name__ == "__main__":

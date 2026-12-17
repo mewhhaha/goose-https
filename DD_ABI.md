@@ -179,7 +179,7 @@ builds a separate [native reference executable](tests/dd/evp_oracle.c)
 against the unmodified DD crypto.c, and checks the loaded OpenSSL version.
 Supported reference package builds are 3.5.7-1~deb13u3 and
 3.5.10-1~deb13u1. The active CA store comparison retains its own stricter
-image pin. These operations remain **unsupported in the direct provider**.
+image pin. D31 below lists the supported direct subset.
 
 | DD wrapper operation | Import | Stock evidence |
 |---|---|---|
@@ -196,3 +196,53 @@ bytes and further caps HKDF at 255 digest blocks. Require independent
 wrapper framing, rejected parameter combinations, remaining KDF variants,
 work bounds, side-channel and memory review before registering any provider.
 No stock process is reachable from a worker.
+
+## D31 Bounded WebCrypto provider
+
+The disposable [source registration](tests/dd/register_evp.py) binds the
+five calls at their typed DD call sites. It retains the pinned little-endian
+payload decoder and tightens output checks before resize. There are no new
+Wasm guest imports. [The provider](integrations/dd/evp.goose) uses the
+existing Bigmongoose v0.9.1 sources at
+`2ce0e03cbd2322657769d9fa361d95b899f60367` unchanged.
+
+| DD call | Existing primitive | Accepted contract |
+|---|---|---|
+| evp_digest | hmac.goose hash_bits | IDs 1–4 for SHA-1/256/384/512, exact output size |
+| evp_hmac | hmac.goose hmac | Same IDs and sizes, raw key |
+| evp_gcm | gcm.goose aes_gcm_seal and aes_gcm_open | 16 or 32 byte key, 12 byte IV, appended 16 byte tag only, explicit direction 0 or 1 |
+| evp_pbkdf2 | kdf.goose pbkdf2 | Same IDs as digest, positive rounds, total blocks times rounds ≤16,384, total blocks times salt bytes ≤262,144 |
+| evp_hkdf | hmac.goose hkdf | SHA-256/384/512, ≤1,024 info bytes, at most 255 output blocks |
+
+Require ≤65,536 input frame bytes and 1–16,320 bytes of derived output.
+Reject excessive work, never truncate or reduce requested rounds. This is
+a resource ceiling for a synchronous compatibility experiment. It is
+unsuitable for production password derivation. No SHA-1 policy endorsement.
+The existing GCM verifier only accepts full tags. Reject short tags in
+both directions, including the DD-supported 4, 8 and 12–15 byte lengths.
+An authenticated empty plaintext is distinct from failure.
+
+The isolate owns each key for the duration of the call. No cache,
+worker dispatch or key handle is created by the provider. Clear previous
+results before decoding and overwrite owned scratch and rejected output.
+Check the trusted watch and monotonic deadline before and after computation.
+Cancellation discards results. It cannot interrupt the pinned primitives
+mid-call. The bounds limit one invocation, not cumulative isolate CPU.
+The JS heap, transient compiler copies, primitive internals, register
+contents and physical erasure remain outside this evidence. Independent
+provider, allocation, side-channel and key lifetime review remain mandatory.
+
+Run with the HTTPS toolchain on Linux x64.
+
+```sh
+python3 -B tests/dd/evp_reference.py
+python3 -B tests/dd/evp.py --profile fast
+python3 -B tests/dd/evp.py --profile release
+node tests/dd/evp_vectors.mjs > build/regenerated.json
+cmp tests/dd/evp_vectors.json build/regenerated.json
+```
+
+The generator requires Node v24.22.3 with OpenSSL 3.5.9. Both direct
+profiles consume its digest-pinned public vectors offline. Generation
+is a separate local reference check. D30 tests only DD's stock C provider.
+D27 and D28 remain negative controls for builds omitting registration.

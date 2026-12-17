@@ -74,10 +74,14 @@ jobs:
           export PATH="$PWD/build/tools/goose-to-wasm-v2026.6-5-linux-x64/bin:$PWD/build/tools:$PATH"
           python3 -B tests/dd/js_fetch.py --profile "${{ matrix.profile }}"
           echo 'D28 JS runtime subset passed. **NOT RUN** private Linux L51 full-link experiment with SQL and codecs. WebCrypto remains blocked.' >> "$GITHUB_STEP_SUMMARY"
-      - name: Check stock DD EVP vectors separately from the blocked provider
+      - name: Check stock DD EVP vectors independently
         run: |
           python3 -B tests/dd/evp_reference.py
-          echo 'D30 reference vectors only. **BLOCKED** direct DD WebCrypto provider.' >> "$GITHUB_STEP_SUMMARY"
+      - name: Verify bounded DD WebCrypto bindings
+        run: |
+          export PATH="$PWD/build/tools/goose-to-wasm-v2026.6-5-linux-x64/bin:$PWD/build/tools:$PATH"
+          python3 -B tests/dd/evp.py --profile "${{ matrix.profile }}"
+          echo 'D31 bounded calls tested against pinned stock vectors. Node regeneration and independent review NOT RUN.' >> "$GITHUB_STEP_SUMMARY"
       - name: Record unresolved DD HTTP and WebCrypto imports
         run: |
           export PATH="$PWD/build/tools/goose-to-wasm-v2026.6-5-linux-x64/bin:$PWD/build/tools:$PATH"
