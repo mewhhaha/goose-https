@@ -4,7 +4,7 @@ from statistics import median
 from tempfile import TemporaryDirectory
 
 from hotspots import summarize, work_summary
-from b17 import ARMS, B18, B19, B20, CELLS, beats_stock, read, compare
+from b17 import ARMS, B18, B19, B20, CELLS, STOCK, beats_stock, read, compare, score
 
 
 def check_work():
@@ -313,6 +313,45 @@ def check():
                 except (AssertionError, KeyError, ValueError):
                     continue
                 raise AssertionError("accepted inconsistent same-request work evidence")
+
+    trial = evidence.parent / "b31"
+    assert pinned["curl"] == STOCK
+    outcomes = score(trial)
+    for cell in CELLS:
+        release, fast, pairs, stock, delta, fast_delta = outcomes[cell]
+        assert not release and pairs == 0 and min(stock) > 1
+        assert max(delta) < 1.05
+        assert fast == (cell[1] == "fresh")
+        if fast:
+            assert max(delta) < 0.74 and max(fast_delta) < 0.76
+    for profile in ("release", "fast"):
+        lines = (trial/f"{profile}-wall.txt").read_text().splitlines()
+        assert lines[0].split()[3] == B19
+        trace = trial/f"{profile}-trace.txt"
+        info = trace.read_text().splitlines()[0].split()
+        assert info[1] == profile and info[3] == B19 and info[8] == STOCK
+        for (arm, cell), rows in summarize(trace, require_work=True).items():
+            for sample in rows:
+                assert (sample["verify_p50"] > 0) == (cell[1] == "fresh")
+                if arm == "goose":
+                    assert (sample["ca_joint_mul"] > 0) == (sample["cv_joint_mul"] > 0) == (cell[1] == "fresh")
+    with TemporaryDirectory() as work:
+        root = Path(work)
+        release = (trial/"release-wall.txt").read_text()
+        fast = (trial/"fast-wall.txt").read_text()
+        (root/"release-wall.txt").write_text(release)
+        fields = fast.splitlines()[0].split()
+        for bad in (release, fast.replace(STOCK, "0"*64, 1),
+                    fast.replace("p95=", "p95=" + "9"*400, 1),
+                    fast.replace(B19, B20, 1), fast.replace(fields[6], fields[4], 1),
+                    fast.replace(fields[6], release.splitlines()[0].split()[6], 1),
+                    fast.split("round=6")[0], (trial/"fast-trace.txt").read_text()):
+            (root/"fast-wall.txt").write_text(bad)
+            try:
+                score(root)
+            except (AssertionError, KeyError, ValueError, StopIteration):
+                continue
+            raise AssertionError("accepted incompatible controls, stock, profiles or samples")
 
 
 if __name__ == "__main__":

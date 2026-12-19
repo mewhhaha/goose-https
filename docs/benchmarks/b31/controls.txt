@@ -1,0 +1,14 @@
+PASS -O2 standalone valid=13 rejected=49 0.9.1/0.9.4
+PASS -O2 DD valid=13 rejected=49 0.9.1/0.9.4
+PASS test --public-verify --profile release
+PASS dd/compare --public-verify --profile release
+PASS dd/serial --public-verify --profile release
+PASS dd/distro --public-verify --profile release
+PASS dd/managed --public-verify --profile release
+PASS -O0 standalone valid=13 rejected=49 0.9.1/0.9.4
+PASS -O0 DD valid=13 rejected=49 0.9.1/0.9.4
+PASS test --public-verify --profile fast
+PASS dd/compare --public-verify --profile fast
+PASS dd/serial --public-verify --profile fast
+PASS dd/distro --public-verify --profile fast
+PASS dd/managed --public-verify --profile fast

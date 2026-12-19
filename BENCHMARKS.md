@@ -1,5 +1,13 @@
 # Local HTTPS measurements
 
+## B31 portable verifier and paired score
+
+[The 0.9.4 trial](docs/benchmarks/b31/README.md) improved fresh release
+medians by 27–28% against Goose without the newer CPU module. It missed
+the fast reuse guard. Stock won all four cells. Run
+`python3 -B tests/dd/b17.py --gate docs/benchmarks/b31` to check the
+two complete profiles. The command exits 1 on this measured miss.
+
 ## B30 supported direct optimization
 
 [Profile-guided and size optimization](docs/benchmarks/b30/README.md)

@@ -1,0 +1,291 @@
+diff --git a/tests/dd/compare.py b/tests/dd/compare.py
+index 75ea803..712013f 100644
+--- a/tests/dd/compare.py
++++ b/tests/dd/compare.py
+@@ -200,7 +200,7 @@ def main():
+         raise SystemExit("Tests require Python assertions")
+     parser = argparse.ArgumentParser()
+     parser.add_argument("--profile", choices=["fast", "release"], default="release")
+-    parser.add_argument("--public-verify", action="store_true", help="evaluate the P-256 0.9.5 public verifier")
++    parser.add_argument("--public-verify", action="store_true", help="evaluate the P-256 0.9.4 public verifier")
+     options = parser.parse_args()
+     binary = build(options.profile, public_verify=options.public_verify)
+     build_reference()
+diff --git a/tests/dd/distro.py b/tests/dd/distro.py
+index ee8cac1..3dec08b 100644
+--- a/tests/dd/distro.py
++++ b/tests/dd/distro.py
+@@ -34,7 +34,7 @@ def main():
+         raise SystemExit("Tests require Python assertions")
+     parser = argparse.ArgumentParser()
+     parser.add_argument("--profile", choices=["fast", "release"], required=True)
+-    parser.add_argument("--public-verify", action="store_true", help="evaluate the P-256 0.9.5 public verifier")
++    parser.add_argument("--public-verify", action="store_true", help="evaluate the P-256 0.9.4 public verifier")
+     options = parser.parse_args()
+     profile = options.profile
+     files, parts, pem = package()
+diff --git a/tests/dd/instrument.py b/tests/dd/instrument.py
+index 5b979db..ab98951 100644
+--- a/tests/dd/instrument.py
++++ b/tests/dd/instrument.py
+@@ -62,7 +62,7 @@ def signatures(build, public_verify):
+         stages["pv_ec"] = {
+             "decode": baseline["decode"],
+             "scalars": (baseline["scalars"][0], "let u2 = nmul(c, r[..], w[..]);"),
+-            "joint_mul": ("let pt = ec_mul2_vartime(c, u1[..], q, u2[..]);",),
++            "joint_mul": ("let pt = ec_mul2_vartime(c, u1[..], g, u2[..], q);",),
+         }
+     for module, points in stages.items():
+         path = build / (module + ".goose")
+diff --git a/tests/dd/managed.py b/tests/dd/managed.py
+index 7048e75..e1e54f3 100644
+--- a/tests/dd/managed.py
++++ b/tests/dd/managed.py
+@@ -446,7 +446,7 @@ if __name__ == "__main__":
+         raise SystemExit("Tests require assertions")
+     parser = argparse.ArgumentParser()
+     parser.add_argument("--profile", choices=("fast", "release"), required=True)
+-    parser.add_argument("--public-verify", action="store_true", help="evaluate the P-256 0.9.5 public verifier")
++    parser.add_argument("--public-verify", action="store_true", help="evaluate the P-256 0.9.4 public verifier")
+     options = parser.parse_args()
+     binary = build(options.profile, "dd_managed", public_verify=options.public_verify)
+     build_reference()
+diff --git a/tests/dd/native.py b/tests/dd/native.py
+index 75a47a5..6c8c382 100644
+--- a/tests/dd/native.py
++++ b/tests/dd/native.py
+@@ -121,7 +121,7 @@ def build(profile, name="worker", *, costs=False, control=None, cuts=False, publ
+             raise ValueError("public-verifier evaluation requires a supported test worker")
+         import verify_provider
+         verify_provider.select(BUILD)
+-        binary = binary.with_name(binary.name + "-p256-095")
++        binary = binary.with_name(binary.name + "-p256-094")
+     if original_json:
+         binary = binary.with_name(binary.name + "-original-json")
+     elif probe and control == "borrow":
+diff --git a/tests/dd/persistent.py b/tests/dd/persistent.py
+index d18546a..aa2b5e8 100644
+--- a/tests/dd/persistent.py
++++ b/tests/dd/persistent.py
+@@ -239,7 +239,7 @@ def main():
+     controls.add_argument("--compare-b18", dest="revision", action="store_const", const=B18,
+                           help="paired 63274a2 and independent stock")
+     controls.add_argument("--compare-p256", dest="revision", action="store_const", const=B19,
+-                          help="evaluate P-256 0.9.5 against be2e630 and independent stock")
++                          help="evaluate P-256 0.9.4 against be2e630 and independent stock")
+     controls.add_argument("--compare-b20", dest="revision", action="store_const", const=B20,
+                           help="paired default 85f34d2 and independent stock")
+     opts = parser.parse_args()
+diff --git a/tests/dd/serial.py b/tests/dd/serial.py
+index 278bf68..de6fecc 100644
+--- a/tests/dd/serial.py
++++ b/tests/dd/serial.py
+@@ -242,7 +242,7 @@ if __name__ == "__main__":
+         raise SystemExit("Tests require assertions")
+     parser = argparse.ArgumentParser()
+     parser.add_argument("--profile", choices=("fast", "release"), required=True)
+-    parser.add_argument("--public-verify", action="store_true", help="evaluate the P-256 0.9.5 public verifier")
++    parser.add_argument("--public-verify", action="store_true", help="evaluate the P-256 0.9.4 public verifier")
+     options = parser.parse_args()
+     binary = build(options.profile, "dd_serial", public_verify=options.public_verify)
+     build_reference()
+diff --git a/tests/dd/verify_provider.goose b/tests/dd/verify_provider.goose
+index c8f2c74..d8a4f77 100644
+--- a/tests/dd/verify_provider.goose
++++ b/tests/dd/verify_provider.goose
+@@ -1,10 +1,8 @@
+ // Test both real verifiers on the same public inputs. No signing or secret keys.
+-import binary;
+ import std;
+ import os;
+ import ec;
+ import pv_ec;
+-import pv_cpu;
+
+ fn take(n: i64) -> u8[>..] {
+     var data: u8[>..] = [];
+@@ -24,25 +22,14 @@ fn main() {
+         let header = take(4);
+         if header[0] == 0 { break; }
+         var out: u8[>..] = [];
+-        if header[0] == 1 {
+-            let input = take(24);
+-            let a = binary::u64le(input[..],0);
+-            let b = binary::u64le(input[..],8);
+-            let carry = binary::u64le(input[..],16);
+-            let hi, lo = cpu::mul_wide(a,b);
+-            let sum, c = cpu::add_carry(a,b,carry);
+-            let diff, d = cpu::sub_borrow(a,b,carry);
+-            for v in [hi,lo,sum,c,diff,d] { binary::write_u64le(out,v); }
+-        } else {
+-            assert(header[0] == 2);
+-            let key = take(header[1] as i64);
+-            let digest = take(header[2] as i64);
+-            let raw = take(header[3] as i64);
+-            let current = bignum::ecdsa_verify_digest(curve,key[..],digest[..],raw[..]);
+-            let checked = publicverify::ecdsa_verify_digest(candidate,key[..],digest[..],raw[..]);
+-            out.push(if current { 1 } else { 0 });
+-            out.push(if checked { 1 } else { 0 });
+-        }
++        assert(header[0] == 2);
++        let key = take(header[1] as i64);
++        let digest = take(header[2] as i64);
++        let raw = take(header[3] as i64);
++        let current = bignum::ecdsa_verify_digest(curve,key[..],digest[..],raw[..]);
++        let checked = publicverify::ecdsa_verify_digest(candidate,key[..],digest[..],raw[..]);
++        out.push(if current { 1 } else { 0 });
++        out.push(if checked { 1 } else { 0 });
+         write_stdout(out[..]);
+     }
+     flush_stdout();
+diff --git a/tests/dd/verify_provider.py b/tests/dd/verify_provider.py
+index dea7093..4723b14 100644
+--- a/tests/dd/verify_provider.py
++++ b/tests/dd/verify_provider.py
+@@ -3,10 +3,8 @@ import argparse
+ from hashlib import sha256
+ from itertools import product
+ from pathlib import Path
+-import random
+ import re
+ import shutil
+-import struct
+ import subprocess
+ import sys
+ import tempfile
+@@ -15,28 +13,27 @@ from cryptography.exceptions import InvalidSignature
+ from cryptography.hazmat.primitives import hashes, serialization
+ from cryptography.hazmat.primitives.asymmetric import ec, utils
+
+-from accelerator import REV, SHA
++
+ from native import BUILD, GOOSEW, ROOT, linker
+
+ sys.path.insert(0, str(ROOT / "scripts"))
+ from prepare import snapshot
+
+-# v0.9.5 source closure. The compiler drops signing, HMAC and entropy when
++# v0.9.4 source closure. The compiler drops signing, HMAC and entropy when
+ # only the public verification entry point is called. No native shim is linked.
++REV = "e465003236912ef0557600e4b2a98ada74f70985"
+ MODULES = {
+-    "cpu": SHA,
+-    "ec": "8cdfdb1567ff96b869fc46d2751492c3e53bc3135de3d95dff41d312456e4d0b",
+-    "p256_table": "c2eafc5e0a088ccb01dc78651afe50e2f11952d37ba0425cae3a35c425392464",
+-    "ct": "5b1e7daddf7b86c1580cfd9ae5cb7ebcfb76d1d07cfb7a8eb02db8242c16f5b9",
+-    "bignum": "67946538ce169283b79fb74814d9f8e58816797de95c43b56544dc2ec2572d48",
+-    "mont": "746cef8b6ccbb1dfd12473f8900ef3bd307df2153a8d01c4fde862ddf0add21d",
+-    "sha1": "3ed44ff0bdd6fd4c63dd0d8650ac9c79bf71bddbb7441ed6a0a067bbc1c0431b",
+-    "sha256": "f6f733208a7f54781d3d3ff25564b2a50a8e0d318e1e7cad2b2f27897d2d5c6b",
+-    "sha3": "3586e8b72efb37107aaf946b7545661940c0db6fb1f48780d0a2c52ce1bc5c37",
+-    "sha512": "4c5f549d0f5ea94f83383ce3b8b289be54966d2ba1c4edd6644c210519621451",
+-    "md5": "1daab214f2b164e06b2b9b2db3440679b6e5852fb73ff11412373d9399c58109",
+-    "blake2": "0357a97ce1f730b80aa7d499080a66b3a2a52380ef6251198f78d2570eafe8e0",
+-    "hmac": "b0b0b5e9da045fb2f00e46e1c609fd3fbcf1de2bcc5e2386cf07fa0ddde1fdf5",
++    "ec": "c27e0482741997492ec7dd999374781985ac85afbc1e07d0499e8987fb77c2f1",
++    "bignum": "e02e535935080209005d3d0846a9c6b081902b9eedbf68ca11d00dad6a326910",
++    "ct": "81ab5b487eab805af178cc608d17185d6b1504b0aebb0e16556f346db101aff7",
++    "mont": "ca77f02e913f78cf656fa5209210a0d1994d1b987337c40f01b6d7c329a54ec8",
++    "hmac": "ec22e52698c8ea3246b256b109999e89d6758c9565a6e57758dd498d00e7a0fe",
++    "sha256": "36a66545287e104362226de8de9f1d906550fd3d3c38a6f4bececc03b1211d92",
++    "sha512": "56a2b18fab5d1bdbb2a1359eccbb259c8868f72abf6e50d7bb803004beeed5d0",
++    "sha1": "1e02b09700ce7055de15371410fb62f947c9808ddc3d47f6d9b1f3f86a00b8fd",
++    "sha3": "4787e15ce75858ba5e97a8466cd48f199a71f387e138789dd8652b9e144b391f",
++    "md5": "b1aff0c93e353dfb35846cf11ac42181af6b1faa50339bd1afde5c4baf038bc5",
++    "blake2": "b03e36712b03944840cddbe51d5204c5da556dc647e5d15a74efcaa516abeef4",
+ }
+
+
+@@ -50,17 +47,9 @@ def stage(directory):
+         # module paths. Do not edit any algorithm, table or CPU feature test.
+         text = re.sub(r"^import (\w+);", lambda m: "import pv_"+m[1]+";" if m[1] in MODULES else m[0],
+                       text, flags=re.M)
+-        if name == "cpu":
+-            # Exactly these three arithmetic ABIs exist in pinned std.goose.
+-            for op in ("mul_wide", "add_carry", "sub_borrow"):
+-                symbol = f'"gslc_{op}"'
+-                if text.count(symbol) != 1:
+-                    raise ValueError("arithmetic ABI changed")
+-                text = text.replace(symbol, f'"gs_{op}"')
+-        else:
+-            if text.count("namespace bignum;") != 1 or "bignum::" in text:
+-                raise ValueError(f"check module namespace {name}")
+-            text = text.replace("namespace bignum;", "namespace publicverify;")
++        if text.count("namespace bignum;") != 1 or "bignum::" in text or "gslc_" in text:
++            raise ValueError(f"check module namespace {name}")
++        text = text.replace("namespace bignum;", "namespace publicverify;")
+         (directory/f"pv_{name}.goose").write_text(text)
+
+
+@@ -84,15 +73,6 @@ def select(directory):
+ """ + marker))
+
+
+-def words():
+-    mask = 2**64 - 1
+-    edges = [0, 1, 2, 2**32-1, 2**32, 2**63-1, 2**63, mask-1, mask]
+-    yield from product(edges, edges, [0, 1, 2, mask])
+-    rng = random.Random(20261219)
+-    for _ in range(256):
+-        yield tuple(rng.getrandbits(64) for _ in range(3))
+-
+-
+ def cases():
+     # RFC 6979 A.2.5, SHA-256, "sample". Public key and signature only.
+     pk = bytes.fromhex("04"
+@@ -140,14 +120,7 @@ def independent(key, digest, sig):
+
+ def vectors():
+     inputs, expected = bytearray(), bytearray()
+-    count = good = bad = 0
+-    mask = 2**64-1
+-    for a, b, carry in words():
+-        plus, minus = a+b+bool(carry), a-b-bool(carry)
+-        inputs += struct.pack("<IQQQ", 1, a, b, carry)
+-        expected += struct.pack("<6Q", (a*b) >> 64, a*b & mask, plus & mask,
+-                                plus >> 64, minus & mask, minus < 0)
+-        count += 1
++    good = bad = 0
+     for pk, digest, sig, ok in cases():
+         if independent(pk, digest, sig) != ok:
+             raise AssertionError("independent P-256 verdict differs from fixture")
+@@ -155,7 +128,7 @@ def vectors():
+         expected += bytes([ok, ok])
+         good += ok
+         bad += not ok
+-    return inputs+bytes(4), expected, (count, good, bad)
++    return inputs+bytes(4), expected, (good, bad)
+
+
+ def main():
+@@ -165,7 +138,7 @@ def main():
+     subprocess.run([sys.executable, ROOT/"tests/check-tools.py"], check=True)
+     subprocess.run([sys.executable, ROOT/"scripts/prepare.py"], check=True)
+     stage(BUILD)
+-    inputs, expected, (wide, good, bad) = vectors()
++    inputs, expected, (good, bad) = vectors()
+     source = BUILD/"verify_provider.goose"
+     shutil.copyfile(Path(__file__).with_suffix(".goose"), source)
+     module = source.with_suffix(".wasm")
+@@ -183,7 +156,7 @@ def main():
+                 pos = next((i for i, (x, y) in enumerate(zip(out, expected)) if x != y),
+                            min(len(out), len(expected)))
+                 raise AssertionError(f"{label} mismatch at output byte {pos}, length {len(out)}")
+-            print(f"PASS {opt} {label} wide={wide} valid={good} rejected={bad} 0.9.1/0.9.5")
++            print(f"PASS {opt} {label} valid={good} rejected={bad} 0.9.1/0.9.4")
+
+
+ if __name__ == "__main__":
+diff --git a/tests/test.py b/tests/test.py
+index cf9b83f..e975e01 100644
+--- a/tests/test.py
++++ b/tests/test.py
+@@ -217,7 +217,7 @@ def main():
+     parser = argparse.ArgumentParser()
+     parser.add_argument("--target", choices=["wasm32", "wasm64", "aot"], default="aot")
+     parser.add_argument("--profile", choices=["fast", "release"], default="release")
+-    parser.add_argument("--public-verify", action="store_true", help="evaluate the P-256 0.9.5 public verifier")
++    parser.add_argument("--public-verify", action="store_true", help="evaluate the P-256 0.9.4 public verifier")
+     options = parser.parse_args()
+     if options.public_verify and options.target != "aot":
+         parser.error("public verifier evaluation requires the direct AOT profile")

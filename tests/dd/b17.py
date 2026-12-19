@@ -1,5 +1,6 @@
 """Summarize a routed worker wall log. Timings alone cannot approve a change."""
 from itertools import product
+from math import isfinite
 from pathlib import Path
 import re
 from statistics import median
@@ -35,6 +36,9 @@ BUILDS = {B17: DIGEST, B18: LEAN, B19: SNAPSHOT, B20: SNAPSHOT}
 
 CELLS = list(product(("3B", "64KiB"), ("fresh", "reused")))
 ARMS = ("before", "goose", "curl")
+# Stock transport.c and the pinned DD curl.c, built independently with
+# Debian GCC 14.2.0-19. Check dynamic libraries separately on the run host.
+STOCK = "ddad051df552f67316ff606f1d1a6e9e0c7d54c2e7fb99474df5d41c9112bffb"
 FIELDS = ("first_ms", "wall50", "wall95", "cpu50", "cpu95", "peak_KiB")
 
 
@@ -61,7 +65,8 @@ def read(lines):
                     r"peak_kib_warmup_to_last=(\d+)\.\.(\d+)", next(lines))
                 assert first and row and first[2] == row[5]
                 values = tuple(map(float, (first[1], *row.groups()[:4], row[6])))
-                assert min(values) > 0 and values[1] <= values[2] and values[3] <= values[4]
+                assert all(isfinite(x) and x > 0 for x in values)
+                assert values[1] <= values[2] and values[3] <= values[4]
                 rows[(size, policy), name].append(values)
             for metric in ("wall", "cpu"):
                 assert re.fullmatch(rf"{metric} before-minus-goose median_ms=-?[0-9.]+ positive=\d+/24", next(lines))
@@ -87,7 +92,7 @@ def report(path):
     profile, rows = read(path.read_text().splitlines())
     print(path, profile, *FIELDS)
     guard = True
-    ahead = True
+    passed = 0
     for cell in CELLS:
         control, candidate, stock = (rows[cell, arm] for arm in ARMS)
         for name in ARMS:
@@ -95,15 +100,65 @@ def report(path):
         wins, delta = compare(candidate, control)
         faster, ratio = compare(candidate, stock)
         guard &= max(delta) < 1.05
-        ahead &= beats_stock(faster, ratio, delta)
+        passed += int(beats_stock(faster, ratio, delta))
         print("candidate vs control", *(f"{(r-1)*100:+.2f}%" for r in delta),
               f"both lower vs control {wins}/6 vs stock {faster}/6")
     print("5% regression guard", "clear" if guard else "reject",
-          "release latency target", "met" if profile == "release" and guard and ahead else "no win")
+          profile, f"cells meeting latency thresholds {passed}/{len(CELLS)}")
+
+
+def score(directory):
+    """Check a paired trial. No timing log can prove provenance or conformance."""
+    control = None
+    profiles = {}
+    candidates = set()
+    for profile in ("release", "fast"):
+        lines = (directory/f"{profile}-wall.txt").read_text().splitlines()
+        actual, rows = read(lines)
+        assert actual == profile
+        _, _, _, revision, digest, _, candidate, _, stock = next(
+            line for line in lines if line.startswith("profile ")).split()
+        assert revision in (B19, B20) and stock == STOCK
+        assert candidate not in (digest, stock) and candidate not in candidates
+        candidates.add(candidate)
+        if control is None:
+            control = revision
+        assert revision == control
+        profiles[profile] = rows
+    results = {}
+    for cell in CELLS:
+        before, candidate, stock = (profiles["release"][cell, arm] for arm in ARMS)
+        _, delta = compare(candidate, before)
+        pairs, ratios = compare(candidate, stock)
+        _, fast = compare(profiles["fast"][cell, "goose"], profiles["fast"][cell, "before"])
+        results[cell] = (beats_stock(pairs, ratios, delta), max(fast) < 1.05, pairs, ratios, delta, fast)
+    return results
+
+
+def gate(directory):
+    results = score(directory)
+    wins = 0
+    for cell, (release, fast, pairs, ratios, delta, check) in results.items():
+        wins += int(release and fast)
+        print(*cell, "paired", f"{pairs}/6", "release / stock", *(f"{v:.3f}" for v in ratios),
+              "release / control", *(f"{v:.3f}" for v in delta),
+              "fast / control", *(f"{v:.3f}" for v in check),
+              "pass" if release and fast else "miss")
+    print(f"{wins}/{len(CELLS)} workloads passed both timing gates. Conformance checked separately.")
+    return wins == len(CELLS)
 
 
 if __name__ == "__main__":
     if not __debug__ or len(sys.argv) < 2:
-        raise SystemExit("python3 -B tests/dd/b17.py WALL_LOG ... (assertions required)")
+        raise SystemExit("python3 -B tests/dd/b17.py WALL_LOG ... or --gate DIRECTORY (assertions required)")
+    if sys.argv[1] == "--gate":
+        if len(sys.argv) != 3:
+            raise SystemExit("give one directory with fast-wall.txt and release-wall.txt")
+        try:
+            ok = gate(Path(sys.argv[2]))
+        except (OSError, KeyError, ValueError, AssertionError, StopIteration) as error:
+            print("Incomplete, invalid or unpinned B17 timing pair", type(error).__name__, file=sys.stderr)
+            raise SystemExit(2)
+        raise SystemExit(0 if ok else 1)
     for file in sys.argv[1:]:
         report(Path(file))

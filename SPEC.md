@@ -2819,3 +2819,20 @@ before comparing. Use separate disposable profiles and preserve guard
 pages. [The isolated result](docs/benchmarks/b30/README.md) cannot
 authorize a default or substitute for B17. Require a disjoint training
 set and paired full-worker results before promoting any PGO setting.
+
+### B31 portable verification and paired timing decision
+
+The [portable trial](docs/benchmarks/b31/README.md) applies B20's
+public-input boundary to the 0.9.4 API. That version uses no CPU
+adapter. Preserve independent verification, issuer and transcript
+checks, record handling and rejection on any invalid signature.
+
+For a new trial against the selected B19 worker, put the two complete
+wall logs in one directory as `release-wall.txt` and `fast-wall.txt`.
+Run `python3 -B tests/dd/b17.py --gate DIRECTORY`. Both files must use
+the same control revision, B19 or its identical B20 default. Require
+distinct candidate binaries, the pinned stock transport and all B17
+cells. Exit 0 requires all four release wins and all fast regression
+checks. Exit 1 reports a measured miss and exit 2 invalid evidence.
+This offline decision covers timings only. Verify tool and dynamic
+library versions, source identity, behavior and safety independently.
