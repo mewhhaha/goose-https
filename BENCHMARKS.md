@@ -1,5 +1,11 @@
 # Local HTTPS measurements
 
+## B32 cold launch with outlining
+
+[Outlining on the staged server](docs/benchmarks/b28/README.md#b32-outlined-server-build)
+reduced executable size. None of 24 cold interpreted launches, including
+the controls, returned a first reply in three seconds.
+
 ## B31 portable verifier and paired score
 
 [The 0.9.4 trial](docs/benchmarks/b31/README.md) improved fresh release

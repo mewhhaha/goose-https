@@ -1,0 +1,53 @@
+diff --git a/tests/dd/launch_profile.py b/tests/dd/launch_profile.py
+index c214c4a..1b044fe 100644
+--- a/tests/dd/launch_profile.py
++++ b/tests/dd/launch_profile.py
+@@ -144,7 +144,14 @@ def main():
+         if not args.untraced:
+             instrument(entry)
+         server = compile_server(args.profile, entry, "boot-profile")
+-        print("interpreted server", args.profile, sha256(server.read_bytes()).hexdigest())
++        outlined = compile_server(args.profile, entry, "boot-outline", outline=True)
++        for arm in (server, outlined):
++            print("interpreted server", args.profile, arm.name, sha256(arm.read_bytes()).hexdigest())
++        assert sha256(server.read_bytes()).digest() != sha256(outlined.read_bytes()).digest()
++        if args.untraced:
++            pin = Path(__file__).resolve().parents[2]/"docs/benchmarks/b28"/(args.profile+".txt")
++            hashes = [line.split()[3] for line in pin.read_text().splitlines() if line.startswith("interpreted server ")]
++            assert len(hashes) == 2 and hashes[-1] == sha256(server.read_bytes()).hexdigest()
+         subprocess.run(["/usr/bin/python3", "-B", Path(__file__).with_name("images.py"), entry.parent, work],
+                        check=True, timeout=120)
+         image = (work/"first-version").read_bytes()
+@@ -152,7 +159,10 @@ def main():
+         key, public = issuer(work, "first.key")
+         policy = Policy(11, public, sign(key, (work/"ca.pem").read_bytes(), 11))
+         for index in range(args.rounds):
+-            launch_once(ev, work/str(index), writer, server, image, policy, index+1, not args.untraced)
++            order = (server, outlined) if index % 2 == 0 else (outlined, server)
++            for arm in order:
++                launch_once(ev, work/f"{index}-{arm.name}", writer, arm, image, policy, index+1,
++                            not args.untraced)
+
+
+ if __name__ == "__main__":
+diff --git a/tests/dd/server_build.py b/tests/dd/server_build.py
+index d246220..0c92407 100644
+--- a/tests/dd/server_build.py
++++ b/tests/dd/server_build.py
+@@ -88,13 +88,14 @@ def outbound(src):
+         (src / name).write_text(text)
+
+
+-def compile_server(profile, entry, name="event-https"):
++def compile_server(profile, entry, name="event-https", *, outline=False):
+     subprocess.run([sys.executable, ROOT / "tests/check-tools.py"], check=True)
+     opt = "-O0" if profile == "fast" else "-O2"
+     binary = BUILD / (name+"-"+profile)
+     wasm = binary.with_suffix(".wasm")
+     begin = time.perf_counter()
+-    subprocess.run([GOOSEW, entry, "--target", "wasm-direct", "--no-daemon",
++    options = ["--wasm-outline"] if outline else []
++    subprocess.run([GOOSEW, entry, *options, "--target", "wasm-direct", "--no-daemon",
+                     "--wasm-memory64", "--wasm-max-pages", "1048576", opt, "-o", wasm],
+                    check=True, timeout=240)
+     middle = time.perf_counter()

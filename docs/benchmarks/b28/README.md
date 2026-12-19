@@ -93,3 +93,40 @@ That stock trust oracle used OpenSSL 3.5.10. B17 uses 3.5.7.
 These local checks exclude hosted CI, live deployment SQL, production
 trust and time, platform durability and independent security review.
 Keep the [release gates](../../../VERIFICATION.md) open.
+
+## B32 outlined server build
+
+On 2026-12-19 we checked whether the worker's existing compiler flag
+`--wasm-outline` also helps the larger staged DD server. The
+[paired change](outline.diff) compiles both servers from one staged
+tree and verifies the B28 control hash. Each pair starts in alternating
+order. Each launch has fresh disposable authority state, the same
+two-worker image and two checked responses, followed by server join.
+This uses the ordinary signed grant for diagnostics. None of the 24
+launches produced a first reply within 3 s. The actual partition gate
+above stays blocked.
+
+| Interpreted launch | Build | ELF bytes | Ready p50 / p95, ms | Through first reply p50 / p95, ms |
+| --- | --- | ---: | ---: | ---: |
+| [Release](outline-release.txt) | Current | 61,399,340 | 2,451 / 3,224 | 3,338 / 4,185 |
+| Release | Outlined | 46,571,820 | 2,361 / 2,682 | 3,371 / 3,665 |
+| [Fast](outline-fast.txt) | Current | 20,823,324 | 3,648 / 3,661 | 4,950 / 5,013 |
+| Fast | Outlined | 18,525,468 | 3,415 / 4,067 | 4,499 / 5,433 |
+
+The p95 is the maximum of six launches per arm. Outlining reduced
+binary size but improved first reply time in only two release pairs
+and four fast pairs. Keep the server flags unchanged. These runs
+carry no stock or warm transport score. Build times in the logs are
+single observations.
+
+Reproduce in a disposable checkout with the same direct tools and
+vendored inputs. The measured base was
+`b2a82c86697c8cb99f21003ed832d12a1d5970c5`.
+
+```sh
+set -eu
+patch --batch --forward --fuzz=0 -p1 < docs/benchmarks/b28/outline.diff
+for profile in release fast; do
+  python3 -B tests/dd/launch_profile.py --profile "$profile" --untraced --rounds 6
+done
+```

@@ -1,0 +1,16 @@
+server release goosew 10.648 wtime-aot including linker 16.626 seconds 61399340 bytes
+server release goosew 8.726 wtime-aot including linker 12.433 seconds 46571820 bytes
+interpreted server release boot-profile-release 1d654c2900c7a93c9ea6e1728918f22f53d4d3ec0ba896bd3939d15da9242883
+interpreted server release boot-outline-release a424236b980d9e5c9bec0549b1de9e03bb0a801106a2354e2b01c8f83bf3660a
+launch 1 boot-profile-release traced False ms ready=2370.045 first=3203.355 first_request=833.310 second_request=20.889
+launch 1 boot-outline-release traced False ms ready=2371.960 first=3443.753 first_request=1071.793 second_request=19.750
+launch 2 boot-outline-release traced False ms ready=2338.559 first=3097.867 first_request=759.308 second_request=11.820
+launch 2 boot-profile-release traced False ms ready=2314.121 first=3082.327 first_request=768.206 second_request=24.341
+launch 3 boot-profile-release traced False ms ready=2271.825 first=3051.923 first_request=780.098 second_request=17.257
+launch 3 boot-outline-release traced False ms ready=2350.465 first=3297.373 first_request=946.908 second_request=22.250
+launch 4 boot-outline-release traced False ms ready=2536.400 first=3665.266 first_request=1128.867 second_request=17.355
+launch 4 boot-profile-release traced False ms ready=3223.584 first=4185.076 first_request=961.492 second_request=25.241
+launch 5 boot-profile-release traced False ms ready=2633.271 first=3581.708 first_request=948.438 second_request=24.442
+launch 5 boot-outline-release traced False ms ready=2180.463 first=3003.579 first_request=823.116 second_request=14.590
+launch 6 boot-outline-release traced False ms ready=2681.724 first=3533.039 first_request=851.315 second_request=12.075
+launch 6 boot-profile-release traced False ms ready=2531.735 first=3472.176 first_request=940.441 second_request=21.161

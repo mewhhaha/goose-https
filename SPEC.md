@@ -2836,3 +2836,11 @@ cells. Exit 0 requires all four release wins and all fast regression
 checks. Exit 1 reports a measured miss and exit 2 invalid evidence.
 This offline decision covers timings only. Verify tool and dynamic
 library versions, source identity, behavior and safety independently.
+
+### B32 cold launch with outlining
+
+Use the [paired B28 controls](docs/benchmarks/b28/README.md#b32-outlined-server-build)
+to distinguish executable size from time to first service. Keep the
+original control hashes and run six pairs in alternating order. Require
+both responses and joined retirement on each process. Keep authority
+deadlines and the B17 warm path separate from this build comparison.
