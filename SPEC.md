@@ -2852,3 +2852,12 @@ executable hashes, including the independent stock arm. Retain the same
 sample counts, checks and scheduling. A calibration must be excluded from
 the adoption decision. [The receive trial and calibration](docs/benchmarks/b33/README.md)
 provide distinct rejection cases for a missed target and an identical build.
+
+### B34 isolated provider linking
+
+Use [single-operation probes](docs/benchmarks/b34/README.md) to
+disambiguate the first link error of a full provider. Require exactly one
+reachable provider import of the pinned type in each such module. Verify
+the rejected symbol by name. Never execute synthetic helper modules.
+Keep runtime vectors and their independent oracle on complete providers.
+An unsupported link cannot count as a vector pass or a timed result.

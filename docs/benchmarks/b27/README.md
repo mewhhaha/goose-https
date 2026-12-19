@@ -33,7 +33,8 @@ The independent feature probe stopped at `gslc_cpu_crypto`. The
 independent bulk probe stopped at `gslc_gcm_blocks`. Each probe imports
 only its named provider function. The full module stops at the feature
 query, so individual linker failures for the other eight entries are
-**unverified**. The list describes these vector modules only.
+unverified by B27. [B34](../b34/README.md) later checked each import
+independently. The list describes these vector modules only.
 
 A usable provider must expose a compatible upstream portable entry point
 or support every reachable operation in a reviewed direct runtime.

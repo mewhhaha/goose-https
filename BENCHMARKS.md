@@ -1,5 +1,11 @@
 # Local HTTPS measurements
 
+## B34 accelerated record dependency
+
+[All ten provider imports](docs/benchmarks/b34/README.md) failed
+independent direct links in both host modes and profiles. The shipped
+record checks passed. An accelerated result remains unavailable.
+
 ## B33 receive setup and host variation
 
 [Copying an immutable zero buffer](docs/benchmarks/b33/README.md)

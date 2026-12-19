@@ -49,7 +49,7 @@ def inputs(stage, source):
     (stage/"bulk.goose").write_text(BLOCKS)
 
 
-def probe(stage, compiler, tools, opt, *, shipped, portable, bundled=False, audit=False):
+def probe(stage, compiler, tools, opt, *, shipped, portable, bundled=False, audit=False, link_each=False):
     expected = AESGCM(bytes(range(32))).encrypt(bytes(range(32, 44)),
         bytes(range(256))*64 + b"\x17", bytes.fromhex("1703034011"))
     shutil.copyfile(Path(__file__).with_name("provider.goose"), stage/"provider.goose")
@@ -65,6 +65,13 @@ def probe(stage, compiler, tools, opt, *, shipped, portable, bundled=False, audi
         (stage/"portable.goose").write_text(harness.replace(
             marker, "    bignum::aes_soft_only = true;\n" + marker))
         cases.append("portable")
+    isolated = ()
+    if link_each and not shipped:
+        if not audit:
+            raise ValueError("single-import probes require type checks")
+        import provider_imports
+        isolated = provider_imports.isolate(stage)
+        cases.extend(isolated)
     for case in cases:
         module = stage / (case + ".wasm")
         subprocess.run([compiler, stage/(case+".goose"), "--target", "wasm-direct",
@@ -84,12 +91,13 @@ def probe(stage, compiler, tools, opt, *, shipped, portable, bundled=False, audi
                 error = result.stderr + result.stdout
                 symbol = re.search(r'import "env"::"(gslc_[a-z0-9_]+)" .*is not supported', error)
                 if (shipped or result.returncode != 4 or not symbol or
-                    (case in ("feature", "portable") and symbol[1] != "gslc_cpu_crypto") or
+                    (case in isolated and symbol[1] != case) or
+                    (case in ("provider", "feature", "portable") and symbol[1] != "gslc_cpu_crypto") or
                     (case == "bulk" and symbol[1] != "gslc_gcm_blocks")):
                     raise RuntimeError(label + " " + error)
                 print("BLOCKED", label, error.strip())
                 blocked = True
-            elif case == "bulk":
+            elif case == "bulk" or case in isolated:
                 print("LINK ONLY", label)  # reachability check uses synthetic state
             else:
                 output = subprocess.check_output([binary], timeout=10)
@@ -112,13 +120,16 @@ def main():
     parser.add_argument("--portable", action="store_true",
                         help="also try 0.9.5's built-in software-only comparison mode")
     parser.add_argument("--imports", action="store_true", help="check the reachable typed provider imports")
+    parser.add_argument("--link-each", action="store_true", help="link each typed provider import separately")
     parser.add_argument("--bundled-host", action="store_true", help="request goosew's bundled Wasm host mode")
     args = parser.parse_args()
+    if args.link_each and not args.imports:
+        parser.error("--link-each requires --imports")
     if args.imports:
         import provider_imports
         print("compiler host mode", "bundled" if args.bundled_host else "default")
         provider_imports.report()
-    flags = dict(portable=args.portable, bundled=args.bundled_host, audit=args.imports)
+    flags = dict(portable=args.portable, bundled=args.bundled_host, audit=args.imports, link_each=args.link_each)
     subprocess.run([sys.executable, ROOT/"tests/check-tools.py"], check=True)
     subprocess.run([sys.executable, ROOT/"scripts/prepare.py"], check=True)
     blocked = False
