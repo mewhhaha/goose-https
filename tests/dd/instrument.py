@@ -22,6 +22,10 @@ TIMES += ("open_tag", "open_ctr")
 FRAME = struct.Struct(f"<{len(TIMES)+len(COUNTS)}Q")
 
 
+PUBLIC_TIMES = TIMES + ("ca_joint_mul", "cv_joint_mul")
+PUBLIC_FRAME = struct.Struct(f"<{len(PUBLIC_TIMES)+len(COUNTS)}Q")
+
+
 def surround(text, marker, before, after):
     if text.count(marker) != 1:
         raise ValueError(f"check timing boundary {marker}")
@@ -37,8 +41,8 @@ def measure_signature(text, marker, key):
                     f"if costs::phase == 2 {{ costs::cv_{key} += clock_ns() - {tick}; }}")
 
 
-def signatures(build):
-    for module, points in {
+def signatures(build, public_verify):
+    stages = {
         "ec": {
             "decode": ("let q, okq = ec_decode(c, pk);", "let s, oks = ec_scalar(c, sig[c.len..]);"),
             "scalars": ("let e = nreduce(c, ec_bits2int(c, digest)[..]);", "let g = ec_generator(c);"),
@@ -50,10 +54,20 @@ def signatures(build):
             "curve": ("let curve = curve_of_key(key_cert.key_type);",),
             "der": ("let raw, okd = bignum::ecdsa_sig_from_der(curve, sig);",),
         },
-    }.items():
+    }
+    if public_verify:
+        # This upstream verifier has one joint multiplication. Do not
+        # attribute that span to either of the original two operations.
+        baseline = stages.pop("ec")
+        stages["pv_ec"] = {
+            "decode": baseline["decode"],
+            "scalars": (baseline["scalars"][0], "let u2 = nmul(c, r[..], w[..]);"),
+            "joint_mul": ("let pt = ec_mul2_vartime(c, u1[..], q, u2[..]);",),
+        }
+    for module, points in stages.items():
         path = build / (module + ".goose")
         text = path.read_text().replace("import std;", "import std;\nimport costs;\nimport os;")
-        if module == "ec":
+        if module in ("ec", "pv_ec"):
             marker = "    if sig.len != 2 * c.len { return false; }\n    let q, okq = ec_decode(c, pk);"
             text = surround(text, marker,
                             "if costs::phase == 1 { costs::ca_checks++; } "
@@ -73,16 +87,16 @@ def signatures(build):
         path.write_text(text)
 
 
-def stage(build, *, reparse, borrow=False):
+def stage(build, *, reparse, borrow=False, public_verify=False):
     # Generate both sides of the fixed-width frame from the same ordered schema.
-    counters = TIMES + COUNTS
+    counters = (PUBLIC_TIMES if public_verify else TIMES) + COUNTS
     template = Path(__file__).with_name("costs.goose").read_text()
     (build / "costs.goose").write_text(template.replace(
         "// DECLARE", "\n".join(f"var {key}: i64 = 0;" for key in counters)).replace(
         "// WRITE", "\n".join(f"binary::write_u64le(frame, {key} as u64); {key} = 0;"
                               for key in counters)))
 
-    signatures(build)
+    signatures(build, public_verify)
     # Time the existing provider calls only in disposable --costs builds.
     # No per-block clocks and no input or key material in the report.
     provider = build / "gcm.goose"

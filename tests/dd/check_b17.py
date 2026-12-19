@@ -3,7 +3,7 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 
 from hotspots import summarize
-from b17 import ARMS, B18, CELLS, beats_stock, read, compare
+from b17 import ARMS, B18, B19, CELLS, beats_stock, read, compare
 
 
 def check():
@@ -92,6 +92,42 @@ def check():
                 except (AssertionError, KeyError, ValueError):
                     continue
                 raise AssertionError("accepted inconsistent trust or record accounting")
+
+    # The fresh gains are real in these samples. Do not lose the fast
+    # reuse regression or silently attribute a joint span to two calls.
+    trial = evidence.parent / "b20"
+    for profile in ("fast", "release"):
+        lines = (trial/f"{profile}-wall.txt").read_text().splitlines()
+        assert lines[0].split()[3] == B19
+        mode, results = read(lines)
+        assert mode == profile
+        guard = True
+        for cell in CELLS:
+            baseline, candidate, stock = (results[cell, arm] for arm in ARMS)
+            both, ratios = compare(candidate, baseline)
+            guard &= max(ratios) < 1.05
+            if cell[1] == "fresh":
+                assert both == 6 and max(ratios) < 0.60
+            if profile == "fast" and cell == ("3B", "reused"):
+                assert ratios[1] > 1.4
+            assert compare(candidate, stock)[0] == 0
+        assert guard == (profile == "release")
+        source = trial/f"{profile}-trace.txt"
+        data = source.read_text()
+        assert data.splitlines()[0].split()[3] == B19
+        summarize(source)
+        with TemporaryDirectory() as work:
+            path = Path(work)/"broken.txt"
+            for bad in (data.replace("ca_joint_mul=", "ca_generator_mul=", 1),
+                        data.replace("cv_joint_mul=0.000", "cv_joint_mul=1.000", 1),
+                        data.replace("ca_checks=1.0", "ca_checks=0.0", 1),
+                        data.replace("trust_io=0.000", "trust_io=1.000", 1)):
+                path.write_text(bad)
+                try:
+                    summarize(path)
+                except (AssertionError, KeyError, ValueError):
+                    continue
+                raise AssertionError("accepted inconsistent public-verifier evidence")
 
 
 if __name__ == "__main__":

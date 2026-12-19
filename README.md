@@ -29,6 +29,11 @@ mixed, including a 4.2% p95 increase for 3 B. The [profiling results](BENCHMARKS
 show what still dominates each request. The [fast staged server check](docs/benchmarks/b19/README.md#local-conformance-and-cold-server-limitation)
 remains blocked on cold startup under a three-second lease.
 
+A [separate P-256 trial](docs/benchmarks/b20/README.md) cut fresh release
+latency by 51% at 3 B and 41% at 64 KiB against its paired B19 build. It
+failed the fast 3 B reuse p95 gate and still lost to stock in every cell.
+The charts below retain the selected worker.
+
 Each column shows the median of six release rounds for p50 and p95 separately.
 Lower is better. The charts start at zero and use different time scales.
 Reuse is opt-in and limited to one owner. Streaming does not opt into reuse.

@@ -217,13 +217,20 @@ def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--target", choices=["wasm32", "wasm64", "aot"], default="aot")
     parser.add_argument("--profile", choices=["fast", "release"], default="release")
+    parser.add_argument("--public-verify", action="store_true", help="evaluate the P-256 0.9.5 public verifier")
     options = parser.parse_args()
+    if options.public_verify and options.target != "aot":
+        parser.error("public verifier evaluation requires the direct AOT profile")
     target = options.target
     if target == "aot":
         subprocess.run([sys.executable, ROOT / "tests/check-tools.py"], check=True)
     else:
         print("NOT RUN required Linux x64 AOT gate (secondary target selected)", flush=True)
     subprocess.run([sys.executable, "-B", ROOT / "scripts/prepare.py"], check=True)
+    if options.public_verify:
+        sys.path.insert(0, str(ROOT / "tests/dd"))
+        import verify_provider
+        verify_provider.select(BUILD)
     subprocess.run(compile_test("protocol", target, options.profile), timeout=10, check=True)
     subprocess.run(compile_test("crypto", target, options.profile), timeout=20, check=True)
     command = compile_test("client", target, options.profile)

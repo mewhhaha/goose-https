@@ -81,7 +81,7 @@ def linker(stage, opt, *, probe=False, bindings=None, large=False):
     return driver
 
 
-def build(profile, name="worker", *, costs=False, control=None, cuts=False):
+def build(profile, name="worker", *, costs=False, control=None, cuts=False, public_verify=False):
     subprocess.run([sys.executable, ROOT / "tests/check-tools.py"], check=True)
     subprocess.run([sys.executable, ROOT / "scripts/prepare.py"], check=True)
     original_json = costs and name == "dd_managed" and control == "original-json"
@@ -116,6 +116,12 @@ def build(profile, name="worker", *, costs=False, control=None, cuts=False):
     if cuts:
         assert name == "state"
         binary = binary.with_name(binary.name + "-cuts")
+    if public_verify:
+        if control is not None or name not in ("bench_worker", "worker", "dd_pool", "dd_serial", "dd_managed"):
+            raise ValueError("public-verifier evaluation requires a supported test worker")
+        import verify_provider
+        verify_provider.select(BUILD)
+        binary = binary.with_name(binary.name + "-p256-095")
     if original_json:
         binary = binary.with_name(binary.name + "-original-json")
     elif probe and control == "borrow":
@@ -144,7 +150,7 @@ def build(profile, name="worker", *, costs=False, control=None, cuts=False):
         if not probe:
             raise ValueError("cost instrumentation requires bench_worker")
         import instrument
-        instrument.stage(BUILD, reparse=control == "reparse", borrow=control == "borrow")
+        instrument.stage(BUILD, reparse=control == "reparse", borrow=control == "borrow", public_verify=public_verify)
         binary = binary.with_name(binary.name + "-costs")
     module = binary.with_suffix(".wasm")
     opt = "-O0" if profile == "fast" else "-O2"

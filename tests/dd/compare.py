@@ -102,7 +102,7 @@ def expected_worker(ref):
                 body_b64=base64.b64encode(ref.body).decode())
 
 
-def compare(binary, directory, profile):
+def compare(binary, directory, profile, *, public_verify=False):
     (directory / "trust").mkdir()
     # Even a TCP connect without a ClientHello would fail the listener check.
     for url, rules in [(URL, ""), (URL, "fixture.test:443\n"), (URL, "other.test\n"),
@@ -191,7 +191,7 @@ def compare(binary, directory, profile):
         results = list(pool.map(lambda _: worker(binary, directory, FIXED), range(8)))
     assert results == [expected] * 8
     print("ok eight isolated workers, four concurrent processes")
-    slots(build(profile, "dd_pool"), directory, payload(), expected)
+    slots(build(profile, "dd_pool", public_verify=public_verify), directory, payload(), expected)
     print("NOT RUN DD event loop, live DNS, shared-memory threads, WASI hosts")
 
 
@@ -200,13 +200,14 @@ def main():
         raise SystemExit("Tests require Python assertions")
     parser = argparse.ArgumentParser()
     parser.add_argument("--profile", choices=["fast", "release"], default="release")
+    parser.add_argument("--public-verify", action="store_true", help="evaluate the P-256 0.9.5 public verifier")
     options = parser.parse_args()
-    binary = build(options.profile)
+    binary = build(options.profile, public_verify=options.public_verify)
     build_reference()
     with tempfile.TemporaryDirectory() as tmp:
         directory = Path(tmp)
         certificates(directory)
-        compare(binary, directory, options.profile)
+        compare(binary, directory, options.profile, public_verify=options.public_verify)
 
 
 if __name__ == "__main__":

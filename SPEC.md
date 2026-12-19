@@ -2686,3 +2686,24 @@ key agreement or WebCrypto. Require independent input classification,
 side-channel, algorithm, compiler and provider review, including the TLS
 transcript, before any default change. Passing vectors demonstrates
 interoperability on those inputs only.
+
+#### B20 DD worker experiment
+
+Only `--public-verify` in the [TLS tests](tests/test.py) and the DD
+compare, serial, managed and distro tests, or `--compare-p256` in
+[persistent.py](tests/dd/persistent.py), select the staged call site.
+Check the X.509 source hash first. Keep 0.9.1 strict DER decoding, route
+only P-256 with 32, 48 or 64 byte digests to the candidate, and propagate
+failure immediately. All other inputs retain their original verifier.
+Keep chain construction, host, usage, clock, signature scheme, AEAD,
+key shares, response bounds, revocation, cancellation and no replay intact.
+Keep the public verifier out of consumer defaults and ordinary builds.
+
+For a fresh fixture handshake require one CA signature check and one
+CertificateVerify. Require neither on a reused request in the same valid
+lease. Trace the new joint multiplication separately. Keep the existing
+B19 binary hashes, full CA source comparison, independent stock build and
+[B17 decision rule](#b17-runtime-performance-target). Run
+[all commands and check the raw logs](docs/benchmarks/b20/README.md).
+The recorded fast reuse p95 failed the guard. Reject this trial for default
+selection regardless of fresh performance. Independent review remains open.

@@ -64,6 +64,26 @@ def stage(directory):
         (directory/f"pv_{name}.goose").write_text(text)
 
 
+def select(directory):
+    """Explicit test worker only. Fail on any unreviewed call-site change."""
+    path = directory/"x509.goose"
+    if sha256(path.read_bytes()).hexdigest() != "a8737f6d601ad4d53b41379089921370195835c76c963fbc18d39ad0e24463a8":
+        raise ValueError("review X.509 dispatch before selecting another verifier")
+    stage(directory)
+    source = path.read_text()
+    marker = "        return if bignum::ecdsa_verify_digest(curve, kb, digest, raw) { OK } else { ERR_BAD_SIGNATURE };"
+    if source.count(marker) != 1 or source.count("import ec;") != 1:
+        raise ValueError("missing ECDSA dispatch")
+    # Keep original strict DER parsing and key checks. An unsuccessful
+    # verification is terminal. Do not retry with another implementation.
+    path.write_text(source.replace("import ec;", "import ec;\nimport pv_ec;").replace(marker, """
+        if key_cert.key_type == KEY_EC_P256 && (digest.len == 32 || digest.len == 48 || digest.len == 64) {
+            let public_curve = publicverify::p256();
+            return if publicverify::ecdsa_verify_digest(public_curve, kb, digest, raw) { OK } else { ERR_BAD_SIGNATURE };
+        }
+""" + marker))
+
+
 def words():
     mask = 2**64 - 1
     edges = [0, 1, 2, 2**32-1, 2**32, 2**63-1, 2**63, mask-1, mask]

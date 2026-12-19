@@ -22,6 +22,15 @@ LEAN = {
     ("release", True): "4722833e9058d0f9b1e64df473d560b0b42a986122d4d610b39773759f019d5a",
 }
 
+B19 = "be2e630ba02a1b2e87ad060c84818ca4e954e4ff"
+SNAPSHOT = {
+    ("fast", False): "5cf75e42511e90e046ceea68ec9da2595609fdae35df5794392ff9a2fc75ef4b",
+    ("fast", True): "38e893279c332f63fce589407f8a3370c235c6c18995fb4d9e6f039aa5bd37ff",
+    ("release", False): "050d31230696cd8c63c73f1d50748fd64e414a6328f1d630afe641e7880362d6",
+    ("release", True): "a5a40d18be36b96f027684d96ec634bb2ef668a51e2c8cc9cd01c0e6da545556",
+}
+BUILDS = {B17: DIGEST, B18: LEAN, B19: SNAPSHOT}
+
 CELLS = list(product(("3B", "64KiB"), ("fresh", "reused")))
 ARMS = ("before", "goose", "curl")
 FIELDS = ("first_ms", "wall50", "wall95", "cpu50", "cpu95", "peak_KiB")
@@ -32,7 +41,7 @@ def read(lines):
     lines = iter(lines)
     identity = next(line for line in lines if line.startswith("profile "))
     _, profile, ref, commit, digest, arm, candidate, stock, curl = identity.split()
-    hashes = {B17: DIGEST, B18: LEAN}[commit]
+    hashes = BUILDS[commit]
     assert (ref, digest, arm, stock) == ("control", hashes[profile, False], "candidate", "curl")
     assert all(re.fullmatch("[0-9a-f]{64}", value) for value in (candidate, curl))
     rows = {(cell, arm): [] for cell in CELLS for arm in ARMS}

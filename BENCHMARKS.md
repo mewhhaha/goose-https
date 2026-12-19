@@ -1,5 +1,15 @@
 # Local HTTPS measurements
 
+## B20 public signature verification
+
+The [opt-in P-256 trial](docs/benchmarks/b20/README.md) cut both fresh
+release p50s and p95s in all six paired rounds. The stock worker remained
+faster on every workload. The fast 3 B reuse p95 rose from 1.390 to
+1.959 ms. That failed the guard, so this path remains test-only.
+The [provider qualification](SPEC.md#b20-public-p-256-verification) runs
+the original and newer public verifiers on the same independent vectors.
+Private operations, record protection and the original worker are unchanged.
+
 ## B19 exact CA file comparison
 
 **Stock DD still leads all four workloads.** The new trusted worker

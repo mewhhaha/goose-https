@@ -5,14 +5,14 @@ import re
 from statistics import median
 import sys
 
-from b17 import B17, B18, DIGEST, LEAN, CELLS
+from b17 import B18, B19, BUILDS, CELLS
 
 
 def summarize(path):
     lines = path.read_text().splitlines()
     start = next(i for i, line in enumerate(lines) if line.startswith("profile "))
     _, profile, ref, commit, digest, candidate, worker_sha, stock, curl_sha = lines[start].split()
-    hashes = {B17: DIGEST, B18: LEAN}[commit]
+    hashes = BUILDS[commit]
     assert (ref, digest, candidate, stock) == ("control", hashes[profile, True], "candidate", "curl")
     assert all(re.fullmatch("[0-9a-f]{64}", v) for v in (worker_sha, curl_sha))
     groups = {(arm, cell): [] for arm in ("before", "goose") for cell in CELLS}
@@ -42,15 +42,19 @@ def summarize(path):
                 assert all(math.isfinite(v) and v >= 0 for v in row.values())
                 assert row["trust_read"] > 0 and row["open_aead"] > 0
                 assert (row["chain_sig"] > 0) == (row["cert_verify"] > 0) == (cell[1] == "fresh")
-                if commit == B18:
-                    # Only the candidate times the complete file check inside
-                    # the host. A hit does not materialize a second PEM.
+                if commit in (B18, B19):
+                    # B19 and newer check all bytes without a second PEM.
                     assert row["trust_match"] > 0
-                    if arm == "goose":
+                    if arm == "goose" or commit == B19:
                         assert row["trust_io"] == row["trust_fill"] == 0
                     else:
                         assert min(row["trust_io"], row["trust_fill"]) > 0
-                if arm == "goose" or commit == B18:
+                if commit == B19:
+                    suffixes = ("joint_mul",) if arm == "goose" else ("generator_mul", "peer_mul")
+                    for phase in ("ca", "cv"):
+                        for suffix in suffixes:
+                            assert (row[phase+"_"+suffix] > 0) == (cell[1] == "fresh")
+                if arm == "goose" or commit in (B18, B19):
                     # Component medians need not sum to the median total.
                     assert 0 < row["open_tag"] <= row["open_aead"]
                     assert 0 < row["open_ctr"] <= row["open_aead"]
@@ -68,6 +72,8 @@ def report(path):
             samples = groups[arm, cell]
             keys = ("trust_read", "trust_io", "trust_match", "setup", "chain_sig",
                     "cert_verify", "open_aead", "framing", "poll", "io")
+            if "ca_joint_mul" in samples[0]:
+                keys += ("ca_joint_mul", "cv_joint_mul")
             if "open_tag" in samples[0]:
                 keys += ("open_tag", "open_ctr")
             print(*cell, arm, *(f"{k}={median(s[k] for s in samples):.3f}" for k in keys))

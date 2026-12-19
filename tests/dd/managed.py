@@ -446,7 +446,9 @@ if __name__ == "__main__":
         raise SystemExit("Tests require assertions")
     parser = argparse.ArgumentParser()
     parser.add_argument("--profile", choices=("fast", "release"), required=True)
-    binary = build(parser.parse_args().profile, "dd_managed")
+    parser.add_argument("--public-verify", action="store_true", help="evaluate the P-256 0.9.5 public verifier")
+    options = parser.parse_args()
+    binary = build(options.profile, "dd_managed", public_verify=options.public_verify)
     build_reference()
     with tempfile.TemporaryDirectory() as tmp:
         directory = Path(tmp)

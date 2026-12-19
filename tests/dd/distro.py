@@ -34,7 +34,9 @@ def main():
         raise SystemExit("Tests require Python assertions")
     parser = argparse.ArgumentParser()
     parser.add_argument("--profile", choices=["fast", "release"], required=True)
-    profile = parser.parse_args().profile
+    parser.add_argument("--public-verify", action="store_true", help="evaluate the P-256 0.9.5 public verifier")
+    options = parser.parse_args()
+    profile = options.profile
     files, parts, pem = package()
     der_entries = [ssl.PEM_cert_to_DER_cert(p.decode("ascii")) for p in parts]
     # OpenSSL independently reports which anchors are already expired.
@@ -62,7 +64,7 @@ def main():
         if result.stderr or result.stdout != b"".join(der_entries):
             raise RuntimeError("missing, reordered or altered DER in installed snapshot")
     print(f"ok {profile} all {len(parts)} packaged CA entries retained, expired", expired)
-    worker_binary = build(profile)
+    worker_binary = build(profile, public_verify=options.public_verify)
     build_reference()
     with tempfile.TemporaryDirectory() as tmp:
         directory = Path(tmp)
@@ -76,7 +78,8 @@ def main():
         print("ok strict import clock window, inclusive boundaries and reuse")
         (directory / "trust").mkdir()
         bundle.installed(worker_binary, directory, worker, expected_worker, distro=pem)
-        rotation.check(worker_binary, build(profile, "dd_pool"), directory, payload(), worker, expected_worker, pem)
+        pool = build(profile, "dd_pool", public_verify=options.public_verify)
+        rotation.check(worker_binary, pool, directory, payload(), worker, expected_worker, pem)
     print("ok pinned package, controlled chains and stock libcurl on loopback")
 
 
