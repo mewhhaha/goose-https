@@ -159,6 +159,52 @@ def check():
                     assert compare(candidate, stock)[1][0] > 1
                 assert guard == (cpu == "cpu2" and profile == "release")
 
+    # B22 changes only the candidate toolchain with either verifier.
+    # B23 combines the public verifier with the B21 setup trial under
+    # primary pins. Check each trace beside its uninstrumented run.
+    pinned = {}
+    for trial, directories in (("b22", ("b20", "p256")), ("b23", ("cpu0", "cpu3"))):
+        root = evidence.parent / trial
+        ticks = iter((root/"scheduling.txt").read_text().splitlines())
+        for directory in directories:
+            base = B20 if directory == "b20" else B19
+            for profile in ("release", "fast"):
+                for kind in ("wall", "trace"):
+                    name = f"{directory}/{profile}-{kind}"
+                    assert next(ticks) == name
+                    begin, end = next(ticks).split(), next(ticks).split()
+                    cpu = directory if trial == "b23" else "cpu3"
+                    assert begin[0] == end[0] == cpu and len(begin) == len(end) == 11
+                    assert int(end[8]) > int(begin[8])
+                    file = root/(name+".txt")
+                    lines = file.read_text().splitlines()
+                    info = lines[0].split()
+                    assert info[1] == profile and info[3] == base
+                    assert info[8] == pinned.setdefault("curl", info[8])
+                    assert info[6] != info[4]
+                    if trial == "b23":
+                        assert info[6] == pinned.setdefault((kind, profile), info[6])
+                    if kind == "trace":
+                        groups = summarize(file)
+                        assert len(groups) == 8 and all(len(g) == 3 for g in groups.values())
+                        continue
+                    _, rows = read(lines)
+                    guard = True
+                    for cell in CELLS:
+                        prior, candidate, stock = (rows[cell, key] for key in ARMS)
+                        _, ratio = compare(candidate, prior)
+                        guard &= max(ratio) < 1.05
+                        assert compare(candidate, stock)[0] == 0
+                        if base == B19 and cell[1] == "fresh":
+                            assert max(ratio) < 0.65
+                        if trial == "b23" and cell == ("3B", "reused"):
+                            if profile == "release":
+                                assert ratio[0] < 0.81
+                            else:
+                                assert max(ratio) > 1.10
+                    assert guard == (trial == "b23" and profile == "release")
+        assert not list(ticks)
+
 
 if __name__ == "__main__":
     if not __debug__:

@@ -1,0 +1,122 @@
+diff --git a/tests/dd/native.py b/tests/dd/native.py
+index 75a47a5..056e19e 100644
+--- a/tests/dd/native.py
++++ b/tests/dd/native.py
+@@ -13,7 +13,20 @@ from stage import ROOT, stage_worker
+
+ sys.path.insert(0, str(ROOT / "tests"))
+ from test import BUILD, GOOSEW
+-from wtime.check import REV, checkout
++from wtime.check import checkout
++from hashlib import sha256
++
++# Supplemental build only. Pin the published pair and wtime support
++# sources. Never pass --system-tls, which links libssl and libcrypto.
++EXTRA = ROOT / "build/b18/tools"
++REV = "fcbf0e5e9870585465c47ddda02c0326fea78d5c"
++GOOSEW = EXTRA/"goose-to-wasm-v2026.6-11-linux-x64/bin/goosew"
++AOT = EXTRA/"wtime-aot"
++for name, dig in [(GOOSEW,"58355753c6495a1f665a7d21962494d2a4be370b90694549dd3ca0068cd74690"),
++                  (AOT,"64f603542420effd8f6cb0c7662f222f5d6f43ad0f2180dff596b1330d8a3630")]:
++    if sha256(name.read_bytes()).hexdigest() != dig:
++        raise ValueError(name)
++
+
+
+ def install_file_equal(tree):
+@@ -52,7 +65,12 @@ def linker(stage, opt, *, probe=False, bindings=None, large=False):
+         runner = stage / "src/aot/support/runner.goose"
+         source = runner.read_text()
+         marker = 'export fn wt_socket(op: i64, fd: i64, arg: i64, ptr: i64, size: i64) -> i64 {\n'
+-        if source.count(marker) != 1 or "op == 16" in source.split(marker)[1].split("export fn")[0]:
++        # 0.18.4 reserves 16 for a resolver. Keep it entirely unreachable
++        # from this private TCP_NODELAY probe. Do not mask an ABI change.
++        if source.count(marker) != 1:
++            raise ValueError("review socket entry")
++        socket = source.split(marker)[1].split("export fn")[0]
++        if "op == 16" not in socket or any(f"op == {op}" in socket for op in (18, 19)):
+             raise ValueError("wt_socket ABI changed, review the private probe")
+         bridge = (ROOT / "tests/dd/nodelay_runner.inc").read_text()
+         runner.write_text(source.replace(marker, marker + bridge))
+@@ -74,7 +92,7 @@ def linker(stage, opt, *, probe=False, bindings=None, large=False):
+         "--target", "wasm-direct", "--wasm-memory64", "--wasm-max-pages",
+         wtime.AOT_PAGES, "--no-daemon", opt, "-o", str(driver.with_suffix(".wasm")),
+     ], runner=True)
+-    subprocess.run(["wtime-aot", driver.with_suffix(".wasm"), "--backend", "x64",
++    subprocess.run([AOT, driver.with_suffix(".wasm"), "--backend", "x64",
+                     "-o", driver.with_suffix(".elf")], check=True)
+     driver.with_suffix(".elf").chmod(0o700)
+     wtime.write_launcher(driver, "wtime-aot.elf")
+@@ -156,7 +174,7 @@ def build(profile, name="worker", *, costs=False, control=None, cuts=False, publ
+     opt = "-O0" if profile == "fast" else "-O2"
+     native = ["--baseline"] if profile == "fast" else []
+     start = perf_counter()
+-    subprocess.run([GOOSEW, source, "--wasm-outline", "--target", "wasm-direct", "--no-daemon",
++    subprocess.run([GOOSEW, source, "--target", "wasm-direct", "--no-daemon",
+                     "--wasm-memory64", "--wasm-max-pages", "65535", opt, "-o", module],
+                    cwd=BUILD, check=True)
+     middle = perf_counter()
+diff --git a/tests/dd/nodelay.goose b/tests/dd/nodelay.goose
+index 692e2b3..0879a27 100644
+--- a/tests/dd/nodelay.goose
++++ b/tests/dd/nodelay.goose
+@@ -9,14 +9,14 @@ fn check(fd: i64) {
+     var setting: u8[>..] = [];
+     arg(8, setting);
+     var empty: u8[0] = [];
+-    let before = linuxabi::socket(16, fd, 0, empty);
++    let before = linuxabi::socket(18, fd, 0, empty);
+     if arg_count() == 10 && before == 1 && setting[..] == "on" { return; }
+     assert(before == 0);
+     if setting[..] == "default" { return; }
+     assert(setting[..] == "on" || setting[..] == "off");
+     let expected: i64 = if setting[..] == "on" { 1 } else { 0 };
+-    let rc = linuxabi::socket(17, fd, expected, empty);
++    let rc = linuxabi::socket(19, fd, expected, empty);
+     assert(rc == 0);
+-    let after = linuxabi::socket(16, fd, 0, empty);
++    let after = linuxabi::socket(18, fd, 0, empty);
+     assert(after == expected);
+ }
+diff --git a/tests/dd/nodelay_runner.inc b/tests/dd/nodelay_runner.inc
+index 7cba05f..38b9b29 100644
+--- a/tests/dd/nodelay_runner.inc
++++ b/tests/dd/nodelay_runner.inc
+@@ -1,8 +1,8 @@
+     // Benchmark-only Linux TCP_NODELAY readback/set. No guest pointers.
+-    if op == 16 || op == 17 {
++    if op == 18 || op == 19 {
+         if size != 0 || arg < 0 || arg > 1 { return -22; }
+         var value: u32[1] = [arg as u32];
+-        if op == 17 { return sys_set_option(fd, 6, 1, value, 4); }
++        if op == 19 { return sys_set_option(fd, 6, 1, value, 4); }
+         var length: u32[1] = [4];
+         let rc = sys_sock_error(fd, 6, 1, value, length);
+         if rc < 0 { return rc; }
+diff --git a/tests/dd/verify_provider.py b/tests/dd/verify_provider.py
+index dea7093..268409d 100644
+--- a/tests/dd/verify_provider.py
++++ b/tests/dd/verify_provider.py
+@@ -16,7 +16,7 @@ from cryptography.hazmat.primitives import hashes, serialization
+ from cryptography.hazmat.primitives.asymmetric import ec, utils
+
+ from accelerator import REV, SHA
+-from native import BUILD, GOOSEW, ROOT, linker
++from native import AOT, BUILD, GOOSEW, ROOT, linker
+
+ sys.path.insert(0, str(ROOT / "scripts"))
+ from prepare import snapshot
+@@ -169,11 +169,11 @@ def main():
+     source = BUILD/"verify_provider.goose"
+     shutil.copyfile(Path(__file__).with_suffix(".goose"), source)
+     module = source.with_suffix(".wasm")
+-    subprocess.run([GOOSEW, source, "--wasm-outline", "--target", "wasm-direct", "--no-daemon",
++    subprocess.run([GOOSEW, source, "--target", "wasm-direct", "--no-daemon",
+                     "--wasm-memory64", "--wasm-max-pages", "65535", opt, "-o", module], check=True)
+     with tempfile.TemporaryDirectory(dir=BUILD) as tmp:
+         work = Path(tmp)
+-        for label, tool in (("standalone", "wtime-aot"), ("DD", linker(work,opt,probe=True))):
++        for label, tool in (("standalone", AOT), ("DD", linker(work,opt,probe=True))):
+             binary = work/label
+             mode = ["--baseline"] if opt == "-O0" else []
+             subprocess.run([tool, module, "--backend", "x64", "--guard-pages",

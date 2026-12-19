@@ -2720,3 +2720,16 @@ socket buffer setup time independently of end-to-end latency.
 change and found regressions. Keep the archived trial out of normal
 builds. Record Linux CPU steal alongside future comparisons on shared
 hosts. Never subtract it from a sample or discard an unfavorable run.
+
+### B22 and B23 compiler and setup trials
+
+Rebuild the digest-checked primary control on every run. Compare
+[the supplemental pair](docs/benchmarks/b22/README.md) with both public
+verification choices, then [the combined setup and public verifier](docs/benchmarks/b23/README.md)
+on the primary tools. Keep these changes in disposable checkouts.
+Every trial must use the [B17 acceptance rule](#b17-runtime-performance-target),
+one CPU for all clients and the server, separate first-request and
+instrumented runs, and the same TLS and application assertions. Preserve
+both profiles and record scheduling interference. Check the recorded
+outcomes with `python3 -B tests/dd/check_b17.py`. All variants failed at
+least one regression guard. None replaced the selected worker.

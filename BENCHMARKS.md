@@ -1,5 +1,14 @@
 # Local HTTPS measurements
 
+## B22 and B23 compiler and setup trials
+
+The [supplemental compiler pair](docs/benchmarks/b22/README.md) failed
+the regression guard with each public verifier. On the primary pair,
+[combining B20 and B21](docs/benchmarks/b23/README.md) cut release fresh
+p50 by 41–51% and reused 3 B by 20–23% against the paired worker.
+Reused 64 KiB results were mixed. Both fast runs failed the guard.
+Stock remained faster in every workload.
+
 ## B21 socket and CA setup
 
 A [second setup trial](docs/benchmarks/b21/README.md) lowered the 3 B
