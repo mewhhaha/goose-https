@@ -298,6 +298,11 @@ the full server with an empty environment and `--help`. This exercises
 argument parsing only. It cannot demonstrate live server storage, deployed
 JS execution or an authorized production startup.
 
+[B44](docs/benchmarks/b44/README.md) repeats the staged JS cases
+with an explicit test-only public P-256 verifier. Add `--public-verify`
+to the JS command above. It cannot be combined with `--registered`.
+Signing, the signed trust grant and WebCrypto remain unchanged.
+
 ## D33 Full server JS exercise
 
 Use the same private histories and pinned tools as D32.

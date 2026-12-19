@@ -1,0 +1,23 @@
+selected release js_fetch status 0
+selected release js-fetch-release.wasm 3b43afd28dbc767e1240a0b70c4226efe4f31352d608a4bdb5098a307cfeb75f 5024090
+selected release js-fetch-release b4b7f3497a63dbb20afe895fa95066b551ec78c436b3956ff4118e2d0e3b8773 13840672
+combined release js_fetch --public-verify status 0
+combined release js-fetch-public-release.wasm fd608fbf55b6e2a90eabb4d72868692f34fe7e271c45988aaee081bb01e604d3 5514597
+combined release js-fetch-public-release 584b56aed761755a673b72514080b17d7701f32237dd17f82548311e5aa45d3b 15005128
+combined release routed status 0
+combined release evp status 0
+selected release js_fetch --public-verify status 0
+selected release js-fetch-public-release.wasm 3d47a8478969bcbcc29a56154df715d5d2ae4de13facd4e31cf905f6faf00524 5487455
+selected release js-fetch-public-release 7461ef8a288f7c16b4ae25c8b759fdc8adbe995d30e107c6b34b916364e65ae1 14963552
+combined fast js_fetch --public-verify status 0
+combined fast js-fetch-public-fast.wasm 6e6dcf5f77040d73b9a92ef555831936476d4221049c5016d2f4f7b1176c5b2f 3982398
+combined fast js-fetch-public-fast d5faf548c7c0d07261d6df97987712fa821f84bccd307ff1faf69d3a359f0735 10632392
+combined fast routed status 0
+combined fast evp status 0
+selected fast js_fetch status 0
+selected fast js-fetch-fast.wasm 59de90c7450ccd61bbb3f79e59098ba1a538f4edf8432da0d12aba5313d764b1 3640005
+selected fast js-fetch-fast 66cb79070690bb39e2bcb5f945d8dd7d13f5360f37d4dc2d9480190630e825ba 9898016
+selected fast js_fetch --public-verify status 0
+selected fast js-fetch-public-fast.wasm 3aa5ebfe7ef0c8dd8a2a4b30761b2433c67566b8ed43c6c3254e24eb492d5595 3954538
+selected fast js-fetch-public-fast fef23831e3d878696c74a610dcc4a79ed62d73655a303503423c7b5d2f404276 10590480
+ok defaults, public-only alternatives, staged DD JS, binary hashes and parity

@@ -397,9 +397,12 @@ if __name__ == "__main__":
         raise SystemExit("assertions required")
     parser = argparse.ArgumentParser()
     parser.add_argument("--profile", choices=("fast","release"),required=True)
-    parser.add_argument("--registered",type=Path,help="Disposable D33 executable with the test observer")
+    source = parser.add_mutually_exclusive_group()
+    source.add_argument("--registered", type=Path, help="Disposable D33 executable with the test observer")
+    source.add_argument("--public-verify", action="store_true",
+                        help="test the alternative public P-256 verifier in the staged JS fetch host")
     args = parser.parse_args()
     writer = compile_worker(args.profile,"admission")
     if args.registered:
         realms(writer,args.registered)
-    cases(writer,args.registered or build(args.profile))
+    cases(writer, args.registered or build(args.profile, public_verify=args.public_verify))

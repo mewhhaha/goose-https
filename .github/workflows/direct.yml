@@ -82,6 +82,7 @@ jobs:
           export PATH="$PWD/build/tools/goose-to-wasm-v2026.6-5-linux-x64/bin:$PWD/build/tools:$PATH"
           python3 -B tests/dd/routed.py --profile "${{ matrix.profile }}"
           python3 -B tests/dd/js_fetch.py --profile "${{ matrix.profile }}"
+          python3 -B tests/dd/js_fetch.py --profile "${{ matrix.profile }}" --public-verify
           echo 'D32 JS WebCrypto and fetch subset passed. **NOT RUN** private Linux L59 full-link experiment with SQL and codecs.' >> "$GITHUB_STEP_SUMMARY"
       - name: Check stock DD EVP vectors independently
         run: |

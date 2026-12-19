@@ -119,6 +119,8 @@ profile. The direct worker tests exercised streaming, certificate
 rejection, response parity, cancellation, a preselected libcurl fallback,
 owner isolation, lease expiry, signed withdrawal and CA rotation.
 Full JS scheduling and live DNS are outside this worker experiment.
+[Staged JS verification](../b44/README.md) runs separately from these
+worker timings.
 
 ## Reproduce
 

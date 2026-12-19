@@ -2953,3 +2953,13 @@ each profile and trace mode. Publish all rounds including failed
 confirmation. Validate both 64 KiB charts from the raw wall samples.
 Retain existing defaults on any failed guard. Require independent
 review before any provider change.
+
+### B44 native JS verifier qualification
+
+Run [the staged fetch gate](docs/benchmarks/b44/README.md) with the
+selected and explicitly requested public P-256 verifiers in both direct
+profiles. Use the existing X.509 selector only inside the staged JS test
+tree and a separate output name. Reject collisions and incompatible
+prebuilt server options. Require the same D32 HTTP, DNS, WebCrypto,
+cancellation and revocation outcomes. Keep D33 full-server and
+B17 timing claims separate. No approved change to consumer defaults.
