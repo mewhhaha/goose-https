@@ -1,5 +1,8 @@
 """Exercise one opt-in serial DD caller through the pinned transfer_one."""
 import argparse
+import base64
+import gzip
+import zlib
 from datetime import datetime, timezone
 import json
 from pathlib import Path
@@ -10,6 +13,8 @@ import subprocess
 import tempfile
 import time
 
+import coding
+import stock
 from bench import read_exact, resources
 from compare import expected_worker, payload
 from distro import package
@@ -72,6 +77,25 @@ def check(binary, directory):
             try:
                 first = success()
                 success(first)
+                # An unsolicited but supported coding must be scoped to
+                # this response. Transforms retire the lease before identity.
+                for name, compress in ((b"gzip", gzip.compress), (b"br", stock.brotli),
+                                       (b"deflate", zlib.compress), (b"zstd", stock.zstd)):
+                    data = name + b"\x00" + bytes(range(256))*8
+                    send()
+                    request(first)
+                    first.sendall(b"HTTP/1.1 103 Early Hints\r\nX-Hint: y\r\n\r\n")
+                    response = coding.chunks(compress(data), name)
+                    cut = response.index(b"\r\n\r\n") + 3
+                    first.sendall(response[:cut])
+                    first.sendall(response[cut:])
+                    answer = receive()
+                    assert answer["status"] == 200 and answer["url"] == URL
+                    assert base64.b64decode(answer["body_b64"], validate=True) == data
+                    assert answer["headers"] == [["Transfer-Encoding", "chunked"], ["X-Body", "yes"]]
+                    ended(first)
+                    first = success()
+                print("ok serial 103 and split headers, four codecs, interleaved identity")
                 send("blocked.test")
                 assert receive() == {"error": "destination not allowed by egress_allow_hosts"}
                 ended(first)
@@ -93,6 +117,13 @@ def check(binary, directory):
                 # Equal size, invalid first page while the existing
                 # connection could otherwise serve the next request.
                 publish(b"!" + ca[1:])
+                send()
+                assert receive() == {"error": "missing trust roots"}
+                ended(old)
+                publish(ca)
+                old = success()
+                # Preserve length and all but the last page of the file.
+                publish(ca[:-1] + b"!")
                 send()
                 assert receive() == {"error": "missing trust roots"}
                 ended(old)

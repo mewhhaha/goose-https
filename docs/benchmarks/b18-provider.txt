@@ -1,0 +1,24 @@
+PASS -O0 standalone 0.9.1 provider full vector, corrupt ciphertext/tag rejection and erasure
+PASS -O0 DD 0.9.1 provider full vector, corrupt ciphertext/tag rejection and erasure
+BLOCKED -O0 standalone 0.9.5 provider wtime-aot: x64: standalone executable import "env"::"gslc_cpu_crypto" (FuncType { params: [], results: [I32] }) is not supported
+BLOCKED -O0 DD 0.9.5 provider wtime-aot: x64: standalone executable import "env"::"gslc_cpu_crypto" (FuncType { params: [], results: [I32] }) is not supported
+BLOCKED -O0 standalone 0.9.5 feature wtime-aot: x64: standalone executable import "env"::"gslc_cpu_crypto" (FuncType { params: [], results: [I32] }) is not supported
+BLOCKED -O0 DD 0.9.5 feature wtime-aot: x64: standalone executable import "env"::"gslc_cpu_crypto" (FuncType { params: [], results: [I32] }) is not supported
+BLOCKED -O0 standalone 0.9.5 bulk wtime-aot: x64: standalone executable import "env"::"gslc_gcm_blocks" (FuncType { params: [I64, I64, I64, I64, I64, I64, I64, I64], results: [I64] }) is not supported
+BLOCKED -O0 DD 0.9.5 bulk wtime-aot: x64: standalone executable import "env"::"gslc_gcm_blocks" (FuncType { params: [I64, I64, I64, I64, I64, I64, I64, I64], results: [I64] }) is not supported
+PASS -O0 extra-0.18.4 0.9.1 provider full vector, corrupt ciphertext/tag rejection and erasure
+BLOCKED -O0 extra-0.18.4 0.9.5 provider wtime-aot: x64: standalone executable import "env"::"gslc_cpu_crypto" (FuncType { params: [], results: [I32] }) is not supported
+BLOCKED -O0 extra-0.18.4 0.9.5 feature wtime-aot: x64: standalone executable import "env"::"gslc_cpu_crypto" (FuncType { params: [], results: [I32] }) is not supported
+BLOCKED -O0 extra-0.18.4 0.9.5 bulk wtime-aot: x64: standalone executable import "env"::"gslc_gcm_blocks" (FuncType { params: [I64, I64, I64, I64, I64, I64, I64, I64], results: [I64] }) is not supported
+PASS -O2 standalone 0.9.1 provider full vector, corrupt ciphertext/tag rejection and erasure
+PASS -O2 DD 0.9.1 provider full vector, corrupt ciphertext/tag rejection and erasure
+BLOCKED -O2 standalone 0.9.5 provider wtime-aot: x64: standalone executable import "env"::"gslc_cpu_crypto" (FuncType { params: [], results: [I32] }) is not supported
+BLOCKED -O2 DD 0.9.5 provider wtime-aot: x64: standalone executable import "env"::"gslc_cpu_crypto" (FuncType { params: [], results: [I32] }) is not supported
+BLOCKED -O2 standalone 0.9.5 feature wtime-aot: x64: standalone executable import "env"::"gslc_cpu_crypto" (FuncType { params: [], results: [I32] }) is not supported
+BLOCKED -O2 DD 0.9.5 feature wtime-aot: x64: standalone executable import "env"::"gslc_cpu_crypto" (FuncType { params: [], results: [I32] }) is not supported
+BLOCKED -O2 standalone 0.9.5 bulk wtime-aot: x64: standalone executable import "env"::"gslc_gcm_blocks" (FuncType { params: [I64, I64, I64, I64, I64, I64, I64, I64], results: [I64] }) is not supported
+BLOCKED -O2 DD 0.9.5 bulk wtime-aot: x64: standalone executable import "env"::"gslc_gcm_blocks" (FuncType { params: [I64, I64, I64, I64, I64, I64, I64, I64], results: [I64] }) is not supported
+PASS -O2 extra-0.18.4 0.9.1 provider full vector, corrupt ciphertext/tag rejection and erasure
+BLOCKED -O2 extra-0.18.4 0.9.5 provider wtime-aot: x64: standalone executable import "env"::"gslc_cpu_crypto" (FuncType { params: [], results: [I32] }) is not supported
+BLOCKED -O2 extra-0.18.4 0.9.5 feature wtime-aot: x64: standalone executable import "env"::"gslc_cpu_crypto" (FuncType { params: [], results: [I32] }) is not supported
+BLOCKED -O2 extra-0.18.4 0.9.5 bulk wtime-aot: x64: standalone executable import "env"::"gslc_gcm_blocks" (FuncType { params: [I64, I64, I64, I64, I64, I64, I64, I64], results: [I64] }) is not supported

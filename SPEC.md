@@ -2524,3 +2524,38 @@ including all operations reachable after that first link error.
 Neither compiler change nor C linkage is part of this experiment.
 The supplemental release pair was only a provider probe. It does not
 establish DD compatibility, timing safety, or independent security review.
+
+### B18 compatibility and performance checks
+
+Keep B17's transfer, trust and acceptance criteria. Exercise the DD
+serial caller after an identity response. For each of gzip, Brotli,
+deflate and Zstandard, deliver 103 followed by split final headers
+and a chunked body, check the exact decoded bytes and headers, require
+lease retirement, then check identity over a new connection. Replace
+the last byte of a trust file of unchanged size. The next request must
+fail before dispatch and close the old lease. Run
+`python3 -B tests/dd/serial.py --profile fast` and repeat with
+`--profile release`. These checks passed locally on the retained worker.
+
+The [updated provider probe](docs/benchmarks/b18-provider.txt) repeats
+the [B17 checks](#b17-direct-provider-gate) with a newer supplemental
+standalone pair. The shipped provider passes in all six configurations.
+Both direct profiles still reject the newer provider's feature and bulk
+imports, including with wtime-aot 0.18.4. No 0.9.5 runtime comparison
+is possible through those paths. Keep the primary toolchain pinned.
+
+```sh
+set -eu
+mkdir -p build/b18/tools
+(
+  cd build/b18/tools
+  curl -q -fsSL --proto '=https' https://github.com/mewhhaha/goose-to-wasm/releases/download/v2026.6-11/goose-to-wasm-v2026.6-11-linux-x64.tar.gz -o goose.tar.gz
+  curl -q -fsSL --proto '=https' https://github.com/mewhhaha/wtime/releases/download/v0.18.4/wtime-aot-v0.18.4-x86_64-unknown-linux-gnu.tar.gz -o aot.tar.gz
+  echo '03bb4290216171d92a93bb64f0231bc86b3941b0fdc831951495f32c4c0a9b20  goose.tar.gz' | sha256sum -c -
+  echo 'ba500fc871c266666832b08ac325ab6297c5c53a407a7fda4908eeb366d796ad  aot.tar.gz' | sha256sum -c -
+  tar xzf goose.tar.gz
+  tar xzf aot.tar.gz wtime-aot
+)
+# Exit 77 means blocked. Never count that as provider support.
+python3 -B tests/dd/provider.py --extra build/b18/tools
+```

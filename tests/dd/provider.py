@@ -20,9 +20,12 @@ MODULES = {
     "gcm": "911365fed36411f92fe5bebdafdf3f360e338fe7aa0716fa315b109e3437b713",
 }
 EXTRA = {
-    "goose-to-wasm-v2026.6-10-linux-x64/bin/goosew":
+    "v2026.6-10": ("0.17.3",
         "67f4fc615e4c893228ff67be5909f1136bef8f15d9ea2c34eebf84d27c669515",
-    "wtime-aot": "1deab92ba3a9646b01842be5ae53f438ba1f71939bc87cf5ef86247079be3782",
+        "1deab92ba3a9646b01842be5ae53f438ba1f71939bc87cf5ef86247079be3782"),
+    "v2026.6-11": ("0.18.4",
+        "58355753c6495a1f665a7d21962494d2a4be370b90694549dd3ca0068cd74690",
+        "64f603542420effd8f6cb0c7662f222f5d6f43ad0f2180dff596b1330d8a3630"),
 }
 
 
@@ -90,7 +93,7 @@ def probe(stage, compiler, tools, opt, *, shipped):
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--source", type=Path, help="local bigmongoose v0.9.5 directory")
-    parser.add_argument("--extra", type=Path, help="also probe the pinned newer standalone pair")
+    parser.add_argument("--extra", type=Path, help="directory with one verified supplemental pair")
     args = parser.parse_args()
     subprocess.run([sys.executable, ROOT/"tests/check-tools.py"], check=True)
     subprocess.run([sys.executable, ROOT/"scripts/prepare.py"], check=True)
@@ -107,9 +110,13 @@ def main():
             for shipped, path in [(True, BUILD), (False, stage)]:
                 blocked |= probe(path, GOOSEW, tools, opt, shipped=shipped)
             if args.extra:
-                compiler, aot = [check(args.extra/p, h) for p,h in EXTRA.items()]
+                pairs = [(args.extra/f"goose-to-wasm-{version}-linux-x64/bin/goosew", pin)
+                         for version, pin in EXTRA.items()]
+                (path, (version, compiler_sha, aot_sha)), = [pair for pair in pairs if pair[0].is_file()]
+                compiler = check(path, compiler_sha)
+                aot = check(args.extra/"wtime-aot", aot_sha)
                 for shipped, path in [(True, BUILD), (False, stage)]:
-                    blocked |= probe(path, compiler, [("extra", aot)], opt, shipped=shipped)
+                    blocked |= probe(path, compiler, [("extra-"+version, aot)], opt, shipped=shipped)
     return 77 if blocked else 0
 
 
