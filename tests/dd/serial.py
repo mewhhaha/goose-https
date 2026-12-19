@@ -77,6 +77,19 @@ def check(binary, directory):
             try:
                 first = success()
                 success(first)
+                # Alternate a longer, distinctly marked result with shorter
+                # replies on one authenticated lease. Require exact DD bytes
+                # plus the original host and post body on every request.
+                large = (b"HTTP/1.1 200 OK\r\nX-Previous: " + b"h"*4096
+                         + b"\r\nContent-Length: 8192\r\n\r\n" + bytes(range(256))*32)
+                empty = b"HTTP/1.1 200 OK\r\nContent-Length: 0\r\n\r\n"
+                for packet in (large, empty, FIXED):
+                    reference = expected_worker(oracle(directory, packet))
+                    send()
+                    request(first)
+                    first.sendall(packet)
+                    assert receive() == reference
+                print("ok serial long, empty and binary replies have disjoint headers and bodies")
                 # An unsolicited but supported coding must be scoped to
                 # this response. Transforms retire the lease before identity.
                 for name, compress in ((b"gzip", gzip.compress), (b"br", stock.brotli),

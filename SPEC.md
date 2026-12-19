@@ -2751,3 +2751,14 @@ software comparison switch in the calling harness. Keep every provider
 source and CPU check unchanged. All six additional builds failed at
 the CPU feature import. Preserve the [B16 requirements](#b16-fresh-handshake-guard-and-acceleration-boundary)
 for a future supported backend. Independent review remains mandatory.
+
+### B25 response reset and isolation
+
+Check a long header and binary body, an empty reply and a shorter
+response against stock on one authenticated lease in
+[serial.py](tests/dd/serial.py). Retain owner, expiry and cancellation
+checks. An optimization must preserve all bounds and reset every
+per-response field. Unused capacity must never appear in a later reply.
+
+The [same-owner trial](docs/benchmarks/b25/README.md) failed the release
+guard on both 64 KiB tails. Keep the existing decoder construction.

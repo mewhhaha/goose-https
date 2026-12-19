@@ -1,0 +1,120 @@
+diff --git a/integrations/dd/tcp.goose b/integrations/dd/tcp.goose
+index 3621d59..b38b756 100644
+--- a/integrations/dd/tcp.goose
++++ b/integrations/dd/tcp.goose
+@@ -181,11 +181,14 @@ fn receive<T>(reader: T&, lease: const Lease&, body: coding::Content&, fd: i64,
+     }
+ }
+
++// Copy a fixed zero image for each exchange. No shared mutable receive buffer.
++const EMPTY_RECEIVE: u8[18437] = [0; 18437];
++
+ fn pump(lease: const Lease&, body: coding::Content&, fd: i64, cancel: i64, deadline: i64,
+         c: https::Client&, out: u8[>..]&, error: u8[>..]&) -> bool {
+     if !await_io(fd, linux::WRITE, cancel, lease.watch_fd, deadline, error) { return false; }
+     if linux::socket_error(fd) != 0 { error.append("connect failed"); return false; }
+-    var buf: u8[18437] = [0; 18437];
++    var buf: u8[18437] = EMPTY_RECEIVE;
+     loop {
+         let ok, received = advance(lease, fd, cancel, deadline, c, out, buf, error);
+         if !received { return ok; }
+diff --git a/src/http1.goose b/src/http1.goose
+index b49425b..22226d4 100644
+--- a/src/http1.goose
++++ b/src/http1.goose
+@@ -257,6 +257,28 @@ struct Decoder {
+     body: u8[>..] = [],
+ }
+
++// Only the same verified connection and owner may reach this reset.
++// Keep both fixed limits. Clear all length-bearing buffers and restore
++// the scalar defaults without constructing a second 72 KiB decoder.
++fn next_response(d: Decoder&, head: bool) {
++    assert(d.phase == DONE);
++    d.status = 0;
++    d.headers.clear();
++    d.head = head;
++    d.cleartext = false;
++    d.http10 = false;
++    d.phase = STATUS;
++    d.line.clear();
++    d.cr = false;
++    d.meta = 0;
++    d.remaining = -1;
++    d.chunked = false;
++    d.retire = false;
++    d.received = 0;
++    d.limit = MAX_BODY;
++    d.body.clear();
++}
++
+ fn trim_ows(s: const u8[:]) -> const u8[:] {
+     var a: i64 = 0;
+     var b = s.len;
+diff --git a/src/https.goose b/src/https.goose
+index 01dc2ed..10a4c4e 100644
+--- a/src/https.goose
++++ b/src/https.goose
+@@ -154,8 +154,7 @@ fn again(c: Client&, host: const u8[:], port: i64, method: const u8[:], target:
+         return finish(c, BAD_REQUEST, out);
+     }
+     c.wire_head.clear();
+-    c.response = http1::Decoder {};
+-    c.response.head = method == "HEAD";
++    http1::next_response(c.response, method == "HEAD");
+     if !tls::send(c.conn, c.pending[..], out) { return finish(c, TLS_ERROR, out); }
+     c.pending.clear();
+     c.state = READING;
+diff --git a/tests/dd/instrument.py b/tests/dd/instrument.py
+index 5b979db..75598e4 100644
+--- a/tests/dd/instrument.py
++++ b/tests/dd/instrument.py
+@@ -209,7 +209,7 @@ def stage(build, *, reparse, borrow=False, public_verify=False):
+     for name, begin, end, metric in [
+         ("worker_tcp", "    var set = linux::PollSet", "\n    loop {", "poll_setup"),
+         ("worker_tcp", "    var buf: u8[18437]", "\n    loop {", "socket_setup"),
+-        ("https", "    c.response = http1::Decoder {};\n    c.response.head", "\n    if !tls::send(", "http_reset"),
++        ("https", "    http1::next_response(c.response,", "\n    if !tls::send(", "http_reset"),
+         ("worker_tcp", "        if c.state >= 0 && !coding::consume", "\n        let ok, received =", "content"),
+         ("worker_http", "    res.status = c.response.status;", "\n    return true;", "to_reply"),
+     ]:
+diff --git a/tests/protocol.goose b/tests/protocol.goose
+index 126d8a8..e7f3bbe 100644
+--- a/tests/protocol.goose
++++ b/tests/protocol.goose
+@@ -146,7 +146,35 @@ fn cleartext() {
+     assert(http1::eof(d) == http1::FAILED);
+ }
+
++// Dirty every mutable field, including the complete bounded buffers.
++// Compare against the constructor before parsing a shorter next reply.
++fn decoder_reset() {
++    var d = http1::Decoder {
++        status: 201, head: true, cleartext: true, http10: true, phase: http1::DONE,
++        cr: true, meta: http1::MAX_META, remaining: 1, chunked: true,
++        retire: true, received: 5, limit: 5, ..
++    };
++    for _ in http1::MAX_META { d.headers.push('h'); }
++    for _ in http1::MAX_LINE { d.line.push('x'); }
++    d.body.append("prior");
++    http1::next_response(d, false);
++    let fresh = http1::Decoder {};
++    assert(d.status == fresh.status && d.head == fresh.head && d.cleartext == fresh.cleartext);
++    assert(d.phase == fresh.phase && d.cr == fresh.cr && d.http10 == fresh.http10);
++    assert(d.meta == fresh.meta && d.remaining == fresh.remaining && d.chunked == fresh.chunked);
++    assert(d.retire == fresh.retire && d.received == fresh.received && d.limit == fresh.limit);
++    assert(d.headers.len == 0 && d.line.len == 0 && d.body.len == 0);
++    assert(http1::feed(d,"HTTP/1.1 200 OK\r\nX: y\r\nContent-Length: 1\r\n\r\nz") == http1::DONE);
++    assert(d.headers[..] == "X: y\r\nContent-Length: 1\r\n" && d.body[..] == "z");
++    http1::next_response(d, true);
++    assert(http1::feed(d,"HTTP/1.1 200 OK\r\nContent-Length: 8\r\n\r\n") == http1::DONE);
++    assert(d.headers[..] == "Content-Length: 8\r\n" && d.head && d.body.len == 0);
++    http1::next_response(d, false);
++    assert(http1::feed(d,"HTTP/1.1 200 OK\r\nContent-Length: 8388609\r\n\r\n") == http1::FAILED);
++}
++
+ fn main() {
++    decoder_reset();
+     cleartext();
+     bounds();
+     requests();

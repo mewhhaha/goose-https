@@ -1,5 +1,6 @@
 """Protect the latency decision from incomplete or instrumented input."""
 from pathlib import Path
+from statistics import median
 from tempfile import TemporaryDirectory
 
 from hotspots import summarize
@@ -204,6 +205,26 @@ def check():
                                 assert max(ratio) > 1.10
                     assert guard == (trial == "b23" and profile == "release")
         assert not list(ticks)
+
+    # Only the serial isolation regression shipped from the B25 trial.
+    root = evidence.parent / "b25"
+    for profile in ("release", "fast"):
+        groups = summarize(root / (profile + "-trace.txt"))
+        for arm in ("before", "goose"):
+            samples = groups[arm, ("3B", "reused")]
+            reset = median(row["http_reset"] for row in samples)
+            assert reset > 10 if arm == "before" else 0 < reset < 1
+        lines = (root / (profile + "-wall.txt")).read_text().splitlines()
+        assert lines[0].split()[3] == B20
+        mode, rows = read(lines)
+        assert mode == profile
+        for cell in CELLS:
+            baseline, candidate, stock = (rows[cell, key] for key in ARMS)
+            count, ratios = compare(candidate, baseline)
+            assert compare(candidate, stock)[0] == 0
+            assert (max(ratios) >= 1.05) == (profile == "release" and cell[0] == "64KiB")
+            if profile == "release" and cell == ("3B", "reused"):
+                assert count == 5 and ratios[0] < 0.76 and ratios[1] < 0.67
 
 
 if __name__ == "__main__":

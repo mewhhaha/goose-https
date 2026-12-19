@@ -1,5 +1,12 @@
 # Local HTTPS measurements
 
+## B25 response reset
+
+A [same-owner reset trial](docs/benchmarks/b25/README.md) reduced reused
+3 B release p50 by 24.5% and p95 by 33.4% compared with the current
+worker. Release 64 KiB p95 rose 24.0% fresh and 5.3% reused. Stock won
+all four cases. Keep the existing implementation and the new isolation test.
+
 ## B24 isolated provider costs
 
 Across [two release runs](docs/benchmarks/b24/README.md), opening a
