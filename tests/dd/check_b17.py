@@ -3,7 +3,7 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 
 from hotspots import summarize
-from b17 import ARMS, B18, B19, CELLS, beats_stock, read, compare
+from b17 import ARMS, B18, B19, B20, CELLS, beats_stock, read, compare
 
 
 def check():
@@ -128,6 +128,36 @@ def check():
                 except (AssertionError, KeyError, ValueError):
                     continue
                 raise AssertionError("accepted inconsistent public-verifier evidence")
+
+    # Two distinct CPUs, same controls, stock and candidate. The socket
+    # timer fell on both. Only one of four matrices cleared the guard.
+    trial = evidence.parent / "b21"
+    for profile in ("fast", "release"):
+        identity = {}
+        for cpu in ("cpu2", "cpu4"):
+            directory = trial/cpu
+            for kind in ("wall", "trace"):
+                path = directory/f"{profile}-{kind}.txt"
+                lines = path.read_text().splitlines()
+                assert lines[0].split()[3] == B20
+                assert lines[0] == identity.setdefault(kind, lines[0])
+                if kind == "trace":
+                    trace = summarize(path)
+                    for key in ("before", "goose"):
+                        setup = sorted(row["socket_setup"] for row in trace[key, ("3B", "reused")])[1]
+                        assert setup > 10 if key == "before" else 0 < setup < 5
+                    continue
+                mode, results = read(lines)
+                assert mode == profile
+                guard = True
+                for cell in CELLS:
+                    baseline, candidate, stock = (results[cell, arm] for arm in ARMS)
+                    _, ratios = compare(candidate, baseline)
+                    guard &= max(ratios) < 1.05
+                    if cell == ("3B", "reused"):
+                        assert ratios[0] < 0.90
+                    assert compare(candidate, stock)[1][0] > 1
+                assert guard == (cpu == "cpu2" and profile == "release")
 
 
 if __name__ == "__main__":

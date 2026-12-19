@@ -29,7 +29,9 @@ SNAPSHOT = {
     ("release", False): "050d31230696cd8c63c73f1d50748fd64e414a6328f1d630afe641e7880362d6",
     ("release", True): "a5a40d18be36b96f027684d96ec634bb2ef668a51e2c8cc9cd01c0e6da545556",
 }
-BUILDS = {B17: DIGEST, B18: LEAN, B19: SNAPSHOT}
+# B20 adds a test-only verifier. Its default worker is byte-identical.
+B20 = "85f34d2092768967f43257693546664268cb207f"
+BUILDS = {B17: DIGEST, B18: LEAN, B19: SNAPSHOT, B20: SNAPSHOT}
 
 CELLS = list(product(("3B", "64KiB"), ("fresh", "reused")))
 ARMS = ("before", "goose", "curl")

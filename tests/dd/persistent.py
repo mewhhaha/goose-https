@@ -16,7 +16,7 @@ from bench import LARGE, PACKET, endpoint, process_cpu, read_exact, resources
 from distro import package
 from instrument import FRAME, TIMES, COUNTS, B15_FRAME, B15_COUNTS, B17_FRAME, PRIOR_TIMES, check_record_paths
 from instrument import PUBLIC_FRAME, PUBLIC_TIMES
-from b17 import B17, B18, B19, BUILDS
+from b17 import B17, B18, B19, B20, BUILDS
 from baseline import baseline
 from native import BUILD, build
 from peer import closed, context, listener
@@ -151,7 +151,7 @@ def paired(directory, binary, keep, count, reply, costs, record_size, before, *,
                 data = result(channel, reply, name in trace and costs, fresh, i == 0, expected_records,
                               historical=name == "before" and not revision,
                               b17=name == "before" and revision == B17,
-                              host_match=name == "goose" or revision == B19,
+                              host_match=name == "goose" or revision in (B19, B20),
                               public_verify=name == "goose" and revision == B19)
                 end = perf_counter_ns()
                 cpu_ms = (process_cpu(pid) - ticks)/1e6
@@ -199,7 +199,7 @@ def paired(directory, binary, keep, count, reply, costs, record_size, before, *,
                     "plain_copy", "app_copy", "body_copy", "framing", "content", "open_aead", "to_reply")
             for name, rows in trace.items():
                 assert len(rows) == count
-                spans = keys if name == "before" and revision not in (B18, B19) else keys + ("open_tag", "open_ctr")
+                spans = keys if name == "before" and revision not in (B18, B19, B20) else keys + ("open_tag", "open_ctr")
                 if name == "goose" and revision == B19:
                     spans = tuple(k for k in spans if not k.endswith("_mul")) + ("ca_joint_mul", "cv_joint_mul")
                 print(name, "median_us", *(f"{k}={statistics.median(r[k] for r in rows)/1e3:.3f}" for k in spans))
@@ -237,6 +237,8 @@ def main():
                           help="paired 63274a2 and independent stock")
     controls.add_argument("--compare-p256", dest="revision", action="store_const", const=B19,
                           help="evaluate P-256 0.9.5 against be2e630 and independent stock")
+    controls.add_argument("--compare-b20", dest="revision", action="store_const", const=B20,
+                          help="paired default 85f34d2 and independent stock")
     opts = parser.parse_args()
     if opts.revision and (opts.count % 6 or not opts.published or opts.borrow_records):
         parser.error("routed comparison needs --published, a multiple of six samples and no borrow experiment")

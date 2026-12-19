@@ -2707,3 +2707,16 @@ B19 binary hashes, full CA source comparison, independent stock build and
 [all commands and check the raw logs](docs/benchmarks/b20/README.md).
 The recorded fast reuse p95 failed the guard. Reject this trial for default
 selection regardless of fresh performance. Independent review remains open.
+
+### B21 setup cost and regression control
+
+Use `--compare-b20` to rebuild the default worker at
+`85f34d2092768967f43257693546664268cb207f`. It must have B19's binary
+digests. Keep the 0.9.1 verifier in both arms. Retain the
+[B17 decision rule](#b17-runtime-performance-target) and the signed
+policy, expiry and no-replay gates. In a separate trace, check the
+socket buffer setup time independently of end-to-end latency.
+[Two matched runs](docs/benchmarks/b21/README.md) measured the setup
+change and found regressions. Keep the archived trial out of normal
+builds. Record Linux CPU steal alongside future comparisons on shared
+hosts. Never subtract it from a sample or discard an unfavorable run.

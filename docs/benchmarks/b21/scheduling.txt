@@ -1,0 +1,11 @@
+# phase profile sample cpu user nice system idle iowait irq softirq steal guest guest_nice
+sample fast start cpu2 79848 0 13625 1874684 152 0 448 84439 0 0
+sample fast end cpu2 80544 0 13663 1874684 152 0 452 85220 0 0
+trace fast start cpu4 30626 0 8427 1987979 86 0 126 44106 0 0
+trace fast end cpu4 31651 0 8638 1987980 87 0 129 45369 0 0
+wall fast start cpu4 31651 0 8638 1987993 87 0 129 45369 0 0
+wall fast end cpu4 34979 0 8907 1987997 87 0 140 48620 0 0
+trace release start cpu4 26407 0 7910 1987943 84 0 110 39160 0 0
+trace release end cpu4 27508 0 8138 1987944 84 0 112 40509 0 0
+wall release start cpu4 27508 0 8138 1987954 84 0 112 40510 0 0
+wall release end cpu4 30626 0 8427 1987958 86 0 126 44103 0 0

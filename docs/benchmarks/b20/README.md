@@ -57,7 +57,7 @@ and 9,508 KiB. The first command, including trust import, took 85.970,
 
 ## Reproduce
 
-Run from a full checkout after [tool setup](../../../README.md#run-the-tests),
+Run from a full checkout at `85f34d2` after [tool setup](../../../README.md#run-the-tests),
 [DD dependency setup](../../../README.md#independent-dd-reference) and
 [provider setup](../../../SPEC.md#b20-public-p-256-verification). This
 2026-12-19 local run used the [B19 stack and package pins](../b19/README.md#reproduction),

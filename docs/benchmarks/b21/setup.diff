@@ -1,0 +1,92 @@
+diff --git a/integrations/dd/file_equal.inc b/integrations/dd/file_equal.inc
+index 935bdae..485e3e0 100644
+--- a/integrations/dd/file_equal.inc
++++ b/integrations/dd/file_equal.inc
+@@ -8,6 +8,14 @@ extern fn expected_words(src: i64, data: u64[512]&, bytes: i64) = "guest_copy";
+ export fn dd_file_equal(src: i64, size: i64, fd: i64) -> i64 {
+     if fd < 0 || fd > 2147483647 || size <= 0 || size > 1048576 { return -22; }
+     guest_check(src,size);
++    // Keep the post-open fstat for each comparison. Read the x86-64
++    // mode and size in place, before copying any file bytes. A mismatch
++    // requires an ordinary checked read and replacement of the snapshot.
++    var info: i64[18] = [0; 18];
++    let status = sys_fstat(fd,info);
++    if status < 0 { return status; }
++    if status != 0 || (info[3] & 0xf000) != 0x8000 { return -22; }
++    if info[6] != size { return 0; }
+     var actual: u64[512] = [0; 512];
+     var expected: u64[512] = [0; 512];
+     var offset: i64 = 0;
+diff --git a/integrations/dd/tcp.goose b/integrations/dd/tcp.goose
+index 3621d59..b38b756 100644
+--- a/integrations/dd/tcp.goose
++++ b/integrations/dd/tcp.goose
+@@ -181,11 +181,14 @@ fn receive<T>(reader: T&, lease: const Lease&, body: coding::Content&, fd: i64,
+     }
+ }
+
++// Copy a fixed zero image for each exchange. No shared mutable receive buffer.
++const EMPTY_RECEIVE: u8[18437] = [0; 18437];
++
+ fn pump(lease: const Lease&, body: coding::Content&, fd: i64, cancel: i64, deadline: i64,
+         c: https::Client&, out: u8[>..]&, error: u8[>..]&) -> bool {
+     if !await_io(fd, linux::WRITE, cancel, lease.watch_fd, deadline, error) { return false; }
+     if linux::socket_error(fd) != 0 { error.append("connect failed"); return false; }
+-    var buf: u8[18437] = [0; 18437];
++    var buf: u8[18437] = EMPTY_RECEIVE;
+     loop {
+         let ok, received = advance(lease, fd, cancel, deadline, c, out, buf, error);
+         if !received { return ok; }
+diff --git a/integrations/dd/trust.goose b/integrations/dd/trust.goose
+index 4d6effa..e55e004 100644
+--- a/integrations/dd/trust.goose
++++ b/integrations/dd/trust.goose
+@@ -19,10 +19,10 @@ const MAX_ROOTS: i64 = 512;
+ // Success with an empty output means the host checked every prior byte
+ // and EOF on this same open file. Ordinary builds always return the PEM.
+ fn read_snapshot(file: linux::File&, pem: u8[>..]&, prior: const u8[:]) -> bool {
++    if pem.len != 0 { return false; }
++    // OPTIONAL_FILE_EQUAL
+     var info = linux::FileStat {};
+     if linux::stat(file, info) != 0 { return false; }
+-    if info.size <= 0 || info.size > MAX_PEM || pem.len != 0 { return false; }
+-    // OPTIONAL_FILE_EQUAL
+     return read_extent(file, info.size, pem);
+ }
+
+diff --git a/tests/dd/native.py b/tests/dd/native.py
+index 75a47a5..983b521 100644
+--- a/tests/dd/native.py
++++ b/tests/dd/native.py
+@@ -34,7 +34,7 @@ def enable_file_equal(path):
+     marker = "    // OPTIONAL_FILE_EQUAL"
+     if text.count(marker) != 1:
+         raise ValueError("review snapshot stage")
+-    path.write_text(text.replace(marker, """    if prior.len == info.size {
++    path.write_text(text.replace(marker, """    if prior.len > 0 && prior.len <= MAX_PEM {
+         let equal = file_equal(prior, file.handle - 1);
+         if equal != 0 { return equal == 1; }
+     }""") + '\nextern fn file_equal(data: const u8[:], fd: i64) -> i64 = "dd_file_equal";\n')
+diff --git a/tests/dd/roots.goose b/tests/dd/roots.goose
+index 122e89e..88a306a 100644
+--- a/tests/dd/roots.goose
++++ b/tests/dd/roots.goose
+@@ -29,12 +29,18 @@ fn check_match(path: const u8[:]) {
+     var file = linux::File {};
+     assert(linux::directory(path, dir) == 0);
+     assert(linux::open_readonly(dir, "ca-certificates.crt", file) == 0);
++    // The host rejects a directory and an invalid file even before
++    // comparing the candidate bytes. A nonempty output is never a hit.
++    assert(trustsource::file_equal("x", dir.handle-1) < 0);
+     assert(linux::close(dir) == 0);
+     let fd = file.handle - 1;
+     var data: u8[>..] = [];
+     assert(trustsource::read_snapshot(file, data, ""));
+     assert(data.len > 0 && data.len <= trustsource::MAX_PEM);
+     assert(trustsource::file_equal(data[..], fd) == 1);
++    var occupied: u8[>..] = [];
++    occupied.push(1);
++    assert(!trustsource::read_snapshot(file, occupied, data[..]) && occupied.len == 1);
+     assert(trustsource::file_equal(data[..0], fd) < 0);
+     assert(trustsource::file_equal(data[..], -1) < 0);
+     if data.len > 1 {

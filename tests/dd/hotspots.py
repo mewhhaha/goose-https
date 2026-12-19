@@ -5,7 +5,7 @@ import re
 from statistics import median
 import sys
 
-from b17 import B18, B19, BUILDS, CELLS
+from b17 import B18, B19, B20, BUILDS, CELLS
 
 
 def summarize(path):
@@ -42,10 +42,10 @@ def summarize(path):
                 assert all(math.isfinite(v) and v >= 0 for v in row.values())
                 assert row["trust_read"] > 0 and row["open_aead"] > 0
                 assert (row["chain_sig"] > 0) == (row["cert_verify"] > 0) == (cell[1] == "fresh")
-                if commit in (B18, B19):
+                if commit in (B18, B19, B20):
                     # B19 and newer check all bytes without a second PEM.
                     assert row["trust_match"] > 0
-                    if arm == "goose" or commit == B19:
+                    if arm == "goose" or commit in (B19, B20):
                         assert row["trust_io"] == row["trust_fill"] == 0
                     else:
                         assert min(row["trust_io"], row["trust_fill"]) > 0
@@ -54,7 +54,7 @@ def summarize(path):
                     for phase in ("ca", "cv"):
                         for suffix in suffixes:
                             assert (row[phase+"_"+suffix] > 0) == (cell[1] == "fresh")
-                if arm == "goose" or commit in (B18, B19):
+                if arm == "goose" or commit in (B18, B19, B20):
                     # Component medians need not sum to the median total.
                     assert 0 < row["open_tag"] <= row["open_aead"]
                     assert 0 < row["open_ctr"] <= row["open_aead"]

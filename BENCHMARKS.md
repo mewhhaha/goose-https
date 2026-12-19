@@ -1,5 +1,12 @@
 # Local HTTPS measurements
 
+## B21 socket and CA setup
+
+A [second setup trial](docs/benchmarks/b21/README.md) lowered the 3 B
+reuse median by 22–27% in release. Both CPUs saw substantial scheduling
+interference. Other latency statistics exceeded the regression limit.
+The trial is archived and the selected worker is unchanged.
+
 ## B20 public signature verification
 
 The [opt-in P-256 trial](docs/benchmarks/b20/README.md) cut both fresh
