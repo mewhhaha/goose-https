@@ -1,5 +1,12 @@
 # Local HTTPS measurements
 
+## B35 worker time breakdown
+
+[Tracing the dispatch boundary](docs/benchmarks/b35/README.md) put the
+two fresh 3 B signature checks at 36.1 ms in release and 64 KiB reused
+record opening at 11.2 ms. With small reused replies, file validation
+took 155 µs including 91 µs in the full-file comparison.
+
 ## B34 accelerated record dependency
 
 [All ten provider imports](docs/benchmarks/b34/README.md) failed

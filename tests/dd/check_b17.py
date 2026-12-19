@@ -3,7 +3,8 @@ from pathlib import Path
 from statistics import median
 from tempfile import TemporaryDirectory
 
-from hotspots import summarize, work_summary
+from hotspots import RESIDUALS, driver_summary, summarize, work_summary
+from instrument import DRIVER
 from b17 import ARMS, B18, B19, B20, CELLS, STOCK, beats_stock, read, compare, score
 
 
@@ -23,8 +24,27 @@ def check_work():
         raise AssertionError("accepted inconsistent same-request work")
 
 
+def check_driver():
+    # Request and response clocks, two independent trees of subintervals.
+    row = {k:1000 for k in set(DRIVER).union(*RESIDUALS.values())}
+    row.update(worker_total=62000, dispatch=60000, drive=30000, pump=20000,
+               configure=3000, trust_read=10000, start=0, handshake_feed=0, seal=1000)
+    counters = driver_summary([row], [0.072], True)
+    assert "outside=10.000" in counters and "pump_other=14.000" in counters
+    assert "trust_read_other=5.000" in counters
+    for changes, wall in (({}, [0.011]), ({}, []), ({"emit":0}, [0.072]),
+                          ({"trust_match":11000}, [0.072]), ({"policy":20000}, [0.072]),
+                          ({"again_total":0}, [0.072]), ({"poll":31000}, [0.072])):
+        try:
+            driver_summary([row | changes], wall, True)
+        except (AssertionError, ValueError):
+            continue
+        raise AssertionError("accepted inconsistent driver timings")
+
+
 def check():
     check_work()
+    check_driver()
     assert beats_stock(5, (0.90, 0.95), (1.0, 0.95))
     assert not beats_stock(4, (0.90, 0.95), (1.0, 0.95))
     assert not beats_stock(6, (0.90, 0.96), (1.0, 0.95))
@@ -313,6 +333,28 @@ def check():
                 except (AssertionError, KeyError, ValueError):
                     continue
                 raise AssertionError("accepted inconsistent same-request work evidence")
+
+    trial = evidence.parent / "b35"
+    for profile in ("release", "fast"):
+        path = trial/f"{profile}-trace.txt"
+        groups = summarize(path, require_driver=True)
+        for cell in CELLS:
+            for row in groups["goose",cell]:
+                assert (row["combined_p50"] > row["stock_p50"]) == (cell != ("3B", "reused"))
+                assert row["trust_read"] >= row["trust_match"] > 0
+        data = path.read_text()
+        with TemporaryDirectory() as work:
+            bad = Path(work)/"broken.txt"
+            for old, new in (("goose driver_us", "before driver_us"), ("worker_total=", "duration="),
+                             ("pump_other=", "pump_other=-"), ("ca_stat=", "ca_stat=inf"),
+                             ("outside=", "outside=1 outside="), (STOCK, "0"*64)):
+                assert old in data
+                bad.write_text(data.replace(old, new, 1))
+                try:
+                    summarize(bad, require_driver=True)
+                except (AssertionError, KeyError, ValueError):
+                    continue
+                raise AssertionError("accepted incomplete or mismatched driver evidence")
 
     trial = evidence.parent / "b33"
     calibration = trial/"aa"

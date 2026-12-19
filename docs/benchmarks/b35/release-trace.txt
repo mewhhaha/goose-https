@@ -1,0 +1,280 @@
+profile release control 85f34d2092768967f43257693546664268cb207f a5a40d18be36b96f027684d96ec634bb2ef668a51e2c8cc9cd01c0e6da545556 candidate a09b3086f2a9d787c94a6a97ee9bb86016cacef6cccc566f9f03577d76c152a9 curl ddad051df552f67316ff606f1d1a6e9e0c7d54c2e7fb99474df5d41c9112bffb
+round=1 published=True instrumented=True borrow=False
+first goose fresh 3B ms=105.2238 cpu_ms=81.8301 peak_kib=8032
+goose fresh 3B n=6 handshakes_including_warmup=7 median=51.970ms p95=59.761ms records=1 cpu_ms=50.0987 cpu_p95_ms=58.5533 fds=5..5 peak_kib_warmup_to_last=8032..8032
+first curl fresh 3B ms=23.6127 cpu_ms=22.4816 peak_kib=9448
+curl fresh 3B n=6 handshakes_including_warmup=7 median=5.525ms p95=6.214ms records=1 cpu_ms=3.9017 cpu_p95_ms=5.0843 fds=6..6 peak_kib_warmup_to_last=9448..9504
+first before fresh 3B ms=90.3526 cpu_ms=87.1305 peak_kib=8088
+before fresh 3B n=6 handshakes_including_warmup=7 median=53.145ms p95=55.272ms records=1 cpu_ms=51.1436 cpu_p95_ms=54.1492 fds=5..5 peak_kib_warmup_to_last=8088..8088
+wall before-minus-goose median_ms=0.1338 positive=3/6
+cpu before-minus-goose median_ms=0.2569 positive=4/6
+goose driver_us worker_total=51904.836 command=18.049 dispatch=51813.836 emit=64.638 policy=4.843 configure=3759.854 drive=46748.923 pump=46395.940 ca_directory=48.641 ca_open=22.181 ca_close_dir=2.846 ca_stat=10.928 again_total=0.000 seal=33.042 handshake_feed=42581.213 outside=70.914 dispatch_other=1022.889 trust_read_other=7.099 configure_other=0.491 drive_other=278.408 pump_other=15.928
+goose median_us trust_read=245.228 trust_fill=0.000 trust_io=0.000 trust_match=107.007 start=3759.257 hello=3675.733 shared=804.681 chain=19140.545 chain_sig=18919.232 cert_verify=17282.314 ca_generator_mul=8097.383 ca_peer_mul=9785.053 cv_generator_mul=7925.895 cv_peer_mul=8363.287 http_reset=0.000 content_setup=0.282 reader_setup=1.250 socket_setup=43.892 poll_setup=4.444 poll=483.113 io=765.934 body_feed=631.571 receive_copy=3.505 stage_copy=2.425 record_copy=1.103 plain_copy=1.065 app_copy=0.169 body_copy=1.151 framing=5.014 content=1.087 open_aead=91.483 to_reply=2.217 open_tag=30.971 open_ctr=54.483
+goose counts record_bytes=667.5 body_appends=1.0 body_bytes=3.0 key_copies=2.0 cert_parses=5.0 ca_checks=1.0 cv_checks=1.0 socket_reads=2.0 polls=6.0 app_records=1.0 app_bytes=71.0 opens=5.0 direct_records=0.0 direct_bytes=0.0 staged_bytes=905.5
+goose work_us verify_p50=36011.769 verify_p95=40724.665 record_p50=133.397 record_p95=150.342 combined_p50=36134.967 combined_p95=40868.951 rest_p50=15918.215 rest_p95=18892.141
+before median_us trust_read=217.050 trust_fill=0.000 trust_io=0.000 trust_match=108.664 start=4762.957 hello=4664.493 shared=1556.524 chain=19223.425 chain_sig=18797.702 cert_verify=17614.310 ca_generator_mul=9816.513 ca_peer_mul=8295.978 cv_generator_mul=8005.360 cv_peer_mul=8403.878 http_reset=0.000 content_setup=0.399 reader_setup=1.157 socket_setup=44.264 poll_setup=4.639 poll=15.059 io=849.480 body_feed=519.835 receive_copy=3.530 stage_copy=2.394 record_copy=1.351 plain_copy=1.209 app_copy=0.175 body_copy=0.967 framing=5.594 content=1.014 open_aead=93.959 to_reply=1.657 open_tag=32.114 open_ctr=54.965
+before counts record_bytes=668.0 body_appends=1.0 body_bytes=3.0 key_copies=2.0 cert_parses=5.0 ca_checks=1.0 cv_checks=1.0 socket_reads=2.0 polls=6.0 app_records=1.0 app_bytes=71.0 opens=5.0 direct_records=0.0 direct_bytes=0.0 staged_bytes=906.0
+before work_us verify_p50=36272.843 verify_p95=41564.925 record_p50=126.734 record_p95=146.756 combined_p50=36403.731 combined_p95=41692.107 rest_p50=15980.654 rest_p95=16926.009
+content_setup before-minus-goose median_us=0.091 positive=5/6
+content before-minus-goose median_us=-0.037 positive=1/6
+trust_match before-minus-goose median_us=-0.599 positive=3/6
+trust_read before-minus-goose median_us=0.226 positive=3/6
+receive_copy before-minus-goose median_us=0.092 positive=4/6
+stage_copy before-minus-goose median_us=-0.030 positive=3/6
+body_feed before-minus-goose median_us=-172.186 positive=2/6
+open_aead before-minus-goose median_us=0.373 positive=3/6
+first goose reused 3B ms=93.2520 cpu_ms=83.0280 peak_kib=7752
+goose reused 3B n=6 handshakes_including_warmup=1 median=0.652ms p95=3.549ms records=1 cpu_ms=0.3746 cpu_p95_ms=3.4241 fds=6..6 peak_kib_warmup_to_last=7752..7820
+first curl reused 3B ms=24.8294 cpu_ms=23.3176 peak_kib=9432
+curl reused 3B n=6 handshakes_including_warmup=1 median=0.220ms p95=0.255ms records=1 cpu_ms=0.1510 cpu_p95_ms=0.1918 fds=6..6 peak_kib_warmup_to_last=9432..9432
+first before reused 3B ms=82.6572 cpu_ms=79.7279 peak_kib=7808
+before reused 3B n=6 handshakes_including_warmup=1 median=0.519ms p95=3.105ms records=1 cpu_ms=0.4230 cpu_p95_ms=2.9470 fds=6..6 peak_kib_warmup_to_last=7808..7876
+wall before-minus-goose median_ms=-0.1122 positive=2/6
+cpu before-minus-goose median_ms=0.0783 positive=4/6
+goose driver_us worker_total=483.327 command=15.294 dispatch=458.644 emit=7.213 policy=2.933 configure=41.387 drive=198.126 pump=195.098 ca_directory=26.637 ca_open=17.358 ca_close_dir=1.484 ca_stat=10.612 again_total=37.074 seal=16.387 handshake_feed=0.000 outside=83.788 dispatch_other=2.045 trust_read_other=6.174 configure_other=4.356 drive_other=3.176 pump_other=6.476
+goose median_us trust_read=155.345 trust_fill=0.000 trust_io=0.000 trust_match=91.055 start=0.000 hello=0.000 shared=0.000 chain=0.000 chain_sig=0.000 cert_verify=0.000 ca_generator_mul=0.000 ca_peer_mul=0.000 cv_generator_mul=0.000 cv_peer_mul=0.000 http_reset=15.352 content_setup=0.139 reader_setup=0.853 socket_setup=75.442 poll_setup=1.079 poll=41.571 io=16.593 body_feed=24.607 receive_copy=0.342 stage_copy=0.149 record_copy=0.212 plain_copy=0.232 app_copy=0.172 body_copy=0.548 framing=3.952 content=0.557 open_aead=13.650 to_reply=0.591 open_tag=5.152 open_ctr=7.575
+goose counts record_bytes=72.0 body_appends=1.0 body_bytes=3.0 key_copies=0.0 cert_parses=0.0 ca_checks=0.0 cv_checks=0.0 socket_reads=1.0 polls=3.0 app_records=1.0 app_bytes=71.0 opens=1.0 direct_records=0.0 direct_bytes=0.0 staged_bytes=93.0
+goose work_us verify_p50=0.000 verify_p95=0.000 record_p50=30.805 record_p95=98.658 combined_p50=30.805 combined_p95=98.658 rest_p50=621.476 rest_p95=3518.142
+before median_us trust_read=198.576 trust_fill=0.000 trust_io=0.000 trust_match=94.652 start=0.000 hello=0.000 shared=0.000 chain=0.000 chain_sig=0.000 cert_verify=0.000 ca_generator_mul=0.000 ca_peer_mul=0.000 cv_generator_mul=0.000 cv_peer_mul=0.000 http_reset=13.220 content_setup=0.161 reader_setup=0.804 socket_setup=44.621 poll_setup=0.945 poll=49.512 io=13.328 body_feed=21.241 receive_copy=0.314 stage_copy=0.161 record_copy=0.181 plain_copy=0.218 app_copy=0.185 body_copy=0.291 framing=3.600 content=0.335 open_aead=12.991 to_reply=0.409 open_tag=4.795 open_ctr=7.394
+before counts record_bytes=72.0 body_appends=1.0 body_bytes=3.0 key_copies=0.0 cert_parses=0.0 ca_checks=0.0 cv_checks=0.0 socket_reads=1.0 polls=3.0 app_records=1.0 app_bytes=71.0 opens=1.0 direct_records=0.0 direct_bytes=0.0 staged_bytes=93.0
+before work_us verify_p50=0.000 verify_p95=0.000 record_p50=29.163 record_p95=30.458 combined_p50=29.163 combined_p95=30.458 rest_p50=489.510 rest_p95=3074.690
+content_setup before-minus-goose median_us=0.024 positive=6/6
+content before-minus-goose median_us=-0.172 positive=2/6
+trust_match before-minus-goose median_us=2.958 positive=5/6
+trust_read before-minus-goose median_us=56.397 positive=5/6
+receive_copy before-minus-goose median_us=-0.027 positive=2/6
+stage_copy before-minus-goose median_us=0.013 positive=6/6
+body_feed before-minus-goose median_us=-2.308 positive=0/6
+open_aead before-minus-goose median_us=-0.728 positive=0/6
+first goose fresh 64KiB ms=109.3896 cpu_ms=98.5148 peak_kib=8140
+goose fresh 64KiB n=6 handshakes_including_warmup=7 median=74.287ms p95=133.070ms records=5 cpu_ms=72.9520 cpu_p95_ms=94.1544 fds=5..5 peak_kib_warmup_to_last=8140..8140
+first curl fresh 64KiB ms=258.6396 cpu_ms=215.8247 peak_kib=9540
+curl fresh 64KiB n=6 handshakes_including_warmup=7 median=10.477ms p95=175.593ms records=5 cpu_ms=7.7000 cpu_p95_ms=61.7694 fds=6..6 peak_kib_warmup_to_last=9540..9580
+first before fresh 64KiB ms=107.2652 cpu_ms=105.8335 peak_kib=8204
+before fresh 64KiB n=6 handshakes_including_warmup=7 median=71.245ms p95=84.858ms records=5 cpu_ms=67.0482 cpu_p95_ms=78.9407 fds=5..5 peak_kib_warmup_to_last=8204..8204
+wall before-minus-goose median_ms=-8.7775 positive=0/6
+cpu before-minus-goose median_ms=-8.0490 positive=0/6
+goose driver_us worker_total=74165.403 command=19.574 dispatch=74038.110 emit=54.584 policy=5.037 configure=5520.745 drive=68082.098 pump=67370.108 ca_directory=47.992 ca_open=23.942 ca_close_dir=2.814 ca_stat=10.617 again_total=0.000 seal=33.291 handshake_feed=49799.033 outside=315.079 dispatch_other=1610.133 trust_read_other=7.628 configure_other=0.602 drive_other=338.319 pump_other=22.785
+goose median_us trust_read=267.337 trust_fill=0.000 trust_io=0.000 trust_match=175.613 start=5520.061 hello=5295.005 shared=1062.105 chain=19849.061 chain_sig=18754.550 cert_verify=20138.546 ca_generator_mul=9900.137 ca_peer_mul=8488.715 cv_generator_mul=9340.826 cv_peer_mul=9659.965 http_reset=0.000 content_setup=0.452 reader_setup=1.214 socket_setup=45.208 poll_setup=7.856 poll=704.284 io=3048.748 body_feed=14936.017 receive_copy=16.064 stage_copy=12.386 record_copy=7.189 plain_copy=13.546 app_copy=23.812 body_copy=45.207 framing=7.176 content=14.359 open_aead=11252.495 to_reply=2.046 open_tag=1086.292 open_ctr=9924.228
+goose counts record_bytes=66179.0 body_appends=4.0 body_bytes=65536.0 key_copies=2.0 cert_parses=5.0 ca_checks=1.0 cv_checks=1.0 socket_reads=5.0 polls=9.0 app_records=5.0 app_bytes=65578.0 opens=9.0 direct_records=0.0 direct_bytes=0.0 staged_bytes=66501.0
+goose work_us verify_p50=40311.402 verify_p95=44658.345 record_p50=11285.381 record_p95=21750.964 combined_p50=52653.594 combined_p95=63555.806 rest_p50=20923.526 rest_p95=69513.924
+before median_us trust_read=461.393 trust_fill=0.000 trust_io=0.000 trust_match=202.406 start=5893.476 hello=5684.895 shared=1260.290 chain=19735.966 chain_sig=18932.029 cert_verify=18397.204 ca_generator_mul=8049.130 ca_peer_mul=9738.648 cv_generator_mul=8663.131 cv_peer_mul=9223.124 http_reset=0.000 content_setup=0.516 reader_setup=1.101 socket_setup=44.654 poll_setup=6.582 poll=104.284 io=1029.926 body_feed=11484.249 receive_copy=15.765 stage_copy=10.851 record_copy=5.413 plain_copy=40.276 app_copy=13.614 body_copy=12.248 framing=6.738 content=13.023 open_aead=10841.804 to_reply=1.641 open_tag=791.668 open_ctr=9964.156
+before counts record_bytes=66179.0 body_appends=4.0 body_bytes=65536.0 key_copies=2.0 cert_parses=5.0 ca_checks=1.0 cv_checks=1.0 socket_reads=5.0 polls=9.0 app_records=5.0 app_bytes=65578.0 opens=9.0 direct_records=0.0 direct_bytes=0.0 staged_bytes=66501.0
+before work_us verify_p50=36940.338 verify_p95=43919.500 record_p50=10876.728 record_p95=18510.461 combined_p50=49959.256 combined_p95=55548.978 rest_p50=16832.984 rest_p95=32635.698
+content_setup before-minus-goose median_us=0.090 positive=4/6
+content before-minus-goose median_us=0.348 positive=3/6
+trust_match before-minus-goose median_us=-20.594 positive=2/6
+trust_read before-minus-goose median_us=-6.011 positive=2/6
+receive_copy before-minus-goose median_us=-0.298 positive=3/6
+stage_copy before-minus-goose median_us=-2.406 positive=1/6
+body_feed before-minus-goose median_us=-3128.095 positive=1/6
+open_aead before-minus-goose median_us=-833.213 positive=1/6
+first goose reused 64KiB ms=99.0063 cpu_ms=87.4961 peak_kib=7856
+goose reused 64KiB n=6 handshakes_including_warmup=1 median=13.257ms p95=13.849ms records=5 cpu_ms=11.8262 cpu_p95_ms=13.3905 fds=6..6 peak_kib_warmup_to_last=7856..7924
+first curl reused 64KiB ms=25.6227 cpu_ms=24.0256 peak_kib=9532
+curl reused 64KiB n=6 handshakes_including_warmup=1 median=0.659ms p95=3.605ms records=5 cpu_ms=0.4744 cpu_p95_ms=3.3843 fds=6..6 peak_kib_warmup_to_last=9532..9532
+first before reused 64KiB ms=95.8655 cpu_ms=93.3402 peak_kib=7920
+before reused 64KiB n=6 handshakes_including_warmup=1 median=10.605ms p95=12.031ms records=5 cpu_ms=9.3069 cpu_p95_ms=11.6630 fds=6..6 peak_kib_warmup_to_last=7920..7988
+wall before-minus-goose median_ms=-2.3154 positive=0/6
+cpu before-minus-goose median_ms=-2.0150 positive=0/6
+goose driver_us worker_total=13182.862 command=17.527 dispatch=13035.635 emit=141.387 policy=4.931 configure=49.779 drive=12779.086 pump=12774.807 ca_directory=35.576 ca_open=21.904 ca_close_dir=2.319 ca_stat=11.008 again_total=44.066 seal=18.596 handshake_feed=0.000 outside=77.285 dispatch_other=2.239 trust_read_other=7.295 configure_other=5.470 drive_other=4.349 pump_other=14.456
+goose median_us trust_read=215.160 trust_fill=0.000 trust_io=0.000 trust_match=110.304 start=0.000 hello=0.000 shared=0.000 chain=0.000 chain_sig=0.000 cert_verify=0.000 ca_generator_mul=0.000 ca_peer_mul=0.000 cv_generator_mul=0.000 cv_peer_mul=0.000 http_reset=19.518 content_setup=0.141 reader_setup=0.845 socket_setup=44.740 poll_setup=3.587 poll=95.805 io=55.511 body_feed=11337.677 receive_copy=8.850 stage_copy=7.729 record_copy=4.072 plain_copy=10.701 app_copy=11.434 body_copy=9.755 framing=6.428 content=13.604 open_aead=11237.374 to_reply=1.451 open_tag=1389.786 open_ctr=9315.143
+goose counts record_bytes=65583.0 body_appends=4.0 body_bytes=65536.0 key_copies=0.0 cert_parses=0.0 ca_checks=0.0 cv_checks=0.0 socket_reads=4.0 polls=6.0 app_records=5.0 app_bytes=65578.0 opens=5.0 direct_records=0.0 direct_bytes=0.0 staged_bytes=65688.0
+goose work_us verify_p50=0.000 verify_p95=0.000 record_p50=11255.989 record_p95=12983.172 combined_p50=11255.989 combined_p95=12983.172 rest_p50=938.954 rest_p95=3786.306
+before median_us trust_read=216.688 trust_fill=0.000 trust_io=0.000 trust_match=108.149 start=0.000 hello=0.000 shared=0.000 chain=0.000 chain_sig=0.000 cert_verify=0.000 ca_generator_mul=0.000 ca_peer_mul=0.000 cv_generator_mul=0.000 cv_peer_mul=0.000 http_reset=18.215 content_setup=0.165 reader_setup=1.306 socket_setup=44.489 poll_setup=3.333 poll=189.293 io=42.904 body_feed=8829.478 receive_copy=9.599 stage_copy=6.735 record_copy=3.803 plain_copy=9.604 app_copy=9.899 body_copy=8.761 framing=5.967 content=12.261 open_aead=8755.569 to_reply=1.407 open_tag=691.745 open_ctr=8092.596
+before counts record_bytes=65583.0 body_appends=4.0 body_bytes=65536.0 key_copies=0.0 cert_parses=0.0 ca_checks=0.0 cv_checks=0.0 socket_reads=4.0 polls=6.0 app_records=5.0 app_bytes=65578.0 opens=5.0 direct_records=0.0 direct_bytes=0.0 staged_bytes=65688.0
+before work_us verify_p50=0.000 verify_p95=0.000 record_p50=8774.109 record_p95=10613.540 combined_p50=8774.109 combined_p95=10613.540 rest_p50=1235.697 rest_p95=3131.525
+content_setup before-minus-goose median_us=0.024 positive=6/6
+content before-minus-goose median_us=-1.237 positive=1/6
+trust_match before-minus-goose median_us=-2.231 positive=2/6
+trust_read before-minus-goose median_us=26.646 positive=4/6
+receive_copy before-minus-goose median_us=-0.680 positive=2/6
+stage_copy before-minus-goose median_us=-1.242 positive=1/6
+body_feed before-minus-goose median_us=-2479.016 positive=0/6
+open_aead before-minus-goose median_us=-2446.181 positive=0/6
+round=2 published=True instrumented=True borrow=False
+first goose fresh 3B ms=86.2240 cpu_ms=78.4739 peak_kib=8032
+goose fresh 3B n=6 handshakes_including_warmup=7 median=53.741ms p95=128.654ms records=1 cpu_ms=51.5772 cpu_p95_ms=100.0993 fds=5..5 peak_kib_warmup_to_last=8032..8032
+first curl fresh 3B ms=27.9830 cpu_ms=26.7194 peak_kib=9444
+curl fresh 3B n=6 handshakes_including_warmup=7 median=6.213ms p95=8.859ms records=1 cpu_ms=4.1282 cpu_p95_ms=6.0676 fds=6..6 peak_kib_warmup_to_last=9444..9500
+first before fresh 3B ms=76.0505 cpu_ms=74.1965 peak_kib=8084
+before fresh 3B n=6 handshakes_including_warmup=7 median=49.780ms p95=114.347ms records=1 cpu_ms=47.8292 cpu_p95_ms=79.1449 fds=5..5 peak_kib_warmup_to_last=8084..8084
+wall before-minus-goose median_ms=-3.9611 positive=2/6
+cpu before-minus-goose median_ms=-3.7480 positive=2/6
+goose driver_us worker_total=53636.430 command=17.521 dispatch=53589.447 emit=48.605 policy=3.929 configure=3940.831 drive=45465.269 pump=43851.348 ca_directory=47.453 ca_open=22.143 ca_close_dir=2.769 ca_stat=10.597 again_total=0.000 seal=33.239 handshake_feed=41394.784 outside=104.794 dispatch_other=793.957 trust_read_other=7.064 configure_other=0.479 drive_other=276.164 pump_other=15.978
+goose median_us trust_read=217.361 trust_fill=0.000 trust_io=0.000 trust_match=108.160 start=3940.347 hello=3861.133 shared=1398.755 chain=18672.078 chain_sig=18105.672 cert_verify=18618.828 ca_generator_mul=8584.889 ca_peer_mul=9323.015 cv_generator_mul=8381.179 cv_peer_mul=9453.195 http_reset=0.000 content_setup=0.453 reader_setup=1.403 socket_setup=43.728 poll_setup=5.203 poll=176.907 io=949.891 body_feed=687.715 receive_copy=3.328 stage_copy=2.547 record_copy=1.095 plain_copy=1.135 app_copy=0.174 body_copy=1.236 framing=5.236 content=1.024 open_aead=94.874 to_reply=1.964 open_tag=31.892 open_ctr=55.267
+goose counts record_bytes=668.0 body_appends=1.0 body_bytes=3.0 key_copies=2.0 cert_parses=5.0 ca_checks=1.0 cv_checks=1.0 socket_reads=2.0 polls=6.0 app_records=1.0 app_bytes=71.0 opens=5.0 direct_records=0.0 direct_bytes=0.0 staged_bytes=906.0
+goose work_us verify_p50=36073.292 verify_p95=74960.775 record_p50=128.173 record_p95=208.299 combined_p50=36203.069 combined_p95=75092.937 rest_p50=16004.350 rest_p95=53561.037
+before median_us trust_read=227.373 trust_fill=0.000 trust_io=0.000 trust_match=138.292 start=3327.972 hello=3234.390 shared=737.872 chain=19646.931 chain_sig=19477.521 cert_verify=17989.491 ca_generator_mul=8449.846 ca_peer_mul=8895.334 cv_generator_mul=8637.504 cv_peer_mul=8672.087 http_reset=0.000 content_setup=0.341 reader_setup=1.283 socket_setup=44.330 poll_setup=5.248 poll=29.397 io=882.542 body_feed=718.799 receive_copy=3.469 stage_copy=2.150 record_copy=1.329 plain_copy=1.242 app_copy=0.190 body_copy=1.259 framing=5.643 content=0.942 open_aead=90.240 to_reply=1.632 open_tag=30.800 open_ctr=54.191
+before counts record_bytes=668.0 body_appends=1.0 body_bytes=3.0 key_copies=2.0 cert_parses=5.0 ca_checks=1.0 cv_checks=1.0 socket_reads=2.0 polls=6.0 app_records=1.0 app_bytes=71.0 opens=5.0 direct_records=0.0 direct_bytes=0.0 staged_bytes=906.0
+before work_us verify_p50=36492.968 verify_p95=41577.954 record_p50=163.558 record_p95=1506.892 combined_p50=36740.196 combined_p95=43084.846 rest_p50=14015.710 rest_p95=71262.072
+content_setup before-minus-goose median_us=-0.079 positive=1/6
+content before-minus-goose median_us=-0.036 positive=2/6
+trust_match before-minus-goose median_us=15.816 positive=4/6
+trust_read before-minus-goose median_us=-22.279 positive=3/6
+receive_copy before-minus-goose median_us=-0.036 positive=3/6
+stage_copy before-minus-goose median_us=-0.376 positive=0/6
+body_feed before-minus-goose median_us=-204.264 positive=2/6
+open_aead before-minus-goose median_us=-1.596 positive=2/6
+first goose reused 3B ms=97.2715 cpu_ms=81.4987 peak_kib=7748
+goose reused 3B n=6 handshakes_including_warmup=1 median=0.655ms p95=1.459ms records=1 cpu_ms=0.4264 cpu_p95_ms=0.6487 fds=6..6 peak_kib_warmup_to_last=7748..7816
+first curl reused 3B ms=27.4155 cpu_ms=25.8361 peak_kib=9432
+curl reused 3B n=6 handshakes_including_warmup=1 median=0.226ms p95=0.336ms records=1 cpu_ms=0.1431 cpu_p95_ms=0.2603 fds=6..6 peak_kib_warmup_to_last=9432..9432
+first before reused 3B ms=74.1536 cpu_ms=71.0764 peak_kib=7808
+before reused 3B n=6 handshakes_including_warmup=1 median=0.686ms p95=2.458ms records=1 cpu_ms=0.5303 cpu_p95_ms=2.3417 fds=6..6 peak_kib_warmup_to_last=7808..7876
+wall before-minus-goose median_ms=0.0437 positive=3/6
+cpu before-minus-goose median_ms=0.1501 positive=4/6
+goose driver_us worker_total=510.904 command=16.078 dispatch=486.056 emit=5.456 policy=3.309 configure=45.449 drive=183.495 pump=179.144 ca_directory=26.912 ca_open=17.783 ca_close_dir=1.564 ca_stat=10.972 again_total=41.000 seal=16.942 handshake_feed=0.000 outside=96.809 dispatch_other=1.881 trust_read_other=6.404 configure_other=3.978 drive_other=3.268 pump_other=6.817
+goose median_us trust_read=171.435 trust_fill=0.000 trust_io=0.000 trust_match=90.818 start=0.000 hello=0.000 shared=0.000 chain=0.000 chain_sig=0.000 cert_verify=0.000 ca_generator_mul=0.000 ca_peer_mul=0.000 cv_generator_mul=0.000 cv_peer_mul=0.000 http_reset=17.200 content_setup=0.136 reader_setup=0.946 socket_setup=43.956 poll_setup=1.089 poll=53.532 io=14.029 body_feed=23.986 receive_copy=0.298 stage_copy=0.150 record_copy=0.348 plain_copy=0.236 app_copy=0.182 body_copy=0.560 framing=3.973 content=0.442 open_aead=13.455 to_reply=0.617 open_tag=4.846 open_ctr=7.415
+goose counts record_bytes=72.0 body_appends=1.0 body_bytes=3.0 key_copies=0.0 cert_parses=0.0 ca_checks=0.0 cv_checks=0.0 socket_reads=1.0 polls=3.0 app_records=1.0 app_bytes=71.0 opens=1.0 direct_records=0.0 direct_bytes=0.0 staged_bytes=93.0
+goose work_us verify_p50=0.000 verify_p95=0.000 record_p50=30.974 record_p95=139.818 combined_p50=30.974 combined_p95=139.818 rest_p50=596.949 rest_p95=1428.460
+before median_us trust_read=329.087 trust_fill=0.000 trust_io=0.000 trust_match=264.688 start=0.000 hello=0.000 shared=0.000 chain=0.000 chain_sig=0.000 cert_verify=0.000 ca_generator_mul=0.000 ca_peer_mul=0.000 cv_generator_mul=0.000 cv_peer_mul=0.000 http_reset=13.587 content_setup=0.138 reader_setup=0.762 socket_setup=44.323 poll_setup=1.127 poll=54.916 io=12.524 body_feed=22.858 receive_copy=0.327 stage_copy=0.171 record_copy=0.248 plain_copy=0.206 app_copy=0.183 body_copy=0.461 framing=3.635 content=0.447 open_aead=13.249 to_reply=0.550 open_tag=4.872 open_ctr=7.380
+before counts record_bytes=72.0 body_appends=1.0 body_bytes=3.0 key_copies=0.0 cert_parses=0.0 ca_checks=0.0 cv_checks=0.0 socket_reads=1.0 polls=3.0 app_records=1.0 app_bytes=71.0 opens=1.0 direct_records=0.0 direct_bytes=0.0 staged_bytes=93.0
+before work_us verify_p50=0.000 verify_p95=0.000 record_p50=29.657 record_p95=1399.525 combined_p50=29.657 combined_p95=1399.525 rest_p50=657.615 rest_p95=2038.355
+content_setup before-minus-goose median_us=0.003 positive=3/6
+content before-minus-goose median_us=0.113 positive=4/6
+trust_match before-minus-goose median_us=181.163 positive=6/6
+trust_read before-minus-goose median_us=183.245 positive=5/6
+receive_copy before-minus-goose median_us=0.027 positive=4/6
+stage_copy before-minus-goose median_us=0.021 positive=6/6
+body_feed before-minus-goose median_us=-0.190 positive=3/6
+open_aead before-minus-goose median_us=0.070 positive=3/6
+first goose fresh 64KiB ms=96.3191 cpu_ms=89.9342 peak_kib=8144
+goose fresh 64KiB n=6 handshakes_including_warmup=7 median=67.012ms p95=92.132ms records=5 cpu_ms=65.5736 cpu_p95_ms=90.9886 fds=5..5 peak_kib_warmup_to_last=8144..8144
+first curl fresh 64KiB ms=27.9168 cpu_ms=25.2888 peak_kib=9544
+curl fresh 64KiB n=6 handshakes_including_warmup=7 median=6.980ms p95=12.535ms records=5 cpu_ms=4.6392 cpu_p95_ms=10.6726 fds=6..6 peak_kib_warmup_to_last=9544..9584
+first before fresh 64KiB ms=91.6918 cpu_ms=89.3201 peak_kib=8204
+before fresh 64KiB n=6 handshakes_including_warmup=7 median=69.308ms p95=89.182ms records=5 cpu_ms=66.7901 cpu_p95_ms=81.9204 fds=5..5 peak_kib_warmup_to_last=8204..8204
+wall before-minus-goose median_ms=-2.7155 positive=2/6
+cpu before-minus-goose median_ms=-3.5327 positive=1/6
+goose driver_us worker_total=66920.201 command=18.035 dispatch=66732.869 emit=140.222 policy=4.915 configure=4441.329 drive=59772.429 pump=59463.527 ca_directory=47.551 ca_open=21.566 ca_close_dir=2.905 ca_stat=10.792 again_total=0.000 seal=32.446 handshake_feed=47873.217 outside=83.751 dispatch_other=1802.484 trust_read_other=7.062 configure_other=0.458 drive_other=347.223 pump_other=20.893
+goose median_us trust_read=199.783 trust_fill=0.000 trust_io=0.000 trust_match=110.546 start=4440.685 hello=4322.711 shared=1347.842 chain=22441.453 chain_sig=21091.028 cert_verify=19037.324 ca_generator_mul=10162.552 ca_peer_mul=10039.775 cv_generator_mul=9119.447 cv_peer_mul=9533.763 http_reset=0.000 content_setup=0.298 reader_setup=1.115 socket_setup=44.023 poll_setup=7.351 poll=65.776 io=1337.047 body_feed=10991.713 receive_copy=13.578 stage_copy=11.212 record_copy=5.369 plain_copy=12.444 app_copy=12.499 body_copy=10.554 framing=6.328 content=11.914 open_aead=10557.219 to_reply=1.587 open_tag=930.114 open_ctr=9616.171
+goose counts record_bytes=66179.0 body_appends=4.0 body_bytes=65536.0 key_copies=2.0 cert_parses=5.0 ca_checks=1.0 cv_checks=1.0 socket_reads=5.0 polls=9.0 app_records=5.0 app_bytes=65578.0 opens=9.0 direct_records=0.0 direct_bytes=0.0 staged_bytes=66501.0
+goose work_us verify_p50=41324.629 verify_p95=57693.150 record_p50=10589.716 record_p95=15183.852 combined_p50=51101.166 combined_p95=72877.002 rest_p50=17809.888 rest_p95=20490.879
+before median_us trust_read=196.866 trust_fill=0.000 trust_io=0.000 trust_match=105.728 start=4926.930 hello=4560.889 shared=1225.664 chain=18217.533 chain_sig=18058.803 cert_verify=20590.780 ca_generator_mul=9412.639 ca_peer_mul=7740.913 cv_generator_mul=10412.457 cv_peer_mul=9604.604 http_reset=0.000 content_setup=0.331 reader_setup=0.983 socket_setup=44.102 poll_setup=8.587 poll=66.879 io=1630.271 body_feed=10548.338 receive_copy=14.269 stage_copy=11.386 record_copy=5.364 plain_copy=13.229 app_copy=13.942 body_copy=11.152 framing=6.505 content=12.422 open_aead=10166.300 to_reply=1.669 open_tag=1571.765 open_ctr=8878.221
+before counts record_bytes=66179.0 body_appends=4.0 body_bytes=65536.0 key_copies=2.0 cert_parses=5.0 ca_checks=1.0 cv_checks=1.0 socket_reads=5.0 polls=9.0 app_records=5.0 app_bytes=65578.0 opens=9.0 direct_records=0.0 direct_bytes=0.0 staged_bytes=66501.0
+before work_us verify_p50=39123.802 verify_p95=51775.795 record_p50=10199.935 record_p95=13249.802 combined_p50=50827.289 combined_p95=61501.372 rest_p50=18480.399 rest_p95=27680.710
+content_setup before-minus-goose median_us=0.037 positive=3/6
+content before-minus-goose median_us=0.143 positive=4/6
+trust_match before-minus-goose median_us=-3.282 positive=2/6
+trust_read before-minus-goose median_us=-7.576 positive=2/6
+receive_copy before-minus-goose median_us=0.269 positive=4/6
+stage_copy before-minus-goose median_us=0.460 positive=5/6
+body_feed before-minus-goose median_us=119.054 positive=3/6
+open_aead before-minus-goose median_us=-151.965 positive=2/6
+first goose reused 64KiB ms=116.8756 cpu_ms=99.6207 peak_kib=7856
+goose reused 64KiB n=6 handshakes_including_warmup=1 median=12.301ms p95=15.031ms records=5 cpu_ms=11.4746 cpu_p95_ms=14.6223 fds=6..6 peak_kib_warmup_to_last=7856..7924
+first curl reused 64KiB ms=36.5329 cpu_ms=33.3598 peak_kib=9528
+curl reused 64KiB n=6 handshakes_including_warmup=1 median=0.826ms p95=2.006ms records=5 cpu_ms=0.5232 cpu_p95_ms=1.4455 fds=6..6 peak_kib_warmup_to_last=9528..9528
+first before reused 64KiB ms=112.5502 cpu_ms=111.4183 peak_kib=7916
+before reused 64KiB n=6 handshakes_including_warmup=1 median=10.401ms p95=16.797ms records=5 cpu_ms=10.0419 cpu_p95_ms=16.0290 fds=6..6 peak_kib_warmup_to_last=7916..7984
+wall before-minus-goose median_ms=-0.6635 positive=3/6
+cpu before-minus-goose median_ms=-1.0353 positive=2/6
+goose driver_us worker_total=11885.111 command=17.700 dispatch=11775.873 emit=54.936 policy=4.745 configure=48.901 drive=11433.683 pump=11428.598 ca_directory=37.260 ca_open=20.750 ca_close_dir=2.246 ca_stat=10.716 again_total=42.978 seal=18.239 handshake_feed=0.000 outside=179.338 dispatch_other=2.319 trust_read_other=8.342 configure_other=5.827 drive_other=4.462 pump_other=14.786
+goose median_us trust_read=219.410 trust_fill=0.000 trust_io=0.000 trust_match=112.881 start=0.000 hello=0.000 shared=0.000 chain=0.000 chain_sig=0.000 cert_verify=0.000 ca_generator_mul=0.000 ca_peer_mul=0.000 cv_generator_mul=0.000 cv_peer_mul=0.000 http_reset=18.372 content_setup=0.142 reader_setup=0.901 socket_setup=44.653 poll_setup=3.993 poll=141.864 io=198.342 body_feed=10915.016 receive_copy=10.008 stage_copy=7.726 record_copy=3.727 plain_copy=11.873 app_copy=11.689 body_copy=11.819 framing=6.875 content=13.071 open_aead=10826.865 to_reply=1.611 open_tag=1157.941 open_ctr=9448.414
+goose counts record_bytes=65583.0 body_appends=4.0 body_bytes=65536.0 key_copies=0.0 cert_parses=0.0 ca_checks=0.0 cv_checks=0.0 socket_reads=4.0 polls=6.0 app_records=5.0 app_bytes=65578.0 opens=5.0 direct_records=0.0 direct_bytes=0.0 staged_bytes=65688.0
+goose work_us verify_p50=0.000 verify_p95=0.000 record_p50=10844.898 record_p95=13546.136 combined_p50=10844.898 combined_p95=13546.136 rest_p50=1579.575 rest_p95=3024.821
+before median_us trust_read=186.834 trust_fill=0.000 trust_io=0.000 trust_match=110.758 start=0.000 hello=0.000 shared=0.000 chain=0.000 chain_sig=0.000 cert_verify=0.000 ca_generator_mul=0.000 ca_peer_mul=0.000 cv_generator_mul=0.000 cv_peer_mul=0.000 http_reset=18.290 content_setup=0.170 reader_setup=1.153 socket_setup=44.267 poll_setup=3.356 poll=231.684 io=59.696 body_feed=9233.668 receive_copy=10.382 stage_copy=8.358 record_copy=4.156 plain_copy=11.303 app_copy=9.431 body_copy=10.959 framing=6.438 content=14.384 open_aead=9157.513 to_reply=1.840 open_tag=655.333 open_ctr=8519.481
+before counts record_bytes=65583.0 body_appends=4.0 body_bytes=65536.0 key_copies=0.0 cert_parses=0.0 ca_checks=0.0 cv_checks=0.0 socket_reads=4.0 polls=6.0 app_records=5.0 app_bytes=65578.0 opens=5.0 direct_records=0.0 direct_bytes=0.0 staged_bytes=65688.0
+before work_us verify_p50=0.000 verify_p95=0.000 record_p50=9175.795 record_p95=13913.317 combined_p50=9175.795 combined_p95=13913.317 rest_p50=1337.607 rest_p95=2884.036
+content_setup before-minus-goose median_us=0.024 positive=6/6
+content before-minus-goose median_us=0.885 positive=5/6
+trust_match before-minus-goose median_us=5.398 positive=4/6
+trust_read before-minus-goose median_us=-20.310 positive=3/6
+receive_copy before-minus-goose median_us=0.603 positive=4/6
+stage_copy before-minus-goose median_us=0.290 positive=3/6
+body_feed before-minus-goose median_us=-974.449 positive=2/6
+open_aead before-minus-goose median_us=-966.411 positive=2/6
+round=3 published=True instrumented=True borrow=False
+first goose fresh 3B ms=110.5198 cpu_ms=92.3403 peak_kib=8028
+goose fresh 3B n=6 handshakes_including_warmup=7 median=51.652ms p95=54.251ms records=1 cpu_ms=48.2687 cpu_p95_ms=52.4589 fds=5..5 peak_kib_warmup_to_last=8028..8028
+first curl fresh 3B ms=109.3197 cpu_ms=81.0587 peak_kib=9448
+curl fresh 3B n=6 handshakes_including_warmup=7 median=5.548ms p95=9.554ms records=1 cpu_ms=3.7731 cpu_p95_ms=8.6480 fds=6..6 peak_kib_warmup_to_last=9448..9504
+first before fresh 3B ms=84.6780 cpu_ms=82.5833 peak_kib=8088
+before fresh 3B n=6 handshakes_including_warmup=7 median=51.808ms p95=61.884ms records=1 cpu_ms=49.9514 cpu_p95_ms=59.3022 fds=5..5 peak_kib_warmup_to_last=8088..8088
+wall before-minus-goose median_ms=0.1636 positive=3/6
+cpu before-minus-goose median_ms=-0.1207 positive=3/6
+goose driver_us worker_total=51548.147 command=17.958 dispatch=50810.721 emit=59.781 policy=4.057 configure=4268.660 drive=44771.999 pump=44476.522 ca_directory=49.756 ca_open=23.218 ca_close_dir=2.922 ca_stat=10.659 again_total=0.000 seal=32.166 handshake_feed=42221.444 outside=68.278 dispatch_other=866.696 trust_read_other=6.790 configure_other=0.484 drive_other=276.284 pump_other=14.511
+goose median_us trust_read=229.880 trust_fill=0.000 trust_io=0.000 trust_match=111.081 start=4268.193 hello=4149.605 shared=831.559 chain=19326.625 chain_sig=18681.587 cert_verify=18495.790 ca_generator_mul=8430.865 ca_peer_mul=8871.883 cv_generator_mul=9297.299 cv_peer_mul=8824.358 http_reset=0.000 content_setup=0.394 reader_setup=1.177 socket_setup=44.252 poll_setup=4.407 poll=145.453 io=781.051 body_feed=530.558 receive_copy=3.466 stage_copy=2.605 record_copy=1.151 plain_copy=1.179 app_copy=0.176 body_copy=1.299 framing=5.308 content=0.730 open_aead=122.997 to_reply=1.891 open_tag=32.697 open_ctr=57.319
+goose counts record_bytes=668.0 body_appends=1.0 body_bytes=3.0 key_copies=2.0 cert_parses=5.0 ca_checks=1.0 cv_checks=1.0 socket_reads=2.0 polls=6.0 app_records=1.0 app_bytes=71.0 opens=5.0 direct_records=0.0 direct_bytes=0.0 staged_bytes=906.0
+goose work_us verify_p50=36682.314 verify_p95=41400.958 record_p50=155.153 record_p95=258.718 combined_p50=36812.582 combined_p95=41612.539 rest_p50=13473.748 rest_p95=19884.475
+before median_us trust_read=207.121 trust_fill=0.000 trust_io=0.000 trust_match=109.140 start=4155.748 hello=3609.686 shared=1125.464 chain=17835.622 chain_sig=17372.485 cert_verify=19140.041 ca_generator_mul=8214.710 ca_peer_mul=7222.435 cv_generator_mul=8367.789 cv_peer_mul=10174.773 http_reset=0.000 content_setup=0.309 reader_setup=1.289 socket_setup=44.386 poll_setup=4.340 poll=187.426 io=857.543 body_feed=446.010 receive_copy=3.372 stage_copy=2.205 record_copy=1.129 plain_copy=1.261 app_copy=0.177 body_copy=0.992 framing=5.536 content=0.965 open_aead=92.097 to_reply=1.421 open_tag=32.130 open_ctr=54.584
+before counts record_bytes=668.0 body_appends=1.0 body_bytes=3.0 key_copies=2.0 cert_parses=5.0 ca_checks=1.0 cv_checks=1.0 socket_reads=2.0 polls=6.0 app_records=1.0 app_bytes=71.0 opens=5.0 direct_records=0.0 direct_bytes=0.0 staged_bytes=906.0
+before work_us verify_p50=38266.355 verify_p95=46114.647 record_p50=126.457 record_p95=278.428 combined_p50=38471.720 combined_p95=46243.680 rest_p50=14489.531 rest_p95=18673.429
+content_setup before-minus-goose median_us=-0.044 positive=2/6
+content before-minus-goose median_us=0.255 positive=4/6
+trust_match before-minus-goose median_us=-1.190 positive=2/6
+trust_read before-minus-goose median_us=-38.946 positive=2/6
+receive_copy before-minus-goose median_us=-0.125 positive=2/6
+stage_copy before-minus-goose median_us=-0.334 positive=1/6
+body_feed before-minus-goose median_us=-28.240 positive=3/6
+open_aead before-minus-goose median_us=-7.021 positive=2/6
+first goose reused 3B ms=81.6570 cpu_ms=80.6014 peak_kib=7752
+goose reused 3B n=6 handshakes_including_warmup=1 median=0.442ms p95=1.877ms records=1 cpu_ms=0.3419 cpu_p95_ms=1.7652 fds=6..6 peak_kib_warmup_to_last=7752..7820
+first curl reused 3B ms=31.3529 cpu_ms=30.1762 peak_kib=9432
+curl reused 3B n=6 handshakes_including_warmup=1 median=0.182ms p95=2.465ms records=1 cpu_ms=0.1223 cpu_p95_ms=2.3358 fds=6..6 peak_kib_warmup_to_last=9432..9432
+first before reused 3B ms=80.8640 cpu_ms=76.9423 peak_kib=7808
+before reused 3B n=6 handshakes_including_warmup=1 median=0.766ms p95=2.448ms records=1 cpu_ms=0.5865 cpu_p95_ms=0.9307 fds=6..6 peak_kib_warmup_to_last=7808..7876
+wall before-minus-goose median_ms=0.2853 positive=4/6
+cpu before-minus-goose median_ms=0.2608 positive=4/6
+goose driver_us worker_total=399.734 command=15.337 dispatch=359.970 emit=25.680 policy=3.166 configure=40.553 drive=163.638 pump=160.744 ca_directory=26.167 ca_open=17.718 ca_close_dir=1.564 ca_stat=11.032 again_total=36.933 seal=16.235 handshake_feed=0.000 outside=42.440 dispatch_other=1.597 trust_read_other=5.401 configure_other=3.631 drive_other=2.922 pump_other=6.457
+goose median_us trust_read=150.237 trust_fill=0.000 trust_io=0.000 trust_match=88.806 start=0.000 hello=0.000 shared=0.000 chain=0.000 chain_sig=0.000 cert_verify=0.000 ca_generator_mul=0.000 ca_peer_mul=0.000 cv_generator_mul=0.000 cv_peer_mul=0.000 http_reset=15.279 content_setup=0.149 reader_setup=0.875 socket_setup=46.217 poll_setup=1.069 poll=55.279 io=13.595 body_feed=22.023 receive_copy=0.311 stage_copy=0.158 record_copy=0.175 plain_copy=0.226 app_copy=0.168 body_copy=0.491 framing=3.372 content=0.224 open_aead=13.376 to_reply=0.313 open_tag=4.861 open_ctr=7.454
+goose counts record_bytes=72.0 body_appends=1.0 body_bytes=3.0 key_copies=0.0 cert_parses=0.0 ca_checks=0.0 cv_checks=0.0 socket_reads=1.0 polls=3.0 app_records=1.0 app_bytes=71.0 opens=1.0 direct_records=0.0 direct_bytes=0.0 staged_bytes=93.0
+goose work_us verify_p50=0.000 verify_p95=0.000 record_p50=29.552 record_p95=32.125 combined_p50=29.552 combined_p95=32.125 rest_p50=412.611 rest_p95=1845.312
+before median_us trust_read=182.970 trust_fill=0.000 trust_io=0.000 trust_match=95.980 start=0.000 hello=0.000 shared=0.000 chain=0.000 chain_sig=0.000 cert_verify=0.000 ca_generator_mul=0.000 ca_peer_mul=0.000 cv_generator_mul=0.000 cv_peer_mul=0.000 http_reset=17.202 content_setup=0.168 reader_setup=0.990 socket_setup=44.768 poll_setup=1.276 poll=3.590 io=68.717 body_feed=23.438 receive_copy=0.362 stage_copy=0.155 record_copy=0.206 plain_copy=0.209 app_copy=0.185 body_copy=0.575 framing=4.334 content=0.567 open_aead=13.444 to_reply=0.616 open_tag=5.127 open_ctr=7.394
+before counts record_bytes=72.0 body_appends=1.0 body_bytes=3.0 key_copies=0.0 cert_parses=0.0 ca_checks=0.0 cv_checks=0.0 socket_reads=1.0 polls=3.0 app_records=1.0 app_bytes=71.0 opens=1.0 direct_records=0.0 direct_bytes=0.0 staged_bytes=93.0
+before work_us verify_p50=0.000 verify_p95=0.000 record_p50=29.994 record_p95=37.748 combined_p50=29.994 combined_p95=37.748 rest_p50=732.587 rest_p95=2419.118
+content_setup before-minus-goose median_us=0.020 positive=5/6
+content before-minus-goose median_us=0.276 positive=6/6
+trust_match before-minus-goose median_us=6.223 positive=5/6
+trust_read before-minus-goose median_us=23.915 positive=5/6
+receive_copy before-minus-goose median_us=0.020 positive=5/6
+stage_copy before-minus-goose median_us=0.000 positive=3/6
+body_feed before-minus-goose median_us=0.892 positive=3/6
+open_aead before-minus-goose median_us=0.024 positive=4/6
+first goose fresh 64KiB ms=97.2615 cpu_ms=95.1199 peak_kib=8140
+goose fresh 64KiB n=6 handshakes_including_warmup=7 median=73.338ms p95=168.041ms records=5 cpu_ms=71.1062 cpu_p95_ms=91.7198 fds=5..5 peak_kib_warmup_to_last=8140..8140
+first curl fresh 64KiB ms=39.8547 cpu_ms=36.4644 peak_kib=9540
+curl fresh 64KiB n=6 handshakes_including_warmup=7 median=6.744ms p95=11.638ms records=5 cpu_ms=5.4293 cpu_p95_ms=10.1277 fds=6..6 peak_kib_warmup_to_last=9540..9580
+first before fresh 64KiB ms=92.8870 cpu_ms=91.6208 peak_kib=8196
+before fresh 64KiB n=6 handshakes_including_warmup=7 median=73.686ms p95=143.954ms records=5 cpu_ms=70.9148 cpu_p95_ms=140.0123 fds=5..5 peak_kib_warmup_to_last=8196..8196
+wall before-minus-goose median_ms=-0.7787 positive=3/6
+cpu before-minus-goose median_ms=1.9315 positive=4/6
+goose driver_us worker_total=73202.307 command=18.765 dispatch=72907.963 emit=333.735 policy=4.192 configure=3592.137 drive=65534.618 pump=65249.423 ca_directory=49.004 ca_open=22.359 ca_close_dir=2.822 ca_stat=10.175 again_total=0.000 seal=35.037 handshake_feed=50806.293 outside=135.762 dispatch_other=1410.371 trust_read_other=7.141 configure_other=0.448 drive_other=333.877 pump_other=28.397
+goose median_us trust_read=214.231 trust_fill=0.000 trust_io=0.000 trust_match=124.719 start=3591.740 hello=3475.503 shared=913.420 chain=24169.676 chain_sig=22247.339 cert_verify=18965.547 ca_generator_mul=9681.337 ca_peer_mul=10265.961 cv_generator_mul=9028.245 cv_peer_mul=8722.783 http_reset=0.000 content_setup=0.346 reader_setup=1.123 socket_setup=43.823 poll_setup=7.615 poll=33.702 io=2397.081 body_feed=12524.307 receive_copy=14.685 stage_copy=11.541 record_copy=6.050 plain_copy=13.506 app_copy=12.046 body_copy=13.163 framing=7.022 content=13.120 open_aead=11268.727 to_reply=2.112 open_tag=1074.695 open_ctr=10227.227
+goose counts record_bytes=66179.0 body_appends=4.0 body_bytes=65536.0 key_copies=2.0 cert_parses=5.0 ca_checks=1.0 cv_checks=1.0 socket_reads=5.0 polls=9.0 app_records=5.0 app_bytes=65578.0 opens=9.0 direct_records=0.0 direct_bytes=0.0 staged_bytes=66501.0
+goose work_us verify_p50=43342.415 verify_p95=63221.937 record_p50=11445.537 record_p95=32593.696 combined_p50=54787.952 combined_p95=95815.633 rest_p50=19047.640 rest_p95=72225.025
+before median_us trust_read=247.706 trust_fill=0.000 trust_io=0.000 trust_match=117.188 start=5932.573 hello=5688.966 shared=755.788 chain=22307.443 chain_sig=22147.025 cert_verify=23420.188 ca_generator_mul=11681.527 ca_peer_mul=9214.005 cv_generator_mul=11608.970 cv_peer_mul=9629.415 http_reset=0.000 content_setup=0.395 reader_setup=1.016 socket_setup=44.681 poll_setup=7.643 poll=174.779 io=2260.937 body_feed=12257.775 receive_copy=14.865 stage_copy=11.145 record_copy=5.316 plain_copy=14.012 app_copy=13.169 body_copy=11.126 framing=7.178 content=12.708 open_aead=11643.495 to_reply=1.556 open_tag=1173.026 open_ctr=10419.471
+before counts record_bytes=66179.5 body_appends=4.0 body_bytes=65536.0 key_copies=2.0 cert_parses=5.0 ca_checks=1.0 cv_checks=1.0 socket_reads=5.0 polls=9.0 app_records=5.0 app_bytes=65578.0 opens=9.0 direct_records=0.0 direct_bytes=0.0 staged_bytes=66501.5
+before work_us verify_p50=44173.907 verify_p95=72879.428 record_p50=11677.260 record_p95=61296.963 combined_p50=55421.605 combined_p95=119471.302 rest_p50=19425.098 rest_p95=58084.905
+content_setup before-minus-goose median_us=0.053 positive=4/6
+content before-minus-goose median_us=-0.586 positive=3/6
+trust_match before-minus-goose median_us=-4.573 positive=2/6
+trust_read before-minus-goose median_us=33.474 positive=4/6
+receive_copy before-minus-goose median_us=-0.041 positive=3/6
+stage_copy before-minus-goose median_us=-0.696 positive=2/6
+body_feed before-minus-goose median_us=-812.861 positive=2/6
+open_aead before-minus-goose median_us=-975.152 positive=3/6
+first goose reused 64KiB ms=108.1577 cpu_ms=106.7292 peak_kib=7860
+goose reused 64KiB n=6 handshakes_including_warmup=1 median=12.665ms p95=15.775ms records=5 cpu_ms=12.2627 cpu_p95_ms=15.2983 fds=6..6 peak_kib_warmup_to_last=7860..7928
+first curl reused 64KiB ms=34.4581 cpu_ms=29.0440 peak_kib=9528
+curl reused 64KiB n=6 handshakes_including_warmup=1 median=1.129ms p95=2.469ms records=5 cpu_ms=0.7869 cpu_p95_ms=1.9259 fds=6..6 peak_kib_warmup_to_last=9528..9528
+first before reused 64KiB ms=91.8119 cpu_ms=90.5107 peak_kib=7920
+before reused 64KiB n=6 handshakes_including_warmup=1 median=12.854ms p95=15.577ms records=5 cpu_ms=11.4226 cpu_p95_ms=14.8564 fds=6..6 peak_kib_warmup_to_last=7920..7988
+wall before-minus-goose median_ms=-0.0255 positive=3/6
+cpu before-minus-goose median_ms=-0.6246 positive=2/6
+goose driver_us worker_total=12568.780 command=18.114 dispatch=12427.435 emit=127.823 policy=4.830 configure=47.792 drive=12175.460 pump=12171.014 ca_directory=34.370 ca_open=20.681 ca_close_dir=2.274 ca_stat=10.813 again_total=42.489 seal=18.241 handshake_feed=0.000 outside=96.162 dispatch_other=2.120 trust_read_other=7.346 configure_other=5.632 drive_other=4.516 pump_other=14.320
+goose median_us trust_read=217.415 trust_fill=0.000 trust_io=0.000 trust_match=123.764 start=0.000 hello=0.000 shared=0.000 chain=0.000 chain_sig=0.000 cert_verify=0.000 ca_generator_mul=0.000 ca_peer_mul=0.000 cv_generator_mul=0.000 cv_peer_mul=0.000 http_reset=18.323 content_setup=0.139 reader_setup=0.818 socket_setup=44.147 poll_setup=3.486 poll=146.205 io=42.392 body_feed=11870.317 receive_copy=8.476 stage_copy=7.739 record_copy=3.898 plain_copy=10.658 app_copy=11.021 body_copy=10.567 framing=6.707 content=12.300 open_aead=11791.321 to_reply=1.407 open_tag=710.298 open_ctr=10780.826
+goose counts record_bytes=65583.0 body_appends=4.0 body_bytes=65536.0 key_copies=0.0 cert_parses=0.0 ca_checks=0.0 cv_checks=0.0 socket_reads=4.0 polls=6.0 app_records=5.0 app_bytes=65578.0 opens=5.0 direct_records=0.0 direct_bytes=0.0 staged_bytes=65688.0
+goose work_us verify_p50=0.000 verify_p95=0.000 record_p50=11809.562 record_p95=14127.441 combined_p50=11809.562 combined_p95=14127.441 rest_p50=1153.111 rest_p95=1986.403
+before median_us trust_read=205.713 trust_fill=0.000 trust_io=0.000 trust_match=109.865 start=0.000 hello=0.000 shared=0.000 chain=0.000 chain_sig=0.000 cert_verify=0.000 ca_generator_mul=0.000 ca_peer_mul=0.000 cv_generator_mul=0.000 cv_peer_mul=0.000 http_reset=18.244 content_setup=0.163 reader_setup=1.220 socket_setup=46.040 poll_setup=4.300 poll=218.752 io=58.304 body_feed=10099.198 receive_copy=10.342 stage_copy=7.334 record_copy=3.917 plain_copy=10.043 app_copy=9.536 body_copy=9.740 framing=5.976 content=11.928 open_aead=10002.418 to_reply=1.526 open_tag=1059.938 open_ctr=9054.337
+before counts record_bytes=65583.0 body_appends=4.0 body_bytes=65536.0 key_copies=0.0 cert_parses=0.0 ca_checks=0.0 cv_checks=0.0 socket_reads=4.0 polls=6.0 app_records=5.0 app_bytes=65578.0 opens=5.0 direct_records=0.0 direct_bytes=0.0 staged_bytes=65688.0
+before work_us verify_p50=0.000 verify_p95=0.000 record_p50=10316.537 record_p95=13583.765 combined_p50=10316.537 combined_p95=13583.765 rest_p50=1903.813 rest_p95=4209.398
+content_setup before-minus-goose median_us=0.018 positive=6/6
+content before-minus-goose median_us=-0.439 positive=3/6
+trust_match before-minus-goose median_us=7.604 positive=5/6
+trust_read before-minus-goose median_us=24.056 positive=4/6
+receive_copy before-minus-goose median_us=2.556 positive=4/6
+stage_copy before-minus-goose median_us=-0.272 positive=2/6
+body_feed before-minus-goose median_us=-1446.592 positive=1/6
+open_aead before-minus-goose median_us=-1432.994 positive=1/6

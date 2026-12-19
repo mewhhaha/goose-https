@@ -81,7 +81,10 @@ def linker(stage, opt, *, probe=False, bindings=None, large=False):
     return driver
 
 
-def build(profile, name="worker", *, costs=False, control=None, cuts=False, public_verify=False):
+def build(profile, name="worker", *, costs=False, control=None, cuts=False, public_verify=False,
+          driver_costs=False):
+    if driver_costs and (not costs or name != "bench_worker" or control or public_verify):
+        raise ValueError("driver clocks require the default instrumented benchmark worker")
     subprocess.run([sys.executable, ROOT / "tests/check-tools.py"], check=True)
     subprocess.run([sys.executable, ROOT / "scripts/prepare.py"], check=True)
     original_json = costs and name == "dd_managed" and control == "original-json"
@@ -150,8 +153,9 @@ def build(profile, name="worker", *, costs=False, control=None, cuts=False, publ
         if not probe:
             raise ValueError("cost instrumentation requires bench_worker")
         import instrument
-        instrument.stage(BUILD, reparse=control == "reparse", borrow=control == "borrow", public_verify=public_verify)
-        binary = binary.with_name(binary.name + "-costs")
+        instrument.stage(BUILD, reparse=control == "reparse", borrow=control == "borrow",
+                         public_verify=public_verify, driver_costs=driver_costs)
+        binary = binary.with_name(binary.name + ("-driver-costs" if driver_costs else "-costs"))
     module = binary.with_suffix(".wasm")
     opt = "-O0" if profile == "fast" else "-O2"
     native = ["--baseline"] if profile == "fast" else []

@@ -2861,3 +2861,12 @@ reachable provider import of the pinned type in each such module. Verify
 the rejected symbol by name. Never execute synthetic helper modules.
 Keep runtime vectors and their independent oracle on complete providers.
 An unsupported link cannot count as a vector pass or a timed result.
+
+### B35 driver attribution
+
+Only the disposable B20 cost comparison may add [driver intervals](docs/benchmarks/b35/README.md).
+Separate command processing, dispatch and response emission using shared
+boundaries. Check the partition and compute residuals per request.
+Preserve separate clocks for trust, setup, socket work, provider operations
+and response handling. Never add nested clocks or report the outside
+interval as pure IPC cost. Preserve all prior frame formats by default.

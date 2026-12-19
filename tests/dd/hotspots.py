@@ -5,7 +5,46 @@ import re
 from statistics import median
 import sys
 
-from b17 import B18, B19, B20, BUILDS, CELLS
+from b17 import B18, B19, B20, BUILDS, CELLS, STOCK
+from instrument import DRIVER
+
+# Subtract disjoint children per request. A parent and its children
+# must never be added as independent costs. All inputs are in ns.
+RESIDUALS = {
+    "dispatch": ("policy", "trust_read", "configure", "content_setup", "drive", "to_reply"),
+    "trust_read": ("ca_directory", "ca_open", "ca_close_dir", "ca_stat", "trust_match"),
+    "configure": ("again_total", "start"),
+    "drive": ("pump",),
+    "pump": ("poll_setup", "poll", "io", "socket_setup", "body_feed", "handshake_feed", "content"),
+}
+DRIVER_KEYS = DRIVER + ("seal", "handshake_feed", "outside") + tuple(k+"_other" for k in RESIDUALS)
+
+
+def driver_summary(rows, wall_ms, keep):
+    samples = []
+    for row, elapsed in zip(rows, wall_ms, strict=True):
+        assert min(row[k] for k in DRIVER if k != "again_total") > 0
+        assert (row["again_total"] > 0) == keep == (row["start"] == 0)
+        assert row["worker_total"] == row["command"] + row["dispatch"] + row["emit"]
+        sample = dict(row, outside=round(elapsed * 1_000_000) - row["worker_total"])
+        for parent, children in RESIDUALS.items():
+            sample[parent+"_other"] = row[parent] - sum(row[k] for k in children)
+        assert min(sample[k] for k in DRIVER_KEYS) >= 0
+        samples.append(sample)
+    assert samples
+    return [f"{k}={median(s[k] for s in samples)/1000:.3f}" for k in DRIVER_KEYS]
+
+
+def read_driver(line, cell):
+    fields = line.split()[2:]
+    assert len(fields) == len(DRIVER_KEYS)
+    values = {k:float(v) for k,v in (f.split("=") for f in fields)}
+    assert tuple(values) == DRIVER_KEYS and all(0 <= v < math.inf for v in values.values())
+    assert all(values[k] > 0 for k in DRIVER if k != "again_total")
+    assert (values["again_total"] > 0) == (cell[1] == "reused")
+    assert (values["handshake_feed"] > 0) == (cell[1] == "fresh")
+    assert values["seal"] > 0 and values["worker_total"] >= values["dispatch"]
+    return values
 
 
 def work_summary(rows, wall_ms):
@@ -63,7 +102,7 @@ def read_work(entry, fresh, arm, worker, stock):
     return values
 
 
-def summarize(path, *, require_work=False):
+def summarize(path, *, require_work=False, require_driver=False):
     lines = path.read_text().splitlines()
     start = next(i for i, line in enumerate(lines) if line.startswith("profile "))
     _, profile, ref, commit, digest, candidate, worker_sha, stock, curl_sha = lines[start].split()
@@ -71,7 +110,11 @@ def summarize(path, *, require_work=False):
     assert (ref, digest, candidate, stock) == ("control", hashes[profile, True], "candidate", "curl")
     assert all(re.fullmatch("[0-9a-f]{64}", v) for v in (worker_sha, curl_sha))
     work = any(re.match(r"^\S+ work_us ", line) for line in lines[start:])
-    assert work or not require_work
+    driver = any(re.match(r"^\S+ driver_us ", line) for line in lines[start:])
+    assert work or not (require_work or driver)
+    assert driver or not require_driver
+    if driver:
+        assert commit == B20 and curl_sha == STOCK
     groups = {(arm, cell): [] for arm in ("before", "goose") for cell in CELLS}
     blocks = [i for i in range(start+1, len(lines)) if lines[i].startswith("round=")]
     assert len(blocks) == 3
@@ -126,6 +169,15 @@ def summarize(path, *, require_work=False):
                 for entry, cell in zip(spans, CELLS, strict=True):
                     values = read_work(entry, cell[1] == "fresh", arm, walls[arm,cell], walls["curl",cell])
                     groups[arm,cell][-1].update(values)
+        if driver:
+            entries = [line for line in group if re.match(r"^\S+ driver_us ", line)]
+            for line, cell in zip(entries, CELLS, strict=True):
+                assert line.startswith("goose driver_us ")
+                row = groups["goose",cell][-1]
+                row.update(read_driver(line, cell))
+                assert row["worker_total"] <= row["worker_p50"] + 0.501
+                for parent, children in RESIDUALS.items():
+                    assert max(row[k] for k in children) <= row[parent]
         assert sum(line.startswith("open_aead before-minus-goose ") for line in group) == 4
     return groups
 
@@ -138,6 +190,8 @@ def report(path):
             samples = groups[arm, cell]
             keys = ("trust_read", "trust_io", "trust_match", "setup", "chain_sig",
                     "cert_verify", "open_aead", "framing", "poll", "io")
+            if "worker_total" in samples[0]:
+                keys += DRIVER_KEYS
             if "ca_joint_mul" in samples[0]:
                 keys += ("ca_joint_mul", "cv_joint_mul")
             if "open_tag" in samples[0]:

@@ -20,6 +20,9 @@ PRIOR_TIMES = TIMES
 B17_FRAME = struct.Struct(f"<{len(PRIOR_TIMES)+len(COUNTS)}Q")
 TIMES += ("open_tag", "open_ctr")
 FRAME = struct.Struct(f"<{len(TIMES)+len(COUNTS)}Q")
+DRIVER = ("worker_total", "command", "dispatch", "emit", "policy", "configure", "drive", "pump",
+          "ca_directory", "ca_open", "ca_close_dir", "ca_stat", "again_total")
+DRIVER_FRAME = struct.Struct(f"<{len(TIMES)+len(DRIVER)+len(COUNTS)}Q")
 
 
 PUBLIC_TIMES = TIMES + ("ca_joint_mul", "cv_joint_mul")
@@ -87,9 +90,43 @@ def signatures(build, public_verify):
         path.write_text(text)
 
 
-def stage(build, *, reparse, borrow=False, public_verify=False):
+def driver(build):
+    # The 20-byte prefix has already been read. End before writing the
+    # timing frame. Use shared boundaries for adjacent worker intervals.
+    worker = build / "bench_worker.goose"
+    text = worker.read_text()
+    for prefix, before in (
+        ("var req = client::Request", "let command_begin = clock_ns();"),
+        ("let ok = if lease.enabled", "let dispatch_begin = clock_ns();"),
+        ("var reply: u8[>..]", "let reply_begin = clock_ns();"),
+        ("costs::report();", """let done = clock_ns();
+    costs::worker_total = done - command_begin;
+    costs::command = dispatch_begin - command_begin;
+    costs::dispatch = reply_begin - dispatch_begin;
+    costs::emit = done - reply_begin;"""),
+    ):
+        line, = (line for line in text.splitlines() if line.strip().startswith(prefix))
+        text = surround(text, line, before, "")
+    worker.write_text(text)
+
+    adapter = build / "worker_http.goose"
+    text = adapter.read_text()
+    for key, start, end in (
+        ("policy", "    let host, port, target = endpoint(url);", "    let advertise = mode[..] == "),
+        ("configure", "    if lease.enabled && ddtcp::prepare(", "    // DD owns a private result"),
+    ):
+        if text.count(start) != 1 or text.count(end) != 1:
+            raise ValueError(f"review driver interval {key}")
+        span = text[text.index(start):text.index(end, text.index(start))].rstrip()
+        text = surround(text, span, f"let {key}_begin = clock_ns();",
+                        f"costs::{key} += clock_ns() - {key}_begin;")
+    adapter.write_text(text)
+
+
+def stage(build, *, reparse, borrow=False, public_verify=False, driver_costs=False):
     # Generate both sides of the fixed-width frame from the same ordered schema.
-    counters = (PUBLIC_TIMES if public_verify else TIMES) + COUNTS
+    times = PUBLIC_TIMES if public_verify else TIMES
+    counters = times + (DRIVER if driver_costs else ()) + COUNTS
     template = Path(__file__).with_name("costs.goose").read_text()
     (build / "costs.goose").write_text(template.replace(
         "// DECLARE", "\n".join(f"var {key}: i64 = 0;" for key in counters)).replace(
@@ -111,7 +148,7 @@ def stage(build, *, reparse, borrow=False, public_verify=False):
         raise ValueError("review GCM open boundary")
     provider.write_text(text.replace(marker, "    let ctr_start = clock_ns();\n" + call +
                                     "\n    costs::open_ctr += clock_ns() - ctr_start;\n    return true;"))
-    for name, points in {
+    markers = {
         "trust": [("pem.append(page[..n]);", "trust_fill"),
                   ("let equal = file_equal(prior,", "trust_match"),
                   ("let n, rc = linux::read_at(file,", "trust_io")],
@@ -148,7 +185,17 @@ def stage(build, *, reparse, borrow=False, public_verify=False):
                    ("let ok = if k.suite.aead == AEAD_AES_GCM {", "open_aead"),
                    ("out.append(rec[5..rec.len - 16]);", "record_copy")],
         "http1": [("d.body.append(data[i..i + n]);", "body_copy")],
-    }.items():
+    }
+    if driver_costs:
+        markers["trust"].extend([
+            ("if linux::directory(path, dir)", "ca_directory"),
+            ("let opened = linux::open_readonly(dir, leaf, file);", "ca_open"),
+            ("let closed = linux::close(dir);", "ca_close_dir"),
+            ("if linux::stat(file, info)", "ca_stat"),
+        ])
+        markers["worker_http"].extend([("https::again(c,", "again_total"), ("if !ddhost::drive(", "drive")])
+        markers["worker_tcp"].append(("let ok = pump(lease,", "pump"))
+    for name, points in markers.items():
         path = build / (name + ".goose")
         text = path.read_text()
         imports = "import costs;\n" + ("" if "import os;" in text else "import os;\n")
@@ -230,6 +277,8 @@ def stage(build, *, reparse, borrow=False, public_verify=False):
     text = worker.read_text().replace("import std;", "import std;\nimport costs;")
     line, = (line for line in text.splitlines() if line.strip().startswith("write_stdout(res.body"))
     worker.write_text(surround(text, line, "", "costs::report();"))
+    if driver_costs:
+        driver(build)
 
 
 def check_record_paths(data):

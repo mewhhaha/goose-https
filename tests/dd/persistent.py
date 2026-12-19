@@ -15,10 +15,10 @@ from time import perf_counter_ns
 from bench import LARGE, PACKET, endpoint, process_cpu, read_exact, resources
 from distro import package
 from instrument import FRAME, TIMES, COUNTS, B15_FRAME, B15_COUNTS, B17_FRAME, PRIOR_TIMES, check_record_paths
-from instrument import PUBLIC_FRAME, PUBLIC_TIMES
+from instrument import PUBLIC_FRAME, PUBLIC_TIMES, DRIVER, DRIVER_FRAME
 from b17 import B17, B18, B19, B20, BUILDS
 from baseline import baseline
-from hotspots import work_summary
+from hotspots import driver_summary, work_summary
 from native import BUILD, build
 from peer import closed, context, listener
 from reference import FIXED, URL, build_reference, certificates
@@ -47,7 +47,8 @@ def request(peer, keep=True):
     assert body == b"a\0b"
 
 
-def result(channel, reply, costs, fresh, first, records, *, historical, b17=False, host_match=False, public_verify=False):
+def result(channel, reply, costs, fresh, first, records, *, historical, b17=False, host_match=False,
+           public_verify=False, driver_costs=False):
     status, u, h, b = struct.unpack("<4I", read_exact(channel, 16))
     assert status == 200 and u == len(URL) and h <= 65536 and b <= 65536
     assert read_exact(channel, u) == URL.encode()
@@ -62,6 +63,9 @@ def result(channel, reply, costs, fresh, first, records, *, historical, b17=Fals
         times = PRIOR_TIMES if historical or b17 else TIMES
         if public_verify:
             frame, times = PUBLIC_FRAME, PUBLIC_TIMES
+        if driver_costs:
+            assert not (historical or b17 or public_verify)
+            times, frame = TIMES + DRIVER, DRIVER_FRAME
         values = frame.unpack(read_exact(channel, frame.size))
         d = dict(zip(times + counts, values, strict=True))
         if not historical and not b17:
@@ -95,7 +99,8 @@ def result(channel, reply, costs, fresh, first, records, *, historical, b17=Fals
         return d
 
 
-def paired(directory, binary, keep, count, reply, costs, record_size, before, *, revision=None, rotation=0):
+def paired(directory, binary, keep, count, reply, costs, record_size, before, *,
+           revision=None, rotation=0, driver_costs=False):
     # B7 used one sendall, which OpenSSL splits into 16 KiB TLS records.
     # B13 optionally forces smaller record cuts on both clients.
     size = record_size or 16384
@@ -153,7 +158,8 @@ def paired(directory, binary, keep, count, reply, costs, record_size, before, *,
                               historical=name == "before" and not revision,
                               b17=name == "before" and revision == B17,
                               host_match=name == "goose" or revision in (B19, B20),
-                              public_verify=name == "goose" and revision == B19)
+                              public_verify=name == "goose" and revision == B19,
+                              driver_costs=name == "goose" and driver_costs)
                 end = perf_counter_ns()
                 cpu_ms = (process_cpu(pid) - ticks)/1e6
                 if not i:
@@ -201,6 +207,8 @@ def paired(directory, binary, keep, count, reply, costs, record_size, before, *,
             for name, rows in trace.items():
                 assert len(rows) == count
                 spans = keys if name == "before" and revision not in (B18, B19, B20) else keys + ("open_tag", "open_ctr")
+                if name == "goose" and driver_costs:
+                    print(name, "driver_us", *driver_summary(rows, clocks[name], keep))
                 if name == "goose" and revision == B19:
                     spans = tuple(k for k in spans if not k.endswith("_mul")) + ("ca_joint_mul", "cv_joint_mul")
                 print(name, "median_us", *(f"{k}={statistics.median(r[k] for r in rows)/1e3:.3f}" for k in spans))
@@ -224,6 +232,8 @@ def main():
     parser.add_argument("--profile", required=True, choices=("fast", "release"))
     parser.add_argument("--count", type=int, default=30)
     parser.add_argument("--costs", action="store_true")
+    parser.add_argument("--driver-costs", action="store_true",
+                        help="include worker boundary clocks on the selected B20 comparison")
     parser.add_argument("--rounds", type=int, default=1)
     cuts = parser.add_mutually_exclusive_group()
     cuts.add_argument("--record-size", type=int, choices=(256, 1024, 4096, 16384), default=16384)
@@ -243,6 +253,8 @@ def main():
     controls.add_argument("--compare-b20", dest="revision", action="store_const", const=B20,
                           help="paired default 85f34d2 and independent stock")
     opts = parser.parse_args()
+    if opts.driver_costs and (opts.revision != B20 or not opts.costs or opts.count != 6 or opts.rounds != 3):
+        parser.error("--driver-costs needs --published --compare-b20 --costs --count 6 --rounds 3")
     if opts.revision and (opts.count % 6 or not opts.published or opts.borrow_records):
         parser.error("routed comparison needs --published, a multiple of six samples and no borrow experiment")
     if opts.compare_baseline and (opts.costs or opts.profile != "release" or opts.count % 6):
@@ -255,7 +267,7 @@ def main():
         raise SystemExit("Use assertions and 1..63 samples per lease")
     control = "borrow" if opts.borrow_records else None
     binary = build(opts.profile, "bench_worker", costs=opts.costs, control=control,
-                   public_verify=opts.revision == B19)
+                   public_verify=opts.revision == B19, driver_costs=opts.driver_costs)
     build_reference()
     with tempfile.TemporaryDirectory() as tmp, tempfile.TemporaryDirectory(dir=BUILD) as work:
         before = None
@@ -287,7 +299,7 @@ def main():
                 for keep in (False, True):
                     paired(directory, binary, keep, opts.count, reply, opts.costs,
                            None if opts.published else opts.record_size, before,
-                           revision=revision, rotation=index)
+                           revision=revision, rotation=index, driver_costs=opts.driver_costs)
 
 
 if __name__ == "__main__":
