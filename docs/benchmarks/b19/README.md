@@ -96,3 +96,52 @@ They justify excluding the change from this checkpoint. They cannot
 isolate the cause of the fresh regression. To reproduce, apply
 [constant.diff](rejected/constant.diff) to a disposable B19 checkout
 and repeat the measurement above.
+
+## Local conformance and cold server limitation
+
+The [worker checkpoint](https://github.com/mewhhaha/goose-https/commit/6c6efc2a47a66fba961141aa0687283a5f367585)
+passed direct fast and release worker tests for stock response parity,
+certificate rejection, exact file checks through 1 MiB, rotation, serial
+reuse, cancellation, DNS, IPv6, native JS fetch, WebCrypto and queue
+bounds. The active distro policy run used `--candidate-only`. The stock
+default chroot needs libssl3t64 3.5.10-1~deb13u1. The explicit-CA stock
+comparisons ran on 3.5.7. Repeating the provider probe reproduced the
+[same six vector passes and 18 blocked builds](../b18-provider.txt).
+[Hosted CI](https://github.com/mewhhaha/goose-https/actions/runs/50478974186)
+could not start either job due to account billing.
+
+**The fast staged server gate remains blocked.** This gate uses restored
+DD routes and signed publication, separate from the optimized explicit
+file path. Both profiles initially failed during the three-second
+partition lease when run concurrently. Release subsequently passed in
+isolation in both guest modes, including the ten complete matches, five
+truncations, cancellation, partial writes, resets and no-replay checks.
+An isolated fast run passed partition but disconnected before the first
+reply on the expiry case. The timed fast run on CPUs 0 and 1 exited with
+code 2 before readiness. It logged
+
+```text
+public launch partition lease_ms 3000 ready_ms None first_reply_ms None elapsed_ms 3200.62
+```
+
+[The timing hook](../../../tests/dd/lifecycle.py) measures from the
+existing supervisor launch call through verified server readiness and
+the first restored route reply. The original lease, assertions and
+retirement budget still apply. A missing readiness or reply is a failure.
+Repeat each command alone after the [direct tool setup](../../../README.md#run-the-tests).
+
+```sh
+taskset -c 0,1 python3 -uB tests/dd/combined.py --profile fast --vendored
+python3 -uB tests/dd/combined.py --profile release --vendored
+```
+
+A separate diagnostic timed ordinary authorized cold launches to the
+first checked reply, using the existing default grant, alternating
+B18, B19, B19, B18. The two fast observations were 2,723 and 3,909 ms
+for B18 and 2,552 and 3,081 ms for B19. Both can take longer than the
+partition lease. The sample is too small to attribute the failure to
+the new worker or to establish a startup improvement. It does not
+satisfy the short-lease gate. Profile route restoration, Scriptw startup
+and worker creation separately before changing the staged startup path.
+Keep the admission deadline and reject late publication. This checkpoint
+does not approve deployment or establish independent security review.

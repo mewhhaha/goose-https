@@ -26,7 +26,8 @@ CA file byte and checks EOF on the open descriptor in one host call.
 On reused connections, median latency dropped **72% for 3 B** and
 **14% for 64 KiB** against the paired B18 worker. Fresh results were
 mixed, including a 4.2% p95 increase for 3 B. The [profiling results](BENCHMARKS.md#b19-exact-ca-file-comparison)
-show what still dominates each request.
+show what still dominates each request. The [fast staged server check](docs/benchmarks/b19/README.md#local-conformance-and-cold-server-limitation)
+remains blocked on cold startup under a three-second lease.
 
 Each column shows the median of six release rounds for p50 and p95 separately.
 Lower is better. The charts start at zero and use different time scales.

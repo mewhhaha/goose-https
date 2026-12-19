@@ -298,9 +298,21 @@ def fenced_servers(ev, binary, writer, root, launch, current, rotated):
             receipt = host.confirm(policy)
             assert receipt
             start = time.monotonic()
-            assert host.launch(policy, receipt, lease=duration or 25000)
-            server = host.running
-            assert ev.read(server.port, "ok") == b"first-version"
+            lease = duration or 25000
+            # This deadline already runs during cold restoration. Report
+            # which phase consumed it without moving the grant or retrying.
+            ready = None
+            first = None
+            try:
+                assert host.launch(policy, receipt, lease=lease)
+                server = host.running
+                ready = round(1000 * (time.monotonic() - start), 2)
+                assert ev.read(server.port, "ok") == b"first-version"
+                first = round(1000 * (time.monotonic() - start), 2)
+            finally:
+                print("public launch", label, "lease_ms", lease, "ready_ms", ready,
+                      "first_reply_ms", first, "elapsed_ms", round(1000 * (time.monotonic() - start), 2),
+                      flush=True)
             client, peer = relay(ev, server, root)
             with client, peer:
                 peer.sendall(CHUNKED + chunks(b"x"))
