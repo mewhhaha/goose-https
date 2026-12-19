@@ -53,6 +53,24 @@ fn check_match(path: const u8[:]) {
         assert(trustsource::file_equal(data[..], fd) == 0);
         data[i] ^= 128;
     }
+    // Check each byte position within the first and last 64-byte
+    // chunks, and matching bits in adjacent words across a page edge.
+    for index in 64 {
+        for pos in [index, data.len-64+index] {
+            if pos < 0 || pos >= data.len { continue; }
+            data[pos] ^= 1;
+            assert(trustsource::file_equal(data[..], fd) == 0);
+            data[pos] ^= 1;
+        }
+    }
+    for start in [0, 56, 4088] {
+        if start+8 >= data.len { continue; }
+        data[start] ^= 64;
+        data[start+8] ^= 64;
+        assert(trustsource::file_equal(data[..], fd) == 0);
+        data[start+8] ^= 64;
+        data[start] ^= 64;
+    }
     var out: u8[>..] = [];
     assert(trustsource::read_snapshot(file, out, data[..]) && out.len == 0);
     data[data.len-1] ^= 1;

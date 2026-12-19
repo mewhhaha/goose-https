@@ -52,7 +52,7 @@ def main():
     with tempfile.TemporaryDirectory() as tmp:
         directory = Path(tmp)
         data = hashlib.shake_256(b"DD exact public file comparison").digest(1048576)
-        for size in (1, 7, 8, 9, 4095, *range(4096, 4105), 8191, *range(8192, 8201),
+        for size in (1, 7, 8, 9, 63, 64, 65, 127, 128, 129, 4095, *range(4096, 4105), 8191, *range(8192, 8201),
                      16383, 16384, 16385, 1048575, 1048576):
             (directory / "ca-certificates.crt").write_bytes(data[:size])
             match = subprocess.run([binary, "--allow-files", directory, "--", directory, "match"],

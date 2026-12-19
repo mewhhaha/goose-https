@@ -2628,9 +2628,12 @@ leaf name and announced size match the prior source.
 
 Run `python3 -B tests/dd/distro.py --profile fast` and repeat with
 `release`. It checks the real binding through the direct executable,
-including each tail length modulo eight, page and 1 MiB boundaries,
-wrong extents, mutations, failed descriptors, exact byte recovery and
-reparse across time boundaries. It also checks the pinned Debian
+including each tail length modulo eight, 64 and 128 byte boundaries,
+page and 1 MiB boundaries, wrong extents, failed descriptors, exact byte
+recovery and reparse across time boundaries. Change each byte near
+both ends of the file individually. Also change matching bit positions
+in two words within a 64-byte block and across block and page boundaries.
+Every such comparison must report a mismatch. It checks the pinned Debian
 bundle, loopback stock comparison and four-worker CA rotation. Retain
 [B18 conformance](#b18-selection-and-measurement) and both installed
 worker and persistent cost probes. The evidence checker must reject a
