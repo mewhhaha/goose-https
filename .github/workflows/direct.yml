@@ -33,6 +33,12 @@ jobs:
           python3 -B tests/dd/check_b17.py
           python3 -B tests/test.py --profile "${{ matrix.profile }}"
           python3 -B tests/wtime/check.py --profile "${{ matrix.profile }}"
+      - name: Compare both public P-256 verifiers with independently signed vectors
+        run: |
+          apt-get install -y --no-install-recommends python3-cryptography
+          dpkg-query -W python3-cryptography
+          export PATH="$PWD/build/tools/goose-to-wasm-v2026.6-5-linux-x64/bin:$PWD/build/tools:$PATH"
+          python3 -B tests/dd/verify_provider.py --profile "${{ matrix.profile }}"
       - name: DD loopback worker and independent libcurl reference
         run: |
           apt-get install -y --no-install-recommends gcc libc6-dev libcurl4-openssl-dev libssl-dev libbrotli1 libzstd1

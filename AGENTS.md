@@ -16,6 +16,9 @@ fixtures together.
   the current shipping path and independent stock on every optimization.
   Preserve the [B19 full-file check](SPEC.md#b19-exact-ca-file-comparison)
   and B18 response selection. Compare to the current worker and stock.
+  Keep the [B20 public-verifier qualification](SPEC.md#b20-public-p-256-verification)
+  separate from secret operations. Prove a matched full-worker improvement
+  with all validation and obtain independent review before promotion.
   Recheck the independent provider gate when native linkers
   support feature detection and bulk AES-GCM. Counter-mode AES and P-256
   verification dominate separate workloads. Never hard-code CPU support

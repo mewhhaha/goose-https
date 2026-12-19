@@ -2638,3 +2638,51 @@ missing host check, inconsistent read counters, missing signature
 checks or altered record counts. Independent review of the trusted
 runner, fixed-buffer byte counts and compiler lowering remains required
 before use outside this fixture.
+
+### B20 public P-256 verification
+
+The next target is fresh TLS in [all four matched cells](#b17-runtime-performance-target).
+Qualify a provider independently before timing its use in a DD test worker.
+Long term, require a reviewed direct provider that also addresses authenticated
+record cost. A quicker public verification call cannot accelerate an already
+authenticated connection or establish the safety of a production change.
+
+[verify_provider.py](tests/dd/verify_provider.py) stages the public P-256
+verifier from [bigmongoose 0.9.5](https://github.com/SorinS/bigmongoose/tree/5fa62c6577d1df4854e15cdd74c11fedf1a4b251)
+in a separate module namespace. Verify the pinned commit and individual
+source digests. Preserve the algorithms and tables. Map only the three
+arithmetic ABI names in its CPU module from `gslc_` to the corresponding
+`gs_` builtins of the pinned Goose standard library. The direct compiler
+lowers `mul_wide`, `add_carry` and `sub_borrow` without a C shim. There
+is no replacement for CPU detection or bulk AES-GCM. The
+[B17 AES-GCM gate](#b17-direct-provider-gate) remains open.
+
+After [tool setup](README.md#run-the-tests), install Debian
+`python3-cryptography` (tested with 43.0.0-3+deb13u1) or use
+`cryptography==50.0.0` for the independent oracle. Run both commands.
+
+```sh
+python3 -B tests/dd/verify_provider.py --profile fast
+python3 -B tests/dd/verify_provider.py --profile release
+```
+
+The [native probe](tests/dd/verify_provider.goose) must match Python
+integer arithmetic on 580 wide product, carry and borrow cases per
+build, including noncanonical nonzero carry inputs. Run both the 0.9.1
+and 0.9.5 verification APIs through the standalone and private DD native
+linkers. Require 13 valid and 49 rejected cases in each build. Use
+[RFC 6979 A.2.5](https://www.rfc-editor.org/rfc/rfc6979#appendix-A.2.5),
+fresh independent SHA-256, SHA-384 and SHA-512 signatures, wrong keys,
+changed digests and signatures, malformed points, scalar bounds and
+invalid lengths. Keep fixture signing keys in process only. The public
+point and the raw fixed-size signature are the boundary of this probe.
+The original DER parser, path checks and TLS state machine require
+separate connection tests.
+
+The [upstream implementation](https://github.com/SorinS/bigmongoose/blob/5fa62c6577d1df4854e15cdd74c11fedf1a4b251/ec.goose#L2026-L2039)
+uses variable-time joint multiplication for verification on public values.
+Keep evaluation explicit and isolated. No use for private operations,
+key agreement or WebCrypto. Require independent input classification,
+side-channel, algorithm, compiler and provider review, including the TLS
+transcript, before any default change. Passing vectors demonstrates
+interoperability on those inputs only.
