@@ -2733,3 +2733,21 @@ instrumented runs, and the same TLS and application assertions. Preserve
 both profiles and record scheduling interference. Check the recorded
 outcomes with `python3 -B tests/dd/check_b17.py`. All variants failed at
 least one regression guard. None replaced the selected worker.
+
+### B24 isolated provider clocks
+
+Keep [provider timings](docs/benchmarks/b24/README.md) outside the
+[B17 score](#b17-runtime-performance-target). Exercise one public
+P-256 verification and one full TLS-shaped AES-256-GCM opening on
+the same fixed public inputs as the independent oracle. Verify fixture
+hashes, valid output, corrupt input rejection and Goose record erasure.
+Run six rounds in rotating order, keeping the initial operation separate
+and retaining all warm results. Abort on wrong pins, malformed or
+incomplete evidence. Never time a partial or failed operation as a
+successful one.
+
+Extend the direct link probe with `--portable` to test 0.9.5's documented
+software comparison switch in the calling harness. Keep every provider
+source and CPU check unchanged. All six additional builds failed at
+the CPU feature import. Preserve the [B16 requirements](#b16-fresh-handshake-guard-and-acceleration-boundary)
+for a future supported backend. Independent review remains mandatory.

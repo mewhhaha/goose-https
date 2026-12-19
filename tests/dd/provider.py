@@ -49,12 +49,23 @@ def inputs(stage, source):
     (stage/"bulk.goose").write_text(BLOCKS)
 
 
-def probe(stage, compiler, tools, opt, *, shipped):
+def probe(stage, compiler, tools, opt, *, shipped, portable):
     expected = AESGCM(bytes(range(32))).encrypt(bytes(range(32, 44)),
         bytes(range(256))*64 + b"\x17", bytes.fromhex("1703034011"))
     shutil.copyfile(Path(__file__).with_name("provider.goose"), stage/"provider.goose")
     blocked = False
-    for case in (["provider"] if shipped else ["provider", "feature", "bulk"]):
+    cases = ["provider"] if shipped else ["provider", "feature", "bulk"]
+    if portable and not shipped:
+        # Use the provider's own comparison switch. Leave the feature
+        # query, branches, import set and all provider sources intact.
+        harness = (stage/"provider.goose").read_text()
+        marker = "    let g = bignum::gcm_init(key);"
+        if harness.count(marker) != 1:
+            raise ValueError("review the AES-GCM entry point")
+        (stage/"portable.goose").write_text(harness.replace(
+            marker, "    bignum::aes_soft_only = true;\n" + marker))
+        cases.append("portable")
+    for case in cases:
         module = stage / (case + ".wasm")
         subprocess.run([compiler, stage/(case+".goose"), "--target", "wasm-direct",
                         "--wasm-memory64", "--wasm-max-pages", "65535", "--no-daemon",
@@ -69,7 +80,7 @@ def probe(stage, compiler, tools, opt, *, shipped):
                 error = result.stderr + result.stdout
                 symbol = re.search(r'import "env"::"(gslc_[a-z0-9_]+)" .*is not supported', error)
                 if (shipped or result.returncode != 4 or not symbol or
-                    (case == "feature" and symbol[1] != "gslc_cpu_crypto") or
+                    (case in ("feature", "portable") and symbol[1] != "gslc_cpu_crypto") or
                     (case == "bulk" and symbol[1] != "gslc_gcm_blocks")):
                     raise RuntimeError(label + " " + error)
                 print("BLOCKED", label, error.strip())
@@ -78,7 +89,7 @@ def probe(stage, compiler, tools, opt, *, shipped):
                 print("LINK ONLY", label)  # reachability check uses synthetic state
             else:
                 output = subprocess.check_output([binary], timeout=10)
-                if case == "provider":
+                if case in ("provider", "portable"):
                     if output != expected:
                         raise ValueError(label + " ciphertext or tag mismatch")
                     print("PASS", label, "full vector, corrupt ciphertext/tag rejection and erasure")
@@ -94,6 +105,8 @@ def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--source", type=Path, help="local bigmongoose v0.9.5 directory")
     parser.add_argument("--extra", type=Path, help="directory with one verified supplemental pair")
+    parser.add_argument("--portable", action="store_true",
+                        help="also try 0.9.5's built-in software-only comparison mode")
     args = parser.parse_args()
     subprocess.run([sys.executable, ROOT/"tests/check-tools.py"], check=True)
     subprocess.run([sys.executable, ROOT/"scripts/prepare.py"], check=True)
@@ -108,7 +121,7 @@ def main():
             host.mkdir()
             tools = [("standalone", "wtime-aot"), ("DD", linker(host, opt, probe=True))]
             for shipped, path in [(True, BUILD), (False, stage)]:
-                blocked |= probe(path, GOOSEW, tools, opt, shipped=shipped)
+                blocked |= probe(path, GOOSEW, tools, opt, shipped=shipped, portable=args.portable)
             if args.extra:
                 pairs = [(args.extra/f"goose-to-wasm-{version}-linux-x64/bin/goosew", pin)
                          for version, pin in EXTRA.items()]
@@ -116,7 +129,7 @@ def main():
                 compiler = check(path, compiler_sha)
                 aot = check(args.extra/"wtime-aot", aot_sha)
                 for shipped, path in [(True, BUILD), (False, stage)]:
-                    blocked |= probe(path, compiler, [("extra-"+version, aot)], opt, shipped=shipped)
+                    blocked |= probe(path, compiler, [("extra-"+version, aot)], opt, shipped=shipped, portable=args.portable)
     return 77 if blocked else 0
 
 

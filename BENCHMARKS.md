@@ -1,5 +1,15 @@
 # Local HTTPS measurements
 
+## B24 isolated provider costs
+
+Across [two release runs](docs/benchmarks/b24/README.md), opening a
+16 KiB record with AES-256-GCM took 2.60–2.84 ms at p50 on Goose and
+3.71–3.79 µs through Debian's OpenSSL binding. One public P-256 check
+took 19.57–22.00 ms on the current provider and 7.59–7.99 ms on the
+test verifier versus 108–111 µs on OpenSSL. These different call
+boundaries help identify costs. Only the matched DD worker can score
+a workload. The provider's software-only switch also failed to link.
+
 ## B22 and B23 compiler and setup trials
 
 The [supplemental compiler pair](docs/benchmarks/b22/README.md) failed
