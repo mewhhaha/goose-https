@@ -1,5 +1,11 @@
 # Local HTTPS measurements
 
+## B40 full-worker profile-guided optimization
+
+[Training the complete worker](docs/benchmarks/b40/README.md)
+raised release fresh p95 by 6.4% on 3 B and 5.4% on 64 KiB.
+Every fast workload was slower. No profile is distributed or selected.
+
 ## B39 TLS setup and cleanup
 
 [Additional clocks](docs/benchmarks/b39/README.md) separate key setup,

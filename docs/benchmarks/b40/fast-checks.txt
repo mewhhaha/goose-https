@@ -1,0 +1,4 @@
+training bytes 697056
+worker bytes 2808908 4760572
+PASS bench_worker-tcp-fast 7 TLS rejections, truncation, cancellation, timeout, 8 serial bodies
+PASS trained 7 TLS rejections, truncation, cancellation, timeout, 8 serial bodies

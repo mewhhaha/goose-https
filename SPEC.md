@@ -2909,3 +2909,14 @@ handshake shares inside ClientHello and traffic key installs separate
 from both placeholder initialization and erasure. No secrets, branch
 traces, alternate cipher or verification cache belong in the output.
 Preserve existing executables and frame formats without the option.
+
+### B40 whole-worker profile-guided optimization
+
+For [training experiments](docs/benchmarks/b40/README.md), reproduce
+the selected native hash from the same direct module and linker.
+Train only on disposable loopback traffic with independent test keys
+and separate bodies. Keep profiles local and temporary. Check both
+binaries against rejection, cancellation and timeout fixtures before
+scoring on a third certificate hierarchy. The measured candidate must
+be compiled with profile use, without collection. Retain the selected
+build on any failed guard. Require independent timing review.

@@ -376,6 +376,13 @@ def check():
                     continue
                 raise AssertionError("accepted inconsistent same-request work evidence")
 
+    trial = evidence.parent / "b40"
+    outcomes = score(trial)
+    assert all(not release and not fast and pairs == 0 for release, fast, pairs, *_ in outcomes.values())
+    assert all(row[5][0] > 2 for row in outcomes.values())
+    assert outcomes[("3B", "reused")][4][0] > 1.21
+    assert all(outcomes[(size, "fresh")][4][1] > 1.05 for size in ("3B", "64KiB"))
+
     trial = evidence.parent / "b39"
     for profile in ("release", "fast"):
         path = trial/f"{profile}-trace.txt"
