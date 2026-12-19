@@ -2879,3 +2879,11 @@ Test both record entry modes and public signature verification with the
 same positive and negative inputs as the selected provider. Check every
 unique capability separately. Never replace compiler barriers, synthesize
 CPU flags or record a blocked vector as a pass.
+
+### B37 trust file boundary
+
+Any [host-side file optimization](docs/benchmarks/b37/README.md)
+must preserve the granted directory, no-follow leaf open, regular
+file checks, bounds, full-byte equality, EOF and rotation semantics.
+Require a repeatable worker improvement before extending the host ABI.
+The B37 trial missed both profile guards and remains unselected.

@@ -1,5 +1,11 @@
 # Local HTTPS measurements
 
+## B37 trust file checks
+
+[Moving descriptor checks into the runner](docs/benchmarks/b37/README.md)
+cut the second stat call to 0.5 µs. The whole worker missed both
+profile guards. All four cells remain slower than stock.
+
 ## B36 successor provider
 
 [goose-crypto 0.9.9](docs/benchmarks/b36/README.md) adds a compiler

@@ -334,6 +334,16 @@ def check():
                     continue
                 raise AssertionError("accepted inconsistent same-request work evidence")
 
+    trial = evidence.parent / "b37"
+    outcomes = score(trial)
+    assert all(not release and pairs == 0 for release, _, pairs, *_ in outcomes.values())
+    assert outcomes[("3B", "reused")][4][1] > 1.17
+    assert not outcomes[("64KiB", "reused")][1]
+    for profile in ("release", "fast"):
+        groups = summarize(trial/f"{profile}-trace.txt", require_driver=True)
+        for row in groups["goose", ("3B", "reused")]:
+            assert 0 < row["ca_stat"] < row["ca_open"] < row["trust_match"] < row["trust_read"]
+
     trial = evidence.parent / "b35"
     for profile in ("release", "fast"):
         path = trial/f"{profile}-trace.txt"

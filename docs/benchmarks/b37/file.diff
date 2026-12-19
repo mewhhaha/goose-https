@@ -1,0 +1,144 @@
+diff --git a/integrations/dd/file_equal.inc b/integrations/dd/file_equal.inc
+index 935bdae..d3a0632 100644
+--- a/integrations/dd/file_equal.inc
++++ b/integrations/dd/file_equal.inc
+@@ -2,17 +2,34 @@
+ // Verified DD runner only. These are the same memory64 argument slots
+ // as sys_pread and guest_copy. Keep both word arrays owned and aligned.
+ // Counts at both calls are bytes, checked against the fixed array extent.
+-extern fn read_page_words(fd: i64, data: u64[512]&, bytes: i64, offset: i64) -> i64 = "sys_pread";
+-extern fn expected_words(src: i64, data: u64[512]&, bytes: i64) = "guest_copy";
++// This owned host read is independent of the 4 KiB guest-file API.
++// There are two 8 KiB work pages and no allocation scaled to the bundle.
++const CA_PAGE_WORDS: i64 = 1024;
++const EMPTY_CA_PAGE: u64[CA_PAGE_WORDS] = [0; CA_PAGE_WORDS];
++
++extern fn read_page_words(fd: i64, data: u64[CA_PAGE_WORDS]&, bytes: i64, offset: i64) -> i64 = "sys_pread";
++extern fn expected_words(src: i64, data: u64[CA_PAGE_WORDS]&, bytes: i64) = "guest_copy";
++
++// x86-64 Linux. The only output is the requested regular-file extent.
++// Preserve both checks and never borrow a caller's output pointer.
++export fn dd_regular_size(fd: i64) -> i64 {
++    if fd < 0 || fd > 2147483647 { return -22; }
++    var info: i64[18] = [0; 18];
++    let status = sys_fstat(fd,info);
++    if status < 0 { return status; }
++    if status != 0 || (info[3] & 0xf000) != 0x8000 || info[6] < 0 { return -22; }
++    return info[6];
++}
+
+ export fn dd_file_equal(src: i64, size: i64, fd: i64) -> i64 {
+     if fd < 0 || fd > 2147483647 || size <= 0 || size > 1048576 { return -22; }
+     guest_check(src,size);
+-    var actual: u64[512] = [0; 512];
+-    var expected: u64[512] = [0; 512];
++    var actual: u64[CA_PAGE_WORDS] = EMPTY_CA_PAGE;
++    var expected: u64[CA_PAGE_WORDS] = EMPTY_CA_PAGE;
++    let capacity = actual.len * 8;
+     var offset: i64 = 0;
+     while offset < size {
+-        let n = if size-offset < 4096 { size-offset } else { 4096 };
++        let n = if size-offset < capacity { size-offset } else { capacity };
+         let rc = read_page_words(fd,actual,n,offset);
+         if rc < 0 { return rc; }
+         if rc != n { return 0; }
+diff --git a/integrations/dd/trust.goose b/integrations/dd/trust.goose
+index 4d6effa..19e466c 100644
+--- a/integrations/dd/trust.goose
++++ b/integrations/dd/trust.goose
+@@ -16,14 +16,19 @@ const MAX_PEM: i64 = 1048576;
+ const MAX_CERT: i64 = 65536;
+ const MAX_ROOTS: i64 = 512;
+
++fn file_size(file: const linux::File&) -> i64 {
++    var info = linux::FileStat {};
++    if linux::stat(file, info) != 0 { return -1; }
++    return info.size;
++}
++
+ // Success with an empty output means the host checked every prior byte
+ // and EOF on this same open file. Ordinary builds always return the PEM.
+ fn read_snapshot(file: linux::File&, pem: u8[>..]&, prior: const u8[:]) -> bool {
+-    var info = linux::FileStat {};
+-    if linux::stat(file, info) != 0 { return false; }
+-    if info.size <= 0 || info.size > MAX_PEM || pem.len != 0 { return false; }
++    let size = file_size(file);
++    if size <= 0 || size > MAX_PEM || pem.len != 0 { return false; }
+     // OPTIONAL_FILE_EQUAL
+-    return read_extent(file, info.size, pem);
++    return read_extent(file, size, pem);
+ }
+
+ fn read_extent(file: linux::File&, size: i64, pem: u8[>..]&) -> bool {
+diff --git a/tests/dd/instrument.py b/tests/dd/instrument.py
+index 4222080..ba46e77 100644
+--- a/tests/dd/instrument.py
++++ b/tests/dd/instrument.py
+@@ -189,9 +189,9 @@ def stage(build, *, reparse, borrow=False, public_verify=False, driver_costs=Fal
+     if driver_costs:
+         markers["trust"].extend([
+             ("if linux::directory(path, dir)", "ca_directory"),
+-            ("let opened = linux::open_readonly(dir, leaf, file);", "ca_open"),
++            ("let opened = open_source(dir, leaf, file);", "ca_open"),
+             ("let closed = linux::close(dir);", "ca_close_dir"),
+-            ("if linux::stat(file, info)", "ca_stat"),
++            ("let size = file_size(file);", "ca_stat"),
+         ])
+         markers["worker_http"].extend([("https::again(c,", "again_total"), ("if !ddhost::drive(", "drive")])
+         markers["worker_tcp"].append(("let ok = pump(lease,", "pump"))
+diff --git a/tests/dd/native.py b/tests/dd/native.py
+index d5bc6e3..3b33edf 100644
+--- a/tests/dd/native.py
++++ b/tests/dd/native.py
+@@ -24,7 +24,7 @@ def install_file_equal(tree):
+     marker = 'name == "wt_ctl" ||'
+     if source.count(marker) != 1 or "dd_file_equal" in source:
+         raise ValueError("review private DD file ABI")
+-    backend.write_text(source.replace(marker, marker+' name == "dd_file_equal" ||'))
++    backend.write_text(source.replace(marker, marker+' name == "dd_file_equal" || name == "dd_regular_size" ||'))
+     with runner.open("ab") as stream:
+         stream.write((ROOT / "integrations/dd/file_equal.inc").read_bytes())
+
+@@ -34,7 +34,14 @@ def enable_file_equal(path):
+     marker = "    // OPTIONAL_FILE_EQUAL"
+     if text.count(marker) != 1:
+         raise ValueError("review snapshot stage")
+-    path.write_text(text.replace(marker, """    if prior.len == info.size {
++    opener = "let opened = linux::open_readonly(dir, leaf, file);"
++    if text.count(opener) != 1:
++        raise ValueError("review snapshot opener")
++    text = text.replace(opener, "let opened = open_source(dir, leaf, file);")
++    start = text.index("fn file_size(file: const linux::File&)")
++    end = text.index("\n}", start) + 2
++    text = text[:start] + (ROOT / "integrations/dd/regular_size.inc").read_text() + text[end:]
++    path.write_text(text.replace(marker, """    if prior.len == size {
+         let equal = file_equal(prior, file.handle - 1);
+         if equal != 0 { return equal == 1; }
+     }""") + '\nextern fn file_equal(data: const u8[:], fd: i64) -> i64 = "dd_file_equal";\n')
+diff --git a/integrations/dd/regular_size.inc b/integrations/dd/regular_size.inc
+new file mode 100644
+index 0000000..07fb3d8
+--- /dev/null
++++ b/integrations/dd/regular_size.inc
+@@ -0,0 +1,21 @@
++extern fn regular_size(fd: i64) -> i64 = "dd_regular_size";
++
++fn file_size(file: const linux::File&) -> i64 {
++    if file.handle == 0 { return linux::BAD_FD; }
++    return regular_size(file.handle - 1);
++}
++
++// As in linux::open_readonly, use the directory grant and reject symlinks,
++// non-leaf names and nonregular files. The opener consumes no file data.
++fn open_source(dir: const linux::Directory&, name: const u8[:], file: linux::File&) -> i64 {
++    if dir.handle == 0 { return linux::BAD_FD; }
++    if file.handle != 0 || !linux::leaf(name) { return linux::INVALID; }
++    // O_RDONLY | O_NOFOLLOW | O_NONBLOCK. The runner adds O_CLOEXEC.
++    let fd = linux::open_at(name, dir.handle-1, 0x20800);
++    if fd < 0 { return fd; }
++    file.handle = fd+1;
++    let extent = file_size(file);
++    if extent >= 0 { return 0; }
++    let _ = linux::close(file);
++    return extent;
++}
