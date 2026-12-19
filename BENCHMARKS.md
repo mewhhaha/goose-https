@@ -1,5 +1,13 @@
 # Local HTTPS measurements
 
+## B43 combined worker on two CPUs
+
+[The combined trial](docs/benchmarks/b43/README.md) improved fresh
+release p50 by 41–53% and reused 3 B release p50 by 20–21% against
+current Goose. On the second CPU, release 64 KiB reuse p95 rose 15.48%
+and fast 3 B reuse p95 rose 16.87%. Stock won all four cases twice.
+The default worker remains unchanged.
+
 ## B42 trusted CA comparison
 
 [Fixed groups of eight words](docs/benchmarks/b42/README.md) reduced

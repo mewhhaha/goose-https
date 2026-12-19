@@ -33,10 +33,13 @@ Both native profiles passed that run, though fast missed expiry in an earlier ru
 A [separate P-256 trial](docs/benchmarks/b20/README.md) cut fresh release
 latency by 51% at 3 B and 41% at 64 KiB against its paired B19 build. It
 failed the fast 3 B reuse p95 gate and still lost to stock in every cell.
-The [0.9.7 verifier](docs/benchmarks/b38/README.md) also halved the
-small fresh median and missed the reuse gate. The [TLS breakdown](docs/benchmarks/b39/README.md)
-shows why speeding up signatures alone falls short. The charts below
-retain the selected worker.
+Combining the [0.9.7 verifier](docs/benchmarks/b38/README.md) with
+two setup changes cut fresh release medians by 41–53% on two CPUs.
+The [matched 64 KiB charts](docs/benchmarks/b43/README.md#matched-release-traffic)
+show the remaining gap to stock and the 15.5% reuse p95 regression on
+the second CPU. The [TLS profile](docs/benchmarks/b39/README.md) separates
+setup, signatures and record protection. The charts below retain the
+selected worker.
 
 Each column shows the median of six release rounds for p50 and p95 separately.
 Lower is better. The charts start at zero and use different time scales.

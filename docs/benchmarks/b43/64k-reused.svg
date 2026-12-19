@@ -1,0 +1,76 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="968" height="482" viewBox="0 0 968 482" role="img" aria-labelledby="title description">
+  <title id="title">Reused TLS · 64 KiB response, verified release workers</title>
+  <desc id="description">Lower latency is better. Separate runs on two CPUs. CPU 2. Current Goose p50 11.4980 ms, p95 16.4150 ms. Goose trial p50 11.3650 ms, p95 15.0760 ms. DD/libcurl p50 0.9190 ms, p95 2.6785 ms. CPU 4. Current Goose p50 10.6650 ms, p95 14.9125 ms. Goose trial p50 11.0635 ms, p95 17.2205 ms. DD/libcurl p50 0.6535 ms, p95 3.5190 ms.</desc>
+  <rect x="1" y="1" width="966" height="480" rx="16" fill="#f8fafc" stroke="#cbd5e1"/>
+  <g font-family="DejaVu Sans, Arial, sans-serif" fill="#101828">
+    <text x="25" y="43" font-weight="700" font-size="27">Reused TLS · 64 KiB response</text>
+    <text x="943" y="41" text-anchor="end" font-weight="700" font-size="15" fill="#475569">RELEASE   /   HTTP/1.1</text>
+    <text x="26" y="73" font-size="16" fill="#334155">Latency in milliseconds · Lower is faster</text>
+    <rect x="652" y="61" width="38" height="10" rx="2" fill="#345179"/>
+    <text x="700" y="72" font-size="15">Median</text>
+    <circle cx="795" cy="66" r="5" fill="#fff" stroke="#172554" stroke-width="3"/>
+    <text x="808" y="72" font-size="15">95th percentile</text>
+    <path d="M25 92H943 M25 275H943" stroke="#cbd5e1"/>
+    <g font-size="14" font-weight="700" fill="#475569">
+      <text x="25" y="118">CPU</text><text x="88" y="118">Worker</text>
+      <text x="817" y="118" text-anchor="end">p50 (ms)</text><text x="942" y="118" text-anchor="end">p95 (ms)</text>
+    </g>
+    <g font-size="14" text-anchor="middle" fill="#475569">
+      <path d="M243.0 129V422" stroke="#94a3b8"/>
+      <text x="243.0" y="118">0</text>
+      <path d="M333.8 129V422" stroke="#d3dce8"/>
+      <text x="333.8" y="118">4</text>
+      <path d="M424.6 129V422" stroke="#d3dce8"/>
+      <text x="424.6" y="118">8</text>
+      <path d="M515.4 129V422" stroke="#d3dce8"/>
+      <text x="515.4" y="118">12</text>
+      <path d="M606.2 129V422" stroke="#d3dce8"/>
+      <text x="606.2" y="118">16</text>
+      <path d="M697.0 129V422" stroke="#d3dce8"/>
+      <text x="697.0" y="118">20</text>
+    </g>
+    <rect x="24" y="174" width="38" height="40" fill="#dbeafe" rx="9"/>
+    <text x="43" y="201" font-size="20" font-weight="700" text-anchor="middle" fill="#1e3a8a">2</text>
+    <rect x="24" y="335" width="38" height="40" fill="#dbeafe" rx="9"/>
+    <text x="43" y="362" font-size="20" font-weight="700" text-anchor="middle" fill="#1e3a8a">4</text>
+    <text x="88" y="156" font-size="16" font-weight="600">Current Goose</text>
+    <path d="M243 151H615.620" stroke="#0866ef" stroke-width="2.5"/>
+    <rect x="243" y="142" width="261.005" height="18" rx="3" fill="#0866ef"/>
+    <circle cx="615.620" cy="151" r="5.5" fill="#fff" stroke="#172554" stroke-width="3"/>
+    <text x="817" y="157" font-size="17" text-anchor="end" font-weight="700">11.4980</text>
+    <text x="942" y="157" font-size="17" text-anchor="end">16.4150</text>
+    <text x="88" y="199" font-size="16" font-weight="600">Goose trial</text>
+    <path d="M243 194H585.225" stroke="#b51acc" stroke-width="2.5"/>
+    <rect x="243" y="185" width="257.986" height="18" rx="3" fill="#b51acc"/>
+    <circle cx="585.225" cy="194" r="5.5" fill="#fff" stroke="#172554" stroke-width="3"/>
+    <text x="817" y="200" font-size="17" text-anchor="end" font-weight="700">11.3650</text>
+    <text x="942" y="200" font-size="17" text-anchor="end">15.0760</text>
+    <text x="88" y="242" font-size="16" font-weight="600">DD/libcurl</text>
+    <path d="M243 237H303.802" stroke="#00836d" stroke-width="2.5"/>
+    <rect x="243" y="228" width="20.861" height="18" rx="3" fill="#00836d"/>
+    <circle cx="303.802" cy="237" r="5.5" fill="#fff" stroke="#172554" stroke-width="3"/>
+    <text x="817" y="243" font-size="17" text-anchor="end" font-weight="700">0.9190</text>
+    <text x="942" y="243" font-size="17" text-anchor="end">2.6785</text>
+    <text x="88" y="317" font-size="16" font-weight="600">Current Goose</text>
+    <path d="M243 312H581.514" stroke="#0866ef" stroke-width="2.5"/>
+    <rect x="243" y="303" width="242.095" height="18" rx="3" fill="#0866ef"/>
+    <circle cx="581.514" cy="312" r="5.5" fill="#fff" stroke="#172554" stroke-width="3"/>
+    <text x="817" y="318" font-size="17" text-anchor="end" font-weight="700">10.6650</text>
+    <text x="942" y="318" font-size="17" text-anchor="end">14.9125</text>
+    <text x="88" y="360" font-size="16" font-weight="600">Goose trial</text>
+    <path d="M243 355H633.905" stroke="#b51acc" stroke-width="2.5"/>
+    <rect x="243" y="346" width="251.141" height="18" rx="3" fill="#b51acc"/>
+    <circle cx="633.905" cy="355" r="5.5" fill="#fff" stroke="#172554" stroke-width="3"/>
+    <text x="817" y="361" font-size="17" text-anchor="end" font-weight="700">11.0635</text>
+    <text x="942" y="361" font-size="17" text-anchor="end">17.2205</text>
+    <text x="88" y="403" font-size="16" font-weight="600">DD/libcurl</text>
+    <path d="M243 398H322.881" stroke="#00836d" stroke-width="2.5"/>
+    <rect x="243" y="389" width="14.834" height="18" rx="3" fill="#00836d"/>
+    <circle cx="322.881" cy="398" r="5.5" fill="#fff" stroke="#172554" stroke-width="3"/>
+    <text x="817" y="404" font-size="17" text-anchor="end" font-weight="700">0.6535</text>
+    <text x="942" y="404" font-size="17" text-anchor="end">3.5190</text>
+    <path d="M25 435H943" stroke="#cbd5e1"/>
+    <text x="25" y="463" fill="#334155" font-size="15">Opt-in serial reuse · TLS 1.3</text>
+    <text x="943" y="463" text-anchor="end" fill="#334155" font-size="15">6 rounds × 24 timed requests per worker on each CPU</text>
+  </g>
+</svg>

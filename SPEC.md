@@ -2942,3 +2942,14 @@ read limit, memory checks, complete matching and EOF test. Preserve
 the two worker profiles, the reference and the same B17 acceptance
 criteria. No isolated time or CPU reduction qualifies a change if
 the worker fails the wall latency guard.
+
+### B43 combined worker confirmation
+
+[The combined trial](docs/benchmarks/b43/README.md) must keep B38
+limited to public P-256 verification. Check B33 private buffers and B42
+full-file equality together under all four B17 workloads. Check the
+same control, candidate and stock digests across CPUs, separately for
+each profile and trace mode. Publish all rounds including failed
+confirmation. Validate both 64 KiB charts from the raw wall samples.
+Retain existing defaults on any failed guard. Require independent
+review before any provider change.

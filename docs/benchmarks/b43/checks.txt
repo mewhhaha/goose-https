@@ -1,0 +1,17 @@
+fast dd/verify_provider exit 0 seconds 15.72
+release dd/verify_provider exit 0 seconds 20.97
+fast test exit 0 seconds 26.5
+release test exit 0 seconds 28.22
+fast dd/compare exit 0 seconds 63.38
+release dd/compare exit 0 seconds 60.96
+fast dd/serial exit 0 seconds 31.02
+release dd/serial exit 0 seconds 31.78
+fast dd/managed exit 0 seconds 41.58
+release dd/managed exit 0 seconds 41.04
+fast dd/distro exit 0 seconds 44.55
+release dd/distro exit 0 seconds 46.65
+Both suites completed with all 12 command statuses zero.
+PASS -O2 standalone wide=580 valid=13 rejected=49 0.9.1/0.9.7
+PASS -O2 DD wide=580 valid=13 rejected=49 0.9.1/0.9.7
+PASS -O0 standalone wide=580 valid=13 rejected=49 0.9.1/0.9.7
+PASS -O0 DD wide=580 valid=13 rejected=49 0.9.1/0.9.7

@@ -83,6 +83,55 @@ def check_handshake():
             raise AssertionError("instrumented an unrecognized TLS source")
 
 
+def check_combined_trial(root):
+    # Keep both pinned runs, including the failed second-CPU guard.
+    import xml.etree.ElementTree as ET
+
+    builds = {}
+    points = {"fresh": [], "reused": []}
+    for path in (root, root/"repeat"):
+        results = score(path)
+        assert all(not release and pairs == 0 for release, _, pairs, *_ in results.values())
+        if path == root:
+            assert all(fast and max(delta) < 1.05 for _, fast, _, _, delta, _ in results.values())
+        else:
+            assert results["64KiB", "reused"][4][1] > 1.15
+            assert not results["3B", "reused"][1]
+        for profile in ("release", "fast"):
+            trace = path/f"{profile}-trace.txt"
+            wall = path/f"{profile}-wall.txt"
+            for source in (trace, wall):
+                head = source.read_text().splitlines()[0]
+                assert head == builds.setdefault(source.name, head)
+            assert wall.read_text().splitlines()[0].split()[3] == B19
+            groups = summarize(trace, require_work=True)
+            for cell in CELLS:
+                rows = groups["goose", cell]
+                assert len(rows) == 3
+                for row in rows:
+                    assert (row["combined_p50"] > row["stock_p50"]) == (cell != ("3B", "reused"))
+        _, samples = read((path/"release-wall.txt").read_text().splitlines())
+        for size in ("3B", "64KiB"):
+            cell = size, "fresh"
+            assert compare(samples[cell, "goose"], samples[cell, "before"])[0] == 6
+        for mode, series in points.items():
+            for arm in ARMS:
+                rows = samples[("64KiB", mode), arm]
+                series.append(tuple(median(row[i] for row in rows) for i in (1, 2)))
+
+    for mode, series in points.items():
+        chart = ET.parse(root/f"64k-{mode}.svg")
+        assert chart.findtext("{*}title") and chart.findtext("{*}desc")
+        bars = chart.findall('.//{*}rect[@x="243"]')
+        dots = chart.findall('.//{*}circle[@r="5.5"]')
+        scale = 454 / (100 if mode == "fresh" else 20)
+        labels = {node.text for node in chart.findall('.//{*}text')}
+        for (mid, tail), bar, dot in zip(series, bars, dots, strict=True):
+            assert f"{mid:.4f}" in labels and f"{tail:.4f}" in labels
+            assert abs(float(bar.get("width")) - mid*scale) < 0.00051
+            assert abs(float(dot.get("cx")) - 243 - tail*scale) < 0.00051
+
+
 def check():
     check_handshake()
     check_work()
@@ -375,6 +424,8 @@ def check():
                 except (AssertionError, KeyError, ValueError):
                     continue
                 raise AssertionError("accepted inconsistent same-request work evidence")
+
+    check_combined_trial(evidence.parent / "b43")
 
     trial = evidence.parent / "b42"
     outcomes = score(trial)
