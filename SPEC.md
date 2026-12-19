@@ -2810,3 +2810,12 @@ remainder as application time. Keep historical traces readable.
 [tests](tests/dd/check_b17.py) require all summaries. Test the existing
 CA reader at both sides of 8 KiB and 16 KiB, including partial words,
 mutations, directory descriptors and a nonempty destination.
+
+### B30 direct optimization check
+
+Test only supported flags with synthetic public inputs. Check the
+B24 control hashes, positive and negative verdicts and direct target
+before comparing. Use separate disposable profiles and preserve guard
+pages. [The isolated result](docs/benchmarks/b30/README.md) cannot
+authorize a default or substitute for B17. Require a disjoint training
+set and paired full-worker results before promoting any PGO setting.

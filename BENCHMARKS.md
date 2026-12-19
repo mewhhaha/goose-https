@@ -1,5 +1,12 @@
 # Local HTTPS measurements
 
+## B30 supported direct optimization
+
+[Profile-guided and size optimization](docs/benchmarks/b30/README.md)
+both changed the executable. Neither consistently reduced latency for
+the same authenticated record and public signature checks. Keep the
+current direct compiler settings.
+
 ## B29 where the request time goes
 
 [Same-request traces](docs/benchmarks/b29/README.md) show that the

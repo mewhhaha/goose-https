@@ -1,0 +1,67 @@
+screen fast module 4b0d8ea25f4c7692410ea2da64fcaef344a4a4b8113316508e694c4c97b4895d
+elf worker 3c6e0c4b930957f0a1468e3accac4f10e0f6b51d7478e51e0399caa1a8cac44c bytes 1010328
+elf small baba38ed9d8b07a28cce039d19d18fef4db16bb6a98b58e941b2d651eb4fc024 bytes 660400
+elf record-0 152ab8293459eb858b60daca10dfdce74583dbcecbd2c6e5c7ea25228cf2083c bytes 978112
+profile_bytes 0 126792
+elf trained-0 e5c4549479796de9b9bbf6eca49ce1888b35f1ef2fbddb42e3cf972ef5b38cf2 bytes 745448
+timing 0 1 current first_ns=3939693 n=24 p50_ns=2569853.5 p95_ns=4336115
+timing 0 1 trained first_ns=2202544 n=24 p50_ns=2200490.5 p95_ns=4477018
+timing 0 1 stock first_ns=56658 n=24 p50_ns=5751.5 p95_ns=15019
+timing 0 2 current first_ns=4162448 n=24 p50_ns=2818512.0 p95_ns=4956253
+timing 0 2 stock first_ns=58461 n=24 p50_ns=3735.5 p95_ns=8370
+timing 0 2 trained first_ns=2935377 n=24 p50_ns=2528354.0 p95_ns=4435844
+timing 0 3 trained first_ns=1970802 n=24 p50_ns=2573679.0 p95_ns=4222390
+timing 0 3 current first_ns=2951277 n=24 p50_ns=2817361.5 p95_ns=4305047
+timing 0 3 stock first_ns=62741 n=24 p50_ns=8557.5 p95_ns=11569
+timing 0 4 trained first_ns=6203068 n=24 p50_ns=2858622.5 p95_ns=5308562
+timing 0 4 stock first_ns=1780614 n=24 p50_ns=3749.5 p95_ns=4944
+timing 0 4 current first_ns=3221374 n=24 p50_ns=2740558.0 p95_ns=3917757
+timing 0 5 stock first_ns=55175 n=24 p50_ns=3729.5 p95_ns=8330
+timing 0 5 current first_ns=1966746 n=24 p50_ns=2626272.0 p95_ns=4569410
+timing 0 5 trained first_ns=2645139 n=24 p50_ns=2732128.5 p95_ns=3851004
+timing 0 6 stock first_ns=57792 n=24 p50_ns=8146.5 p95_ns=27330
+timing 0 6 trained first_ns=2533211 n=24 p50_ns=2850761.5 p95_ns=4154426
+timing 0 6 current first_ns=1752061 n=24 p50_ns=2574794.0 p95_ns=5796390
+elf record-1 51d7c80f674c30d747819db5946979dd4fffba6d6854ae7dbc93295a88adfe46 bytes 978112
+profile_bytes 1 126792
+elf trained-1 45e4ebf111e61cdbb8e99898c64b1834e52f9801f29c161a85088bb53d4bbda3 bytes 762728
+timing 1 1 current first_ns=26445482 n=24 p50_ns=23884062.5 p95_ns=36616481
+timing 1 1 trained first_ns=24577801 n=24 p50_ns=24030712.5 p95_ns=26291726
+timing 1 1 stock first_ns=5654129 n=24 p50_ns=123214.0 p95_ns=447204
+timing 1 2 current first_ns=28027106 n=24 p50_ns=25270614.5 p95_ns=43742585
+timing 1 2 stock first_ns=331478 n=24 p50_ns=98670.5 p95_ns=1248292
+timing 1 2 trained first_ns=37815642 n=24 p50_ns=29973345.5 p95_ns=51561729
+timing 1 3 trained first_ns=27362492 n=24 p50_ns=25247676.5 p95_ns=46178633
+timing 1 3 current first_ns=36053045 n=24 p50_ns=26285168.5 p95_ns=39640283
+timing 1 3 stock first_ns=607321 n=24 p50_ns=113133.5 p95_ns=253089
+timing 1 4 trained first_ns=26333468 n=24 p50_ns=32510778.0 p95_ns=58447735
+timing 1 4 stock first_ns=7544577 n=24 p50_ns=167302.5 p95_ns=1079457
+timing 1 4 current first_ns=22702193 n=24 p50_ns=24816919.5 p95_ns=31481420
+timing 1 5 stock first_ns=251106 n=24 p50_ns=108122.0 p95_ns=1971188
+timing 1 5 current first_ns=34414128 n=24 p50_ns=26423107.5 p95_ns=37708594
+timing 1 5 trained first_ns=23693566 n=24 p50_ns=25068566.5 p95_ns=35986798
+timing 1 6 stock first_ns=2753603 n=24 p50_ns=122646.0 p95_ns=824135
+timing 1 6 trained first_ns=37390391 n=24 p50_ns=25628486.0 p95_ns=41222680
+timing 1 6 current first_ns=32655090 n=24 p50_ns=26521184.5 p95_ns=40884338
+elf record-2 8810e72e1591e3423a06eb5cb263b09bef99a09fe9f003d9c84cb44a4b5ead19 bytes 978112
+profile_bytes 2 126792
+elf trained-2 2ee5129e32674d0571c27deac641352047fbf567eacc3d75718b4b868aae3abb bytes 806312
+timing 2 1 current first_ns=7955477 n=24 p50_ns=8721444.0 p95_ns=9907315
+timing 2 1 trained first_ns=7466372 n=24 p50_ns=10427276.0 p95_ns=23194983
+timing 2 1 stock first_ns=7751147 n=24 p50_ns=111198.0 p95_ns=1207310
+timing 2 2 current first_ns=11060084 n=24 p50_ns=9688565.0 p95_ns=11879653
+timing 2 2 stock first_ns=442132 n=24 p50_ns=97401.0 p95_ns=1075681
+timing 2 2 trained first_ns=8378001 n=24 p50_ns=8678498.5 p95_ns=12744555
+timing 2 3 trained first_ns=6899781 n=24 p50_ns=8607899.5 p95_ns=16506726
+timing 2 3 current first_ns=8758349 n=24 p50_ns=9552144.5 p95_ns=29822903
+timing 2 3 stock first_ns=274200 n=24 p50_ns=142193.5 p95_ns=1628291
+timing 2 4 trained first_ns=8733312 n=24 p50_ns=9411294.0 p95_ns=13159933
+timing 2 4 stock first_ns=248408 n=24 p50_ns=102598.5 p95_ns=369996
+timing 2 4 current first_ns=11378144 n=24 p50_ns=8223914.0 p95_ns=10751700
+timing 2 5 stock first_ns=397267 n=24 p50_ns=121341.0 p95_ns=1310957
+timing 2 5 current first_ns=9746215 n=24 p50_ns=8119453.5 p95_ns=11512751
+timing 2 5 trained first_ns=10079279 n=24 p50_ns=9204002.0 p95_ns=12703754
+timing 2 6 stock first_ns=11429717 n=24 p50_ns=146210.0 p95_ns=1811684
+timing 2 6 trained first_ns=11984796 n=24 p50_ns=9095604.0 p95_ns=11764942
+timing 2 6 current first_ns=8408583 n=24 p50_ns=9467441.5 p95_ns=16963481
+size_identical False
