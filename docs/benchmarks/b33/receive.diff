@@ -1,0 +1,20 @@
+diff --git a/integrations/dd/tcp.goose b/integrations/dd/tcp.goose
+index 3621d59..b38b756 100644
+--- a/integrations/dd/tcp.goose
++++ b/integrations/dd/tcp.goose
+@@ -181,11 +181,14 @@ fn receive<T>(reader: T&, lease: const Lease&, body: coding::Content&, fd: i64,
+     }
+ }
+
++// Copy a fixed zero image for each exchange. No shared mutable receive buffer.
++const EMPTY_RECEIVE: u8[18437] = [0; 18437];
++
+ fn pump(lease: const Lease&, body: coding::Content&, fd: i64, cancel: i64, deadline: i64,
+         c: https::Client&, out: u8[>..]&, error: u8[>..]&) -> bool {
+     if !await_io(fd, linux::WRITE, cancel, lease.watch_fd, deadline, error) { return false; }
+     if linux::socket_error(fd) != 0 { error.append("connect failed"); return false; }
+-    var buf: u8[18437] = [0; 18437];
++    var buf: u8[18437] = EMPTY_RECEIVE;
+     loop {
+         let ok, received = advance(lease, fd, cancel, deadline, c, out, buf, error);
+         if !received { return ok; }

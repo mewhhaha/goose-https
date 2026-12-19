@@ -1,5 +1,13 @@
 # Local HTTPS measurements
 
+## B33 receive setup and host variation
+
+[Copying an immutable zero buffer](docs/benchmarks/b33/README.md)
+reduced setup from 45 to 3 µs on reused 3 B release requests.
+Stock retained the median lead in all four cells. Two byte-identical
+builds also differed by up to 20% at p95 on this shared host. The
+adoption criteria and default worker are unchanged.
+
 ## B32 cold launch with outlining
 
 [Outlining on the staged server](docs/benchmarks/b28/README.md#b32-outlined-server-build)

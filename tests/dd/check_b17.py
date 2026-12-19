@@ -314,6 +314,32 @@ def check():
                     continue
                 raise AssertionError("accepted inconsistent same-request work evidence")
 
+    trial = evidence.parent / "b33"
+    calibration = trial/"aa"
+    outcomes = score(trial)
+    assert all(not release and pairs == 0 for release, _, pairs, *_ in outcomes.values())
+    assert outcomes[("64KiB", "fresh")][4][1] > 1.17
+    assert not outcomes[("64KiB", "reused")][1]
+    for profile in ("release", "fast"):
+        lines = (calibration/f"{profile}-wall.txt").read_text().splitlines()
+        name, result = read(lines)
+        assert name == profile
+        _, _, _, revision, control, _, candidate, _, stock = lines[0].split()
+        assert revision == B20 and control == candidate and stock == STOCK
+        # Even two identical builds show differences beyond the guard.
+        assert any(compare(result[cell, "goose"], result[cell, "before"])[1][1] > 1.05
+                   for cell in CELLS)
+        groups = summarize(trial/f"{profile}-trace.txt", require_work=True)
+        for arm in ("before", "goose"):
+            assert len(groups[arm, ("3B", "reused")]) == 3
+        assert median(r["socket_setup"] for r in groups["goose", ("3B", "reused")]) < 3
+    try:
+        score(calibration)
+    except AssertionError:
+        pass
+    else:
+        raise AssertionError("an identical-build calibration is not a candidate")
+
     trial = evidence.parent / "b31"
     assert pinned["curl"] == STOCK
     outcomes = score(trial)

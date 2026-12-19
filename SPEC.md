@@ -2844,3 +2844,11 @@ to distinguish executable size from time to first service. Keep the
 original control hashes and run six pairs in alternating order. Require
 both responses and joined retirement on each process. Keep authority
 deadlines and the B17 warm path separate from this build comparison.
+
+### B33 identical-build calibration
+
+Measure noise by repeating the same B17 comparison with identical Goose
+executable hashes, including the independent stock arm. Retain the same
+sample counts, checks and scheduling. A calibration must be excluded from
+the adoption decision. [The receive trial and calibration](docs/benchmarks/b33/README.md)
+provide distinct rejection cases for a missed target and an identical build.
