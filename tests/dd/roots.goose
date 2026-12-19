@@ -29,18 +29,25 @@ fn check_match(path: const u8[:]) {
     var file = linux::File {};
     assert(linux::directory(path, dir) == 0);
     assert(linux::open_readonly(dir, "ca-certificates.crt", file) == 0);
+    // The host rejects a directory and an invalid file even before
+    // comparing the candidate bytes. A nonempty output is never a hit.
+    assert(trustsource::file_equal("x", dir.handle-1) < 0);
     assert(linux::close(dir) == 0);
     let fd = file.handle - 1;
     var data: u8[>..] = [];
     assert(trustsource::read_snapshot(file, data, ""));
     assert(data.len > 0 && data.len <= trustsource::MAX_PEM);
     assert(trustsource::file_equal(data[..], fd) == 1);
+    var occupied: u8[>..] = [];
+    occupied.push(1);
+    assert(!trustsource::read_snapshot(file, occupied, data[..]) && occupied.len == 1);
     assert(trustsource::file_equal(data[..0], fd) < 0);
     assert(trustsource::file_equal(data[..], -1) < 0);
     if data.len > 1 {
         assert(trustsource::file_equal(data[..data.len-1], fd) == 0);
     }
-    for i in [0, 1, 7, 8, 4095, 4096, 4097, data.len / 2, data.len - 1] {
+    for i in [0, 1, 7, 8, 4095, 4096, 4097, 8191, 8192, 8193,
+              16383, 16384, 16385, data.len / 2, data.len - 1] {
         if i >= data.len { continue; }
         data[i] ^= 128;
         assert(trustsource::file_equal(data[..], fd) == 0);

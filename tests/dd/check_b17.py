@@ -3,11 +3,28 @@ from pathlib import Path
 from statistics import median
 from tempfile import TemporaryDirectory
 
-from hotspots import summarize
+from hotspots import summarize, work_summary
 from b17 import ARMS, B18, B19, B20, CELLS, beats_stock, read, compare
 
 
+def check_work():
+    # The long signature and the long record occur on different requests.
+    rows = [dict(chain_sig=s-1, cert_verify=1, seal=1, open_aead=r-1, ca_checks=1, cv_checks=1)
+            for s,r in ((1000, 9000), (9000, 1000), (2000, 2000))]
+    assert work_summary(rows, [0.012, 0.013, 0.011]) == [
+        "verify_p50=2.000", "verify_p95=9.000", "record_p50=2.000", "record_p95=9.000",
+        "combined_p50=10.000", "combined_p95=10.000", "rest_p50=3.000", "rest_p95=7.000"]
+    for row, elapsed in ((rows[0], []), (rows[0], [0.009]), (dict(rows[0], cv_checks=0), [0.011]),
+                         (dict(rows[0], seal=0), [0.011]), (dict(rows[0], chain_sig=0), [0.011])):
+        try:
+            work_summary([row], elapsed)
+        except (AssertionError, ValueError):
+            continue
+        raise AssertionError("accepted inconsistent same-request work")
+
+
 def check():
+    check_work()
     assert beats_stock(5, (0.90, 0.95), (1.0, 0.95))
     assert not beats_stock(4, (0.90, 0.95), (1.0, 0.95))
     assert not beats_stock(6, (0.90, 0.96), (1.0, 0.95))
@@ -257,6 +274,45 @@ def check():
                 if profile == "release" and cell == ("64KiB", "reused"):
                     assert ratios[1] >= 1.05
             assert guard == (arm == "p256" and profile == "fast")
+
+    trial = evidence.parent / "b29"
+    for profile in ("release", "fast"):
+        lines = (trial/f"{profile}-wall.txt").read_text().splitlines()
+        assert lines[0].split()[3] == B20
+        mode, results = read(lines)
+        assert mode == profile
+        source = trial/f"{profile}-trace.txt"
+        data = source.read_text()
+        assert data.splitlines()[0].split()[3] == B20
+        assert data.splitlines()[0].split()[8] == lines[0].split()[8]
+        groups = summarize(source, require_work=True)
+        for cell in CELLS:
+            baseline, candidate, stock = (results[cell, arm] for arm in ARMS)
+            count, ratios = compare(candidate, baseline)
+            if cell == ("3B", "reused"):
+                assert count >= 4 and max(ratios) < 0.9
+            if cell == ("3B", "fresh"):
+                assert ratios[1] > 1.05
+            assert compare(candidate, stock)[0] == 0
+            for arm in ("before", "goose"):
+                # Diagnostics are independent of the six-round decision.
+                for row in groups[arm,cell]:
+                    assert (row["combined_p50"] > row["stock_p50"]) == (cell != ("3B", "reused"))
+        with TemporaryDirectory() as work:
+            path = Path(work)/"broken.txt"
+            for bad in (data.replace(" work_us ", " missing ", 1),
+                        data.replace("work_us", "missing"),
+                        data + "ignored work_us extra=0.001\n",
+                        data.replace("verify_p50=0.000", "verify_p50=1.000", 1),
+                        data.replace("record_p50=", "combined_p50=", 1),
+                        data.replace("combined_p95=", "combined_p95=9999999", 1)):
+                assert bad != data
+                path.write_text(bad)
+                try:
+                    summarize(path, require_work=True)
+                except (AssertionError, KeyError, ValueError):
+                    continue
+                raise AssertionError("accepted inconsistent same-request work evidence")
 
 
 if __name__ == "__main__":

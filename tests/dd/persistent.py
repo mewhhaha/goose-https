@@ -18,6 +18,7 @@ from instrument import FRAME, TIMES, COUNTS, B15_FRAME, B15_COUNTS, B17_FRAME, P
 from instrument import PUBLIC_FRAME, PUBLIC_TIMES
 from b17 import B17, B18, B19, B20, BUILDS
 from baseline import baseline
+from hotspots import work_summary
 from native import BUILD, build
 from peer import closed, context, listener
 from reference import FIXED, URL, build_reference, certificates
@@ -205,6 +206,8 @@ def paired(directory, binary, keep, count, reply, costs, record_size, before, *,
                 print(name, "median_us", *(f"{k}={statistics.median(r[k] for r in rows)/1e3:.3f}" for k in spans))
                 counts = B15_COUNTS if name == "before" and not revision else COUNTS
                 print(name, "counts", *(f"{k}={statistics.median(r[k] for r in rows)}" for k in counts))
+                if revision:
+                    print(name, "work_us", *work_summary(rows, clocks[name]))
             if before:
                 for key in ("content_setup", "content", "trust_match", "trust_read", "receive_copy", "stage_copy", "body_feed", "open_aead"):
                     delta = [(a[key]-b[key])/1e3 for a,b in zip(trace["before"], trace["goose"], strict=True)]

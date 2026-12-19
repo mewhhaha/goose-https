@@ -1,0 +1,28 @@
+PASS current dd/distro --profile release
+PASS current dd/persistent --published --profile release --compare-b20 --count 6 --rounds 3 --costs
+PASS current dd/distro --profile fast
+PASS current dd/persistent --published --profile fast --compare-b20 --count 6 --rounds 3 --costs
+PASS trial test --profile release
+PASS trial dd/serial --profile release
+PASS trial dd/routed --profile release
+PASS trial dd/compare --profile release
+PASS trial dd/managed --profile release
+PASS trial test --profile fast
+PASS trial dd/serial --profile fast
+PASS trial dd/routed --profile fast
+PASS trial dd/compare --profile fast
+PASS trial dd/managed --profile fast
+PASS trial dd/distro --profile release
+PASS trial dd/distro --profile fast
+Isolated Debian container, trial
+Base checkout plus trial and extended file tests
+cbb8c46688790d5ce134e99d05d0d442be4c045d
+ca-certificates	20250419+deb13u1
+libcurl4t64:amd64	8.14.1-2+deb13u7
+libssl3t64:amd64	3.5.10-1~deb13u1
+ok refusal before TCP for contradictory active policy, local additions and mixed updates
+ok real libcurl default CAINFO and CAPATH, including hash-only stale trust
+PASS active release
+ok refusal before TCP for contradictory active policy, local additions and mixed updates
+ok real libcurl default CAINFO and CAPATH, including hash-only stale trust
+PASS active fast

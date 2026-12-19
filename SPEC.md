@@ -2797,3 +2797,16 @@ ordinary signed grant. Verify two restored workers, the same response
 on both requests, per-lane compile and initialization counts when
 tracing, and joined shutdown. A [diagnostic launch](docs/benchmarks/b28/README.md)
 cannot pass a missed lease or replace any B17 measurement.
+
+### B29 same-request attribution
+
+For paired B17 cost runs, measure the chain signature, CertificateVerify,
+record seal and record open on each timed command. Check both signatures
+on every fresh handshake and neither on serial reuse. Sum the four
+disjoint spans before taking quantiles and subtract from that command's
+elapsed time. Never add nested primitive clocks or label the entire
+remainder as application time. Keep historical traces readable.
+[The checked timing trial](docs/benchmarks/b29/README.md) and its
+[tests](tests/dd/check_b17.py) require all summaries. Test the existing
+CA reader at both sides of 8 KiB and 16 KiB, including partial words,
+mutations, directory descriptors and a nonempty destination.

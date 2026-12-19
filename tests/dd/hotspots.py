@@ -8,23 +8,84 @@ import sys
 from b17 import B18, B19, B20, BUILDS, CELLS
 
 
-def summarize(path):
+def work_summary(rows, wall_ms):
+    """Combine disjoint call sites on the same exchange before taking quantiles."""
+    samples = []
+    for row, elapsed in zip(rows, wall_ms, strict=True):
+        # Both verifications run after opening their records. Never add
+        # nested curve, AES counter, tag, or allocation clocks a second time.
+        signatures = row["chain_sig"] + row["cert_verify"]
+        records = row["seal"] + row["open_aead"]
+        core = signatures + records
+        wall = round(elapsed * 1_000_000)
+        assert wall >= core > 0 and min(row["seal"], row["open_aead"]) > 0
+        assert row["ca_checks"] == row["cv_checks"] in (0, 1)
+        assert (row["chain_sig"] > 0) == (row["cert_verify"] > 0) == bool(row["ca_checks"])
+        samples.append((signatures, records, core, wall-core))
+    assert samples
+    result = []
+    for key, values in zip(("verify", "record", "combined", "rest"), zip(*samples), strict=True):
+        result.append(f"{key}_p50={median(values)/1000:.3f}")
+        result.append(f"{key}_p95={sorted(values)[math.ceil(.95*len(values))-1]/1000:.3f}")
+    return result
+
+
+def read_work(entry, fresh, arm, worker, stock):
+    """Check optional same-request summaries against six-sample trace clocks."""
+    values = {}
+    fields = entry.split()
+    assert fields[:2] == [arm, "work_us"] and len(fields) == 10
+    for field in fields[2:]:
+        key, value = field.split("=")
+        assert key not in values and re.fullmatch(r"[0-9]+[.][0-9]{3}", value)
+        values[key] = float(value)
+        assert math.isfinite(values[key])
+    for key in ("verify", "record", "combined", "rest"):
+        assert values[key+"_p50"] <= values[key+"_p95"]
+    for scale, label in (("p50", "median"), ("p95", "p95")):
+        for name, line in (("worker", worker), ("stock", stock)):
+            match = re.search(rf" {label}=([0-9]+[.][0-9]{{3}})ms ", line)
+            assert match
+            values[name+"_"+scale] = float(match[1]) * 1000
+            assert 0 < values[name+"_"+scale] < math.inf
+        verify, records, core, other, wall = (values[key+"_"+scale] for key in
+                                              ("verify", "record", "combined", "rest", "worker"))
+        assert (verify > 0) == fresh and records > 0
+        # The worker wall clock is printed in ms with three decimals.
+        assert max(verify, records) <= core and max(core, other) <= wall + 0.501
+        if not fresh:
+            assert records == core
+        if scale == "p95":
+            # With n=6 this is each series' maximum. These inequalities
+            # need not hold for a sum of the separately measured medians.
+            assert core <= verify + records + 0.002
+            assert wall <= core + other + 0.502
+    return values
+
+
+def summarize(path, *, require_work=False):
     lines = path.read_text().splitlines()
     start = next(i for i, line in enumerate(lines) if line.startswith("profile "))
     _, profile, ref, commit, digest, candidate, worker_sha, stock, curl_sha = lines[start].split()
     hashes = BUILDS[commit]
     assert (ref, digest, candidate, stock) == ("control", hashes[profile, True], "candidate", "curl")
     assert all(re.fullmatch("[0-9a-f]{64}", v) for v in (worker_sha, curl_sha))
+    work = any(re.match(r"^\S+ work_us ", line) for line in lines[start:])
+    assert work or not require_work
     groups = {(arm, cell): [] for arm in ("before", "goose") for cell in CELLS}
     blocks = [i for i in range(start+1, len(lines)) if lines[i].startswith("round=")]
     assert len(blocks) == 3
     for rnd, (begin, end) in enumerate(zip(blocks, blocks[1:] + [len(lines)], strict=True), 1):
         assert lines[begin] == f"round={rnd} published=True instrumented=True borrow=False"
         group = lines[begin+1:end]
+        if work:
+            assert sum(bool(re.match(r"^\S+ work_us ", line)) for line in group) == 2 * len(CELLS)
+        walls = {}
         for arm in ("before", "goose", "curl"):
             entries = [line for line in group if line.startswith((arm+" fresh ", arm+" reused "))]
             assert len(entries) == 4
             for line, (size, mode) in zip(entries, CELLS, strict=True):
+                walls[arm, (size, mode)] = line
                 count = 7 if mode == "fresh" else 1
                 assert line.startswith(f"{arm} {mode} {size} n=6 handshakes_including_warmup={count} ")
                 assert f" records={1 if size == '3B' else 5} " in line
@@ -60,6 +121,11 @@ def summarize(path):
                     assert 0 < row["open_ctr"] <= row["open_aead"]
                 row["setup"] = row["content_setup"] + row["reader_setup"]
                 groups[arm,cell].append(row)
+            if work:
+                spans = [line for line in group if line.startswith(arm+" work_us ")]
+                for entry, cell in zip(spans, CELLS, strict=True):
+                    values = read_work(entry, cell[1] == "fresh", arm, walls[arm,cell], walls["curl",cell])
+                    groups[arm,cell][-1].update(values)
         assert sum(line.startswith("open_aead before-minus-goose ") for line in group) == 4
     return groups
 
@@ -76,6 +142,9 @@ def report(path):
                 keys += ("ca_joint_mul", "cv_joint_mul")
             if "open_tag" in samples[0]:
                 keys += ("open_tag", "open_ctr")
+            if "combined_p50" in samples[0]:
+                keys += tuple(k+"_"+q for k in ("verify", "record", "combined", "rest", "worker", "stock")
+                              for q in ("p50", "p95"))
             print(*cell, arm, *(f"{k}={median(s[k] for s in samples):.3f}" for k in keys))
 
 

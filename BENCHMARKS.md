@@ -1,5 +1,14 @@
 # Local HTTPS measurements
 
+## B29 where the request time goes
+
+[Same-request traces](docs/benchmarks/b29/README.md) show that the
+two signature checks and record work together took longer than the
+entire stock median in three of four cells across every traced round.
+Reused 3 B responses improved 22% against Goose in the release trial.
+Stock won all four cells and fresh 3 B p95 regressed in both profiles.
+The selected worker is unchanged.
+
 ## B28 staged DD launch
 
 [Cold launch traces](docs/benchmarks/b28/README.md) separate compilation,
