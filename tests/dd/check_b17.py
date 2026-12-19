@@ -5,6 +5,7 @@ from tempfile import TemporaryDirectory
 
 from hotspots import RESIDUALS, driver_summary, summarize, work_summary
 from instrument import DRIVER
+import handshake_costs
 from b17 import ARMS, B18, B19, B20, CELLS, STOCK, beats_stock, read, compare, score
 
 
@@ -42,7 +43,48 @@ def check_driver():
         raise AssertionError("accepted inconsistent driver timings")
 
 
+def check_handshake():
+    from handshake_costs import FRESH, DRIVER_ONLY, partition
+
+    row = {key:1000 for key in (*FRESH, *DRIVER_ONLY)}
+    row.update(worker_total=32000, dispatch=30000, hello=3000, start=3300, kem=1500, ecdh=900,
+               fallback=200, handshake_feed=14000, body_feed=2000, chain_sig=1000,
+               cert_verify=1000, seal=1000, open_aead=1000)
+    part = partition(row, True)
+    assert (part["setup_total"], part["tls_total"], part["driver_only"], part["remaining"]) == (
+        15000, 19000, 7000, 6000)
+    # Reuse should measure record protection, with no key setup or cleanup.
+    kept = row | {key:0 for key in FRESH}
+    kept.update(start=0, kem=0, ecdh=0, fallback=0, handshake_feed=0, chain_sig=0, cert_verify=0)
+    part = partition(kept, False)
+    assert (part["setup_total"], part["tls_total"], part["remaining"]) == (0, 2000, 23000)
+    for change in ({"read_hs":0}, {"write_app":15000}, {"wipe_keys":3000}, {"kem":5000},
+                   {"worker_total":25000}, {"trust_read":0}, {"cert_verify":0}, {"poll":-1}):
+        try:
+            partition(row | change, True)
+        except AssertionError:
+            continue
+        raise AssertionError("accepted inconsistent TLS setup or teardown")
+    try:
+        partition(kept | {"resume_keys":1}, False)
+    except AssertionError:
+        pass
+    else:
+        raise AssertionError("accepted key setup on a reused request")
+
+    with TemporaryDirectory() as work:
+        source = Path(work)/"handshake.goose"
+        source.write_text("changed source")
+        try:
+            handshake_costs.stage(source)
+        except ValueError:
+            assert source.read_text() == "changed source"
+        else:
+            raise AssertionError("instrumented an unrecognized TLS source")
+
+
 def check():
+    check_handshake()
     check_work()
     check_driver()
     assert beats_stock(5, (0.90, 0.95), (1.0, 0.95))
@@ -333,6 +375,37 @@ def check():
                 except (AssertionError, KeyError, ValueError):
                     continue
                 raise AssertionError("accepted inconsistent same-request work evidence")
+
+    trial = evidence.parent / "b39"
+    for profile in ("release", "fast"):
+        path = trial/f"{profile}-trace.txt"
+        text = path.read_text()
+        assert text.splitlines()[0].split()[1] == profile
+        for source in (path, trial/"repeat"/path.name):
+            assert source.read_text().splitlines()[0] == text.splitlines()[0]
+            groups = summarize(source, require_tls=True)
+            for cell in CELLS:
+                for row in groups["goose", cell]:
+                    assert (row["setup_total"] > row["stock_p50"]) == (cell[1] == "fresh")
+                    assert (row["combined_p50"] > row["stock_p50"]) == (cell != ("3B", "reused"))
+        with TemporaryDirectory() as work:
+            bad = Path(work)/"broken.txt"
+            for old, new in (("goose tls_us", "before tls_us"), ("wipe_keys=", "other="),
+                             ("app_keys=0.000", "app_keys=1.000"), ("hs_keys=", "hs_keys=inf"),
+                             ("read_app=", "read_app=1 read_app="), ("remaining=", "remaining=-")):
+                assert old in text
+                bad.write_text(text.replace(old, new, 1))
+                try:
+                    summarize(bad, require_tls=True)
+                except (AssertionError, KeyError, ValueError):
+                    continue
+                raise AssertionError("accepted incomplete or mismatched TLS cost data")
+            try:
+                summarize(evidence.parent/"b35"/path.name, require_tls=True)
+            except AssertionError:
+                pass
+            else:
+                raise AssertionError("accepted missing setup timers")
 
     trial = evidence.parent / "b38"
     outcomes = score(trial)

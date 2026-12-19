@@ -82,7 +82,9 @@ def linker(stage, opt, *, probe=False, bindings=None, large=False):
 
 
 def build(profile, name="worker", *, costs=False, control=None, cuts=False, public_verify=False,
-          driver_costs=False):
+          driver_costs=False, tls_costs=False):
+    if tls_costs and not driver_costs:
+        raise ValueError("TLS clocks require worker boundary clocks")
     if driver_costs and (not costs or name != "bench_worker" or control or public_verify):
         raise ValueError("driver clocks require the default instrumented benchmark worker")
     subprocess.run([sys.executable, ROOT / "tests/check-tools.py"], check=True)
@@ -154,8 +156,9 @@ def build(profile, name="worker", *, costs=False, control=None, cuts=False, publ
             raise ValueError("cost instrumentation requires bench_worker")
         import instrument
         instrument.stage(BUILD, reparse=control == "reparse", borrow=control == "borrow",
-                         public_verify=public_verify, driver_costs=driver_costs)
-        binary = binary.with_name(binary.name + ("-driver-costs" if driver_costs else "-costs"))
+                         public_verify=public_verify, driver_costs=driver_costs, tls_costs=tls_costs)
+        suffix = "-driver-costs" if driver_costs else "-costs"
+        binary = binary.with_name(binary.name + ("-tls-costs" if tls_costs else suffix))
     module = binary.with_suffix(".wasm")
     opt = "-O0" if profile == "fast" else "-O2"
     native = ["--baseline"] if profile == "fast" else []

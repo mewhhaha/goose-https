@@ -2,6 +2,8 @@
 from pathlib import Path
 import struct
 
+import handshake_costs
+
 TIMES = ("start", "hello", "connect", "poll", "io", "handshake_feed", "body_feed",
          "trust_read", "init_client", "roots", "kem", "ecdh", "fallback",
          "shared", "chain", "cert_verify", "seal", "open_aead", "record_copy", "body_copy", "content", "to_reply")
@@ -25,6 +27,8 @@ DRIVER = ("worker_total", "command", "dispatch", "emit", "policy", "configure", 
 DRIVER_FRAME = struct.Struct(f"<{len(TIMES)+len(DRIVER)+len(COUNTS)}Q")
 
 
+TLS_TIMES = TIMES + DRIVER + handshake_costs.TIMERS
+TLS_FRAME = struct.Struct(f"<{len(TLS_TIMES)+len(COUNTS)}Q")
 PUBLIC_TIMES = TIMES + ("ca_joint_mul", "cv_joint_mul")
 PUBLIC_FRAME = struct.Struct(f"<{len(PUBLIC_TIMES)+len(COUNTS)}Q")
 
@@ -123,10 +127,15 @@ def driver(build):
     adapter.write_text(text)
 
 
-def stage(build, *, reparse, borrow=False, public_verify=False, driver_costs=False):
+def stage(build, *, reparse, borrow=False, public_verify=False, driver_costs=False, tls_costs=False):
     # Generate both sides of the fixed-width frame from the same ordered schema.
     times = PUBLIC_TIMES if public_verify else TIMES
     counters = times + (DRIVER if driver_costs else ()) + COUNTS
+    if tls_costs:
+        if not driver_costs or public_verify or reparse or borrow:
+            raise ValueError("TLS clocks require the default driver")
+        counters = TLS_TIMES + COUNTS
+        handshake_costs.stage(build/"handshake.goose")
     template = Path(__file__).with_name("costs.goose").read_text()
     (build / "costs.goose").write_text(template.replace(
         "// DECLARE", "\n".join(f"var {key}: i64 = 0;" for key in counters)).replace(

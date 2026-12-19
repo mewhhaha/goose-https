@@ -2897,3 +2897,15 @@ outside verification and record operations on the same exchanges.
 Results on this version do not qualify the 0.9.9 compiler barrier or
 AES-GCM paths. Stock leads all four cells and the trial misses the
 fast reuse guard.
+
+### B39 TLS setup costs
+
+Use [the handshake trace](docs/benchmarks/b39/README.md) only on
+the selected B20 comparison with driver clocks. Pin the prepared TLS
+source before timing existing calls. Verify fresh setup and wipe on
+every measured fresh exchange and their absence on steady serial reuse.
+Charge each span once per exchange before computing medians. Keep
+handshake shares inside ClientHello and traffic key installs separate
+from both placeholder initialization and erasure. No secrets, branch
+traces, alternate cipher or verification cache belong in the output.
+Preserve existing executables and frame formats without the option.

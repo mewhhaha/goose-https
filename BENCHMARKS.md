@@ -1,5 +1,12 @@
 # Local HTTPS measurements
 
+## B39 TLS setup and cleanup
+
+[Additional clocks](docs/benchmarks/b39/README.md) separate key setup,
+Finished and cleanup from signature checks and record protection.
+Fresh 3 B release setup and cleanup took 13.91 ms, above the 5.91 ms
+stock request in that trace. All ten previous build hashes still match.
+
 ## B38 public verification on goose-crypto 0.9.7
 
 [Public verification on 0.9.7](docs/benchmarks/b38/README.md)

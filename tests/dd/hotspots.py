@@ -7,6 +7,7 @@ import sys
 
 from b17 import B18, B19, B20, BUILDS, CELLS, STOCK
 from instrument import DRIVER
+import handshake_costs
 
 # Subtract disjoint children per request. A parent and its children
 # must never be added as independent costs. All inputs are in ns.
@@ -102,7 +103,7 @@ def read_work(entry, fresh, arm, worker, stock):
     return values
 
 
-def summarize(path, *, require_work=False, require_driver=False):
+def summarize(path, *, require_work=False, require_driver=False, require_tls=False):
     lines = path.read_text().splitlines()
     start = next(i for i, line in enumerate(lines) if line.startswith("profile "))
     _, profile, ref, commit, digest, candidate, worker_sha, stock, curl_sha = lines[start].split()
@@ -112,7 +113,9 @@ def summarize(path, *, require_work=False, require_driver=False):
     work = any(re.match(r"^\S+ work_us ", line) for line in lines[start:])
     driver = any(re.match(r"^\S+ driver_us ", line) for line in lines[start:])
     assert work or not (require_work or driver)
-    assert driver or not require_driver
+    tls = any(re.match(r"^\S+ tls_us ", line) for line in lines[start:])
+    assert tls or not require_tls
+    assert driver or not (require_driver or tls)
     if driver:
         assert commit == B20 and curl_sha == STOCK
     groups = {(arm, cell): [] for arm in ("before", "goose") for cell in CELLS}
@@ -178,6 +181,12 @@ def summarize(path, *, require_work=False, require_driver=False):
                 assert row["worker_total"] <= row["worker_p50"] + 0.501
                 for parent, children in RESIDUALS.items():
                     assert max(row[k] for k in children) <= row[parent]
+        if tls:
+            entries = [line for line in group if re.match(r"^\S+ tls_us ", line)]
+            for line, cell in zip(entries, CELLS, strict=True):
+                assert line.startswith("goose tls_us ")
+                row = groups["goose",cell][-1]
+                row.update(handshake_costs.read(line, row, cell[1] == "fresh"))
         assert sum(line.startswith("open_aead before-minus-goose ") for line in group) == 4
     return groups
 
@@ -192,6 +201,8 @@ def report(path):
                     "cert_verify", "open_aead", "framing", "poll", "io")
             if "worker_total" in samples[0]:
                 keys += DRIVER_KEYS
+            if "setup_total" in samples[0]:
+                keys += tuple(k for k in handshake_costs.DETAIL if k not in keys)
             if "ca_joint_mul" in samples[0]:
                 keys += ("ca_joint_mul", "cv_joint_mul")
             if "open_tag" in samples[0]:
