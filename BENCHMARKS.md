@@ -1,5 +1,12 @@
 # Local HTTPS measurements
 
+## B38 public verification on goose-crypto 0.9.7
+
+[Public verification on 0.9.7](docs/benchmarks/b38/README.md)
+cut release fresh medians by 50.6% for 3 B and 42.2% for 64 KiB.
+Stock still won all four workloads. Small reused fast p95 increased
+21.5%. The candidate remains experimental.
+
 ## B37 trust file checks
 
 [Moving descriptor checks into the runner](docs/benchmarks/b37/README.md)

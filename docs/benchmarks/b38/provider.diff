@@ -1,0 +1,182 @@
+diff --git a/tests/dd/compare.py b/tests/dd/compare.py
+index 75ea803..1264a42 100644
+--- a/tests/dd/compare.py
++++ b/tests/dd/compare.py
+@@ -200,7 +200,7 @@ def main():
+         raise SystemExit("Tests require Python assertions")
+     parser = argparse.ArgumentParser()
+     parser.add_argument("--profile", choices=["fast", "release"], default="release")
+-    parser.add_argument("--public-verify", action="store_true", help="evaluate the P-256 0.9.5 public verifier")
++    parser.add_argument("--public-verify", action="store_true", help="evaluate the P-256 0.9.7 public verifier")
+     options = parser.parse_args()
+     binary = build(options.profile, public_verify=options.public_verify)
+     build_reference()
+diff --git a/tests/dd/distro.py b/tests/dd/distro.py
+index ee8cac1..2ce0ccf 100644
+--- a/tests/dd/distro.py
++++ b/tests/dd/distro.py
+@@ -34,7 +34,7 @@ def main():
+         raise SystemExit("Tests require Python assertions")
+     parser = argparse.ArgumentParser()
+     parser.add_argument("--profile", choices=["fast", "release"], required=True)
+-    parser.add_argument("--public-verify", action="store_true", help="evaluate the P-256 0.9.5 public verifier")
++    parser.add_argument("--public-verify", action="store_true", help="evaluate the P-256 0.9.7 public verifier")
+     options = parser.parse_args()
+     profile = options.profile
+     files, parts, pem = package()
+diff --git a/tests/dd/managed.py b/tests/dd/managed.py
+index 7048e75..84121a0 100644
+--- a/tests/dd/managed.py
++++ b/tests/dd/managed.py
+@@ -446,7 +446,7 @@ if __name__ == "__main__":
+         raise SystemExit("Tests require assertions")
+     parser = argparse.ArgumentParser()
+     parser.add_argument("--profile", choices=("fast", "release"), required=True)
+-    parser.add_argument("--public-verify", action="store_true", help="evaluate the P-256 0.9.5 public verifier")
++    parser.add_argument("--public-verify", action="store_true", help="evaluate the P-256 0.9.7 public verifier")
+     options = parser.parse_args()
+     binary = build(options.profile, "dd_managed", public_verify=options.public_verify)
+     build_reference()
+diff --git a/tests/dd/native.py b/tests/dd/native.py
+index d5bc6e3..9b8ee59 100644
+--- a/tests/dd/native.py
++++ b/tests/dd/native.py
+@@ -124,7 +124,7 @@ def build(profile, name="worker", *, costs=False, control=None, cuts=False, publ
+             raise ValueError("public-verifier evaluation requires a supported test worker")
+         import verify_provider
+         verify_provider.select(BUILD)
+-        binary = binary.with_name(binary.name + "-p256-095")
++        binary = binary.with_name(binary.name + "-p256-097")
+     if original_json:
+         binary = binary.with_name(binary.name + "-original-json")
+     elif probe and control == "borrow":
+diff --git a/tests/dd/persistent.py b/tests/dd/persistent.py
+index 780b5e7..5325278 100644
+--- a/tests/dd/persistent.py
++++ b/tests/dd/persistent.py
+@@ -249,7 +249,7 @@ def main():
+     controls.add_argument("--compare-b18", dest="revision", action="store_const", const=B18,
+                           help="paired 63274a2 and independent stock")
+     controls.add_argument("--compare-p256", dest="revision", action="store_const", const=B19,
+-                          help="evaluate P-256 0.9.5 against be2e630 and independent stock")
++                          help="evaluate P-256 0.9.7 against be2e630 and independent stock")
+     controls.add_argument("--compare-b20", dest="revision", action="store_const", const=B20,
+                           help="paired default 85f34d2 and independent stock")
+     opts = parser.parse_args()
+diff --git a/tests/dd/provider_cost.py b/tests/dd/provider_cost.py
+index abdde5f..d70908e 100644
+--- a/tests/dd/provider_cost.py
++++ b/tests/dd/provider_cost.py
+@@ -80,7 +80,7 @@ def stock(record):
+
+
+ def schedule(record):
+-    names = ("stock", "goose") if record else ("stock", "goose", "public095")
++    names = ("stock", "goose") if record else ("stock", "goose", "public097")
+     orders = list(permutations(names))
+     for index in range(6):
+         for label in orders[index % len(orders)]:
+@@ -92,7 +92,7 @@ def run(binary, record):
+         if label == "stock":
+             samples = stock(record)
+         else:
+-            mode = 0 if record else (2 if label == "public095" else 1)
++            mode = 0 if record else (2 if label == "public097" else 1)
+             data = bytes([mode]) + (WIRE if record else SIG)
+             out = subprocess.check_output([binary], input=data, timeout=30)
+             samples = struct.unpack("<25Q", out)
+diff --git a/tests/dd/serial.py b/tests/dd/serial.py
+index 278bf68..7f6b300 100644
+--- a/tests/dd/serial.py
++++ b/tests/dd/serial.py
+@@ -242,7 +242,7 @@ if __name__ == "__main__":
+         raise SystemExit("Tests require assertions")
+     parser = argparse.ArgumentParser()
+     parser.add_argument("--profile", choices=("fast", "release"), required=True)
+-    parser.add_argument("--public-verify", action="store_true", help="evaluate the P-256 0.9.5 public verifier")
++    parser.add_argument("--public-verify", action="store_true", help="evaluate the P-256 0.9.7 public verifier")
+     options = parser.parse_args()
+     binary = build(options.profile, "dd_serial", public_verify=options.public_verify)
+     build_reference()
+diff --git a/tests/dd/verify_provider.py b/tests/dd/verify_provider.py
+index dea7093..b7dfc2d 100644
+--- a/tests/dd/verify_provider.py
++++ b/tests/dd/verify_provider.py
+@@ -15,39 +15,40 @@ from cryptography.exceptions import InvalidSignature
+ from cryptography.hazmat.primitives import hashes, serialization
+ from cryptography.hazmat.primitives.asymmetric import ec, utils
+
+-from accelerator import REV, SHA
++import os
+ from native import BUILD, GOOSEW, ROOT, linker
+
+ sys.path.insert(0, str(ROOT / "scripts"))
+-from prepare import snapshot
+
+-# v0.9.5 source closure. The compiler drops signing, HMAC and entropy when
++# v0.9.7 source closure. The compiler drops signing, HMAC and entropy when
+ # only the public verification entry point is called. No native shim is linked.
+ MODULES = {
+-    "cpu": SHA,
+-    "ec": "8cdfdb1567ff96b869fc46d2751492c3e53bc3135de3d95dff41d312456e4d0b",
++    "cpu": "0abf73b4ed2a03e5348d78777649ae71a713d02520882f26cc455d96bd42e948",
++    "ec": "fecd6924a702b8ec7f007dd45d0e225b315df9d11105caaafe8f0831fb2cf834",
+     "p256_table": "c2eafc5e0a088ccb01dc78651afe50e2f11952d37ba0425cae3a35c425392464",
+-    "ct": "5b1e7daddf7b86c1580cfd9ae5cb7ebcfb76d1d07cfb7a8eb02db8242c16f5b9",
+-    "bignum": "67946538ce169283b79fb74814d9f8e58816797de95c43b56544dc2ec2572d48",
+-    "mont": "746cef8b6ccbb1dfd12473f8900ef3bd307df2153a8d01c4fde862ddf0add21d",
+-    "sha1": "3ed44ff0bdd6fd4c63dd0d8650ac9c79bf71bddbb7441ed6a0a067bbc1c0431b",
+-    "sha256": "f6f733208a7f54781d3d3ff25564b2a50a8e0d318e1e7cad2b2f27897d2d5c6b",
+-    "sha3": "3586e8b72efb37107aaf946b7545661940c0db6fb1f48780d0a2c52ce1bc5c37",
+-    "sha512": "4c5f549d0f5ea94f83383ce3b8b289be54966d2ba1c4edd6644c210519621451",
++    "ct": "e189d5b115e310bcdd308208ea763dfcda60826e1245d5e069b6bd202b97d30a",
++    "bignum": "162ccdf8ef890bf44fb83268a1c9024b27007c6016f9d15b72a86e836bf4d26d",
++    "mont": "07eab7269431b375180187f79bee629df8be742b99b882d17e0bb7419c70b219",
++    "sha1": "b1253045e0e350d4fb630a56eee099ffd50bc6fef7f396e232964f90fc66f1a5",
++    "sha256": "ebdae024562adf9feaa85c41d79161febfbd76136d29ad1f472ff44326fb0831",
++    "sha3": "6553330425a15a20637cee9315ff7702c306a75db01c747aaf110f9609cfe5d8",
++    "sha512": "bfaefe7d2991454bbcfc26a8d5514b28b7b67e50096cc5f54640de24005709c1",
+     "md5": "1daab214f2b164e06b2b9b2db3440679b6e5852fb73ff11412373d9399c58109",
+     "blake2": "0357a97ce1f730b80aa7d499080a66b3a2a52380ef6251198f78d2570eafe8e0",
+-    "hmac": "b0b0b5e9da045fb2f00e46e1c609fd3fbcf1de2bcc5e2386cf07fa0ddde1fdf5",
++    "hmac": "b297ffba1dd048a8522821c238da40cda1596ae64ee4b18f574bef83a2890676",
+ }
+
+
+ def stage(directory):
+-    sources = dict(snapshot("bigmongoose", REV))
++    sources = Path(os.environ["GOOSE_CRYPTO_097"])
+     for name, digest in MODULES.items():
+-        text = sources[name+".goose"]
++        module = sources if name == "bignum" else sources / "bignum"
++        text = (module / (name+".goose")).read_text()
+         if sha256(text.encode()).hexdigest() != digest:
+             raise ValueError(f"unrecognized provider source {name}")
+         # Keep the two releases in disjoint namespaces, including their
+         # module paths. Do not edit any algorithm, table or CPU feature test.
++        text = re.sub(r"^import bignum\.", "import ", text, flags=re.M)
+         text = re.sub(r"^import (\w+);", lambda m: "import pv_"+m[1]+";" if m[1] in MODULES else m[0],
+                       text, flags=re.M)
+         if name == "cpu":
+@@ -183,7 +184,7 @@ def main():
+                 pos = next((i for i, (x, y) in enumerate(zip(out, expected)) if x != y),
+                            min(len(out), len(expected)))
+                 raise AssertionError(f"{label} mismatch at output byte {pos}, length {len(out)}")
+-            print(f"PASS {opt} {label} wide={wide} valid={good} rejected={bad} 0.9.1/0.9.5")
++            print(f"PASS {opt} {label} wide={wide} valid={good} rejected={bad} 0.9.1/0.9.7")
+
+
+ if __name__ == "__main__":
+diff --git a/tests/test.py b/tests/test.py
+index cf9b83f..0ffdcdf 100644
+--- a/tests/test.py
++++ b/tests/test.py
+@@ -217,7 +217,7 @@ def main():
+     parser = argparse.ArgumentParser()
+     parser.add_argument("--target", choices=["wasm32", "wasm64", "aot"], default="aot")
+     parser.add_argument("--profile", choices=["fast", "release"], default="release")
+-    parser.add_argument("--public-verify", action="store_true", help="evaluate the P-256 0.9.5 public verifier")
++    parser.add_argument("--public-verify", action="store_true", help="evaluate the P-256 0.9.7 public verifier")
+     options = parser.parse_args()
+     if options.public_verify and options.target != "aot":
+         parser.error("public verifier evaluation requires the direct AOT profile")

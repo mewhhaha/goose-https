@@ -2887,3 +2887,13 @@ must preserve the granted directory, no-follow leaf open, regular
 file checks, bounds, full-byte equality, EOF and rotation semantics.
 Require a repeatable worker improvement before extending the host ABI.
 The B37 trial missed both profile guards and remains unselected.
+
+### B38 successor public verifier trial
+
+Keep the [0.9.7 experiment](docs/benchmarks/b38/README.md) public-only.
+Require exact sources, arithmetic checks, signature rejection tests
+and direct conformance before considering timing. Track the cost
+outside verification and record operations on the same exchanges.
+Results on this version do not qualify the 0.9.9 compiler barrier or
+AES-GCM paths. Stock leads all four cells and the trial misses the
+fast reuse guard.

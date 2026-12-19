@@ -334,6 +334,27 @@ def check():
                     continue
                 raise AssertionError("accepted inconsistent same-request work evidence")
 
+    trial = evidence.parent / "b38"
+    outcomes = score(trial)
+    assert all(not release and pairs == 0 for release, _, pairs, *_ in outcomes.values())
+    assert outcomes[("3B", "reused")][5][1] > 1.21
+    for profile in ("release", "fast"):
+        lines = (trial/f"{profile}-wall.txt").read_text().splitlines()
+        assert lines[0].split()[3] == B19
+        _, results = read(lines)
+        path = trial/f"{profile}-trace.txt"
+        header = path.read_text().splitlines()[0].split()
+        assert header[1] == profile and header[3] == B19 and header[-1] == STOCK
+        groups = summarize(path, require_work=True)
+        for cell in CELLS:
+            if cell[1] == "fresh":
+                both, ratios = compare(results[cell, "goose"], results[cell, "before"])
+                assert both == 6 and max(ratios) < 0.60
+            for row in groups["goose", cell]:
+                assert (row["combined_p50"] > row["stock_p50"]) == (cell != ("3B", "reused"))
+                if profile == "release":
+                    assert row["rest_p50"] > row["stock_p50"]
+
     trial = evidence.parent / "b37"
     outcomes = score(trial)
     assert all(not release and pairs == 0 for release, _, pairs, *_ in outcomes.values())
