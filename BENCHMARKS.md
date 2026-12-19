@@ -1,5 +1,13 @@
 # Local HTTPS measurements
 
+## B26 hybrid offer cost
+
+[Preparing the same hybrid offer](docs/benchmarks/b26/README.md)
+was faster in isolation. Combined with B20, fresh release p50 improved
+by 52% for 3 B and 43% for 64 KiB against Goose. Reused 64 KiB p95
+rose 5.84%. The stock worker won every cell. The benchmark kept X25519
+negotiation. Separate verified POSTs also negotiated X25519MLKEM768.
+
 ## B25 response reset
 
 A [same-owner reset trial](docs/benchmarks/b25/README.md) reduced reused

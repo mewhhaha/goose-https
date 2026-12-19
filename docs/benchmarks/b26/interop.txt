@@ -1,0 +1,31 @@
+ok HTTP/1.1 framing, request validation and trust inputs
+ok X25519, AES-256-GCM, TLS record integrity, three hybrid key shares, fallback and fresh entropy
+ok cancelled before first write
+ServerHello groups and extension lengths [(4588, 1124)]
+ok verified POST
+ServerHello groups and extension lengths [(29, 36)]
+ok verified classical POST
+ok TLS records split
+ok TLS records coalesce
+ok TLS records tamper
+ok intermediate CA
+ok missing intermediate
+ok no ALPN selection
+ok chunked with interim response
+ok ambiguous framing
+ok premature EOF
+ok hostname mismatch
+ok untrusted issuer
+ok invalid issuer signature
+ok wrong EKU
+ok expired leaf
+ok not yet valid leaf
+ok same-subject issuer order, fallback candidates and rejected wrong key
+ok verified leaf expiry, issuer, EKU, digitalSignature and signed TLS transcript
+ok streaming chunked
+ok streaming limit
+ok streaming cancel
+ok streaming undrained
+ok streaming overrun
+ok streaming early
+ok streaming large

@@ -2762,3 +2762,16 @@ per-response field. Unused capacity must never appear in a later reply.
 
 The [same-owner trial](docs/benchmarks/b25/README.md) failed the release
 guard on both 64 KiB tails. Keep the existing decoder construction.
+
+### B26 hybrid offer cost
+
+When benchmarking another key-share provider, keep the same complete
+offers, fresh entropy, ServerHello selection, certificate policy and
+record algorithm. Verify independent known answers, malformed inputs
+and full verified handshakes with both X25519MLKEM768 and X25519.
+Keep those interoperability checks separate from the B17 X25519 score.
+
+The [archived ML-KEM trials](docs/benchmarks/b26/README.md) with
+and without B20 public verification both failed the release guard.
+Retain existing providers. Functional agreement gives no assurance of
+side-channel safety or production fitness.

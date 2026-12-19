@@ -1,0 +1,8 @@
+-O2 standalone 0.9.1 xshared xbase kem768 dec768 kem1024 dec1024 us 401.7 653.6 337.3 861.1 483.0 1178.2
+-O2 standalone 0.9.5 xshared xbase kem768 dec768 kem1024 dec1024 us 255.7 310.8 122.9 291.8 171.1 426.3
+-O2 DD 0.9.1 xshared xbase kem768 dec768 kem1024 dec1024 us 677.8 678.5 646.7 1890.0 1154.4 3645.0
+-O2 DD 0.9.5 xshared xbase kem768 dec768 kem1024 dec1024 us 934.3 867.0 169.6 454.4 264.3 611.0
+-O0 standalone 0.9.1 xshared xbase kem768 dec768 kem1024 dec1024 us 547.2 442.9 533.7 1570.0 822.0 2953.9
+-O0 standalone 0.9.5 xshared xbase kem768 dec768 kem1024 dec1024 us 535.1 575.2 135.8 559.6 189.5 1408.2
+-O0 DD 0.9.1 xshared xbase kem768 dec768 kem1024 dec1024 us 533.1 635.4 1049.2 4249.1 1356.8 6504.9
+-O0 DD 0.9.5 xshared xbase kem768 dec768 kem1024 dec1024 us 977.2 921.8 371.1 732.7 377.4 1416.7

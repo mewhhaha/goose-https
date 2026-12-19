@@ -1,0 +1,331 @@
+diff --git a/tests/dd/instrument.py b/tests/dd/instrument.py
+index 5b979db..a161598 100644
+--- a/tests/dd/instrument.py
++++ b/tests/dd/instrument.py
+@@ -136,7 +136,7 @@ def stage(build, *, reparse, borrow=False, public_verify=False):
+                       ("rec.append(c.inbuf);", "stage_copy"),
+                       ("payload = copy(p);", "plain_copy"),
+                       ("app.append(payload);", "app_copy"),
+-                      ("let ek, dk = bignum::mlkem_keys_from_seed(", "kem"),
++                      ("let ek, dk = sharetest::mlkem_keys_from_seed(", "kem"),
+                       ("if g != 0 { e = make_ecdh(", "ecdh"),
+                       ("if wanted {", "fallback"),
+                       ("let shared, okx = shared_secret(c, m[", "shared"),
+@@ -192,7 +192,7 @@ def stage(build, *, reparse, borrow=False, public_verify=False):
+                 marker = "        " + marker + "\n        c.peer_not_after = leaf.not_after;"
+             elif counter == "kem":
+                 marker = ("    drbg_fill(c, c.mlkem_seed);\n"
+-                          "    let ek, dk = bignum::mlkem_keys_from_seed(k, c.mlkem_seed);")
++                          "    let ek, dk = sharetest::mlkem_keys_from_seed(k, c.mlkem_seed);")
+             elif counter == "fallback":
+                 _, block = text.split("        if wanted {\n")
+                 marker, _ = block.split("            c.group2 = fallback;")
+diff --git a/tests/dd/native.py b/tests/dd/native.py
+index 75a47a5..301e4ce 100644
+--- a/tests/dd/native.py
++++ b/tests/dd/native.py
+@@ -84,6 +84,8 @@ def linker(stage, opt, *, probe=False, bindings=None, large=False):
+ def build(profile, name="worker", *, costs=False, control=None, cuts=False, public_verify=False):
+     subprocess.run([sys.executable, ROOT / "tests/check-tools.py"], check=True)
+     subprocess.run([sys.executable, ROOT / "scripts/prepare.py"], check=True)
++    import share_provider
++    share_provider.select(BUILD)
+     original_json = costs and name == "dd_managed" and control == "original-json"
+     stage_worker(session=name in ("dd_serial", "dd_managed"),
+                  managed=name == "dd_managed", pool=name == "dd_pool", original_json=original_json)
+diff --git a/tests/dd/persistent.py b/tests/dd/persistent.py
+index 80e8735..15e539a 100644
+--- a/tests/dd/persistent.py
++++ b/tests/dd/persistent.py
+@@ -192,7 +192,7 @@ def paired(directory, binary, keep, count, reply, costs, record_size, before, *,
+                 print(key, "before-minus-goose", f"median_ms={statistics.median(delta):.4f}",
+                       f"positive={sum(x>0 for x in delta)}/{len(delta)}")
+         if costs:
+-            keys = ("trust_read", "trust_fill", "trust_io", "trust_match", "start", "hello", "shared",
++            keys = ("trust_read", "trust_fill", "trust_io", "trust_match", "start", "hello", "kem", "ecdh", "shared",
+                     "chain", "chain_sig", "cert_verify", "ca_generator_mul", "ca_peer_mul",
+                     "cv_generator_mul", "cv_peer_mul", "http_reset", "content_setup", "reader_setup", "socket_setup",
+                     "poll_setup", "poll", "io", "body_feed", "receive_copy", "stage_copy", "record_copy",
+diff --git a/tests/dd/share_provider.goose b/tests/dd/share_provider.goose
+new file mode 100644
+index 0000000..f627437
+--- /dev/null
++++ b/tests/dd/share_provider.goose
+@@ -0,0 +1,90 @@
++// Disposable fixture inputs only. Both versions consume identical X25519 and
++// KEM inputs and must agree with the independent reference before timing.
++import std;
++import os;
++import binary;
++import x25519;
++import mlkem;
++import ks_x25519;
++import ks_mlkem;
++
++fn key_pair(x: const u8[:], times: u8[>..]&, trial: bool) {
++    let sk = x[..32];
++    let peer = x[32..64];
++    let public = x[64..96];
++    let expected = x[96..128];
++    let zero: u8[32] = [0; 32];
++    if trial {
++        let rejected, valid = sharetest::x25519_shared(sk, zero);
++        assert(!valid && rejected[..] == zero[..]);
++    } else {
++        let rejected, valid = bignum::x25519_shared(sk, zero);
++        assert(!valid && rejected[..] == zero[..]);
++    }
++    let before = clock_ns();
++    let point = if trial { sharetest::x25519_base(sk) } else { bignum::x25519_base(sk) };
++    let middle = clock_ns();
++    if trial {
++        let value, ok = sharetest::x25519_shared(sk, peer);
++        let end = clock_ns();
++        assert(ok && value[..] == expected);
++        binary::write_u64le(times,(end-middle) as u64);
++    } else {
++        let value, ok = bignum::x25519_shared(sk, peer);
++        let end = clock_ns();
++        assert(ok && value[..] == expected);
++        binary::write_u64le(times,(end-middle) as u64);
++    }
++    assert(point[..] == public);
++    binary::write_u64le(times,(middle-before) as u64);
++}
++
++fn kem(x: const u8[:], k: i64, size: i64, times: u8[>..]&, trial: bool) {
++    let seed = x[..64];
++    let public = x[64..64+size];
++    let ct = x[64+size..x.len-32];
++    let expected = x[x.len-32..];
++    if trial {
++        let begin = clock_ns();
++        let ek, dk = sharetest::mlkem_keys_from_seed(k, seed);
++        let middle = clock_ns();
++        let value, ok = sharetest::mlkem_decaps(k, seed, ct);
++        let end = clock_ns();
++        assert(ok && value[..] == expected && ek[..] == public && dk.len > 0);
++        let _, accepted = sharetest::mlkem_decaps(k, seed, ct[..ct.len-1]);
++        assert(!accepted);
++        binary::write_u64le(times,(middle-begin) as u64);
++        binary::write_u64le(times,(end-middle) as u64);
++    } else {
++        let begin = clock_ns();
++        let ek, dk = bignum::mlkem_keys_from_seed(k, seed);
++        let middle = clock_ns();
++        let value, ok = bignum::mlkem_decaps(k, seed, ct);
++        let end = clock_ns();
++        assert(ok && value[..] == expected && ek[..] == public && dk.len > 0);
++        let _, accepted = bignum::mlkem_decaps(k, seed, ct[..ct.len-1]);
++        assert(!accepted);
++        binary::write_u64le(times,(middle-begin) as u64);
++        binary::write_u64le(times,(end-middle) as u64);
++    }
++}
++
++fn main() {
++    var frame: u8[>..] = [];
++    while frame.len < 5728 {
++        var part: u8[>..] = [];
++        assert(read_stdin(part,5728-frame.len) && part.len > 0);
++        frame.append(part[..]);
++    }
++    var out: u8[>..] = [];
++    for i in 12 {
++        for j in 2 {
++            let trial = i%2 == j;
++            key_pair(frame[..128],out,trial);
++            kem(frame[128..2496],3,1184,out,trial);
++            kem(frame[2496..],4,1568,out,trial);
++        }
++    }
++    write_stdout(out[..]);
++    flush_stdout();
++}
+diff --git a/tests/dd/share_provider.py b/tests/dd/share_provider.py
+new file mode 100644
+index 0000000..f74fe4f
+--- /dev/null
++++ b/tests/dd/share_provider.py
+@@ -0,0 +1,120 @@
++"""Functional qualification of upstream key share providers in disposable fixtures."""
++import argparse
++import hashlib
++from pathlib import Path
++import re
++import shutil
++import statistics
++import struct
++import subprocess
++import sys
++import tempfile
++
++import cryptography
++from cryptography.hazmat.backends.openssl.backend import backend
++from cryptography.hazmat.primitives.asymmetric import mlkem, x25519
++
++from native import BUILD, GOOSEW, ROOT, linker
++from verify_provider import MODULES, REV, snapshot, stage as public
++
++SOURCES = {
++    "x25519": "03c2bc7891f13e71e7d483cec7d72c6feb4458a8f08fc428814b136e7b690811",
++    "mlkem": "0591e26872151a4e94cd68d671610611f3586b63c544897ee292b6b2ac994ceb",
++    "sha3": MODULES["sha3"],
++    "ct": MODULES["ct"],
++}
++
++
++def stage(directory):
++    # Reuse the already-qualified builtin mappings. No EC verifier is
++    # imported in this phase and its code is never applied to a secret.
++    public(directory)
++    source = dict(snapshot("bigmongoose", REV))
++    for module, digest in SOURCES.items():
++        text = source[module+".goose"]
++        if hashlib.sha256(text.encode()).hexdigest() != digest:
++            raise ValueError(f"review the provider source of {module}")
++        if text.count('namespace bignum;') != 1 or 'bignum::' in text:
++            raise ValueError(f"review the provider namespace of {module}")
++        text = re.sub(r'^import (\w+);', lambda m:"import ks_"+m[1]+";" if m[1] in SOURCES else m[0],
++                      text, flags=re.M)
++        text = text.replace('import cpu;', 'import pv_cpu;').replace('namespace bignum;', 'namespace sharetest;')
++        (directory/f"ks_{module}.goose").write_text(text)
++
++
++def select(directory):
++    """Select only the client key encapsulation provider, in a disposable build."""
++    path = directory/"handshake.goose"
++    data = path.read_text()
++    if hashlib.sha256(data.encode()).hexdigest() != "704a3860814d5a9c78614cfab1d993ebb862589d074aa90270eb11b445bb3f0d":
++        raise ValueError("review the TLS provider call sites")
++    stage(directory)
++    if data.count("import mlkem;") != 1:
++        raise ValueError("review the ML-KEM import")
++    data = data.replace("import mlkem;","import mlkem;\nimport ks_mlkem;")
++    for name, count in (("mlkem_keys_from_seed",2),("mlkem_decaps",1)):
++        marker = "bignum::"+name+"("
++        if data.count(marker) != count:
++            raise ValueError("review the ML-KEM calls")
++        data = data.replace(marker, "sharetest::"+name+"(")
++    path.write_text(data)
++
++
++def fixture():
++    # RFC 7748 section 6.1 inputs from the independent existing KAT.
++    public = (ROOT/"tests/crypto.goose").read_text()
++    alice, bob = (bytes.fromhex(re.search(f'let {name} = decode\\("([a-f0-9]+)"', public)[1])
++                  for name in ("alice", "bob_pub"))
++    key = x25519.X25519PrivateKey.from_private_bytes(alice)
++    value = key.exchange(x25519.X25519PublicKey.from_public_bytes(bob))
++    data = alice + bob + key.public_key().public_bytes_raw() + value
++    for factory, digest in [
++        (mlkem.MLKEM768PrivateKey, "0b7934c83125c788995e2ba6bd761e33046b3e40571be53e023309a29f398cc9"),
++        (mlkem.MLKEM1024PrivateKey, "c7b8fa0aa471d5ae18922d6ccad5b31e1d84f92ae723abfd13747018740a8530"),
++    ]:
++        seed = bytes(range(64))  # public known-answer fixture only
++        private = factory.from_seed_bytes(seed)
++        pub = private.public_key()
++        encoded = pub.public_bytes_raw()
++        secret, ciphertext = pub.encapsulate()
++        assert hashlib.sha256(encoded).hexdigest() == digest
++        assert private.decapsulate(ciphertext) == secret
++        data += seed + encoded + ciphertext + secret
++    assert len(data) == 5728
++    return data
++
++
++def main():
++    parser = argparse.ArgumentParser()
++    parser.add_argument("--profile", required=True, choices=["release", "fast"])
++    options = parser.parse_args()
++    if not __debug__ or cryptography.__version__ != "50.0.0" or not backend.openssl_version_text().startswith("OpenSSL 4.0.1 "):
++        parser.error("use the pinned independent reference")
++    subprocess.run([sys.executable, ROOT/"tests/check-tools.py"], check=True)
++    subprocess.run([sys.executable, ROOT/"scripts/prepare.py"], check=True)
++    stage(BUILD)
++    frame = fixture()
++    source = BUILD/"share_provider.goose"
++    shutil.copyfile(Path(__file__).with_suffix(".goose"),source)
++    opt = "-O0" if options.profile == "fast" else "-O2"
++    flags = ["--baseline"] if opt == "-O0" else []
++    module = source.with_suffix(".wasm")
++    subprocess.run([GOOSEW,source,"--target","wasm-direct","--wasm-memory64","--wasm-max-pages","65535",
++                    "--wasm-outline","--no-daemon",opt,"-o",module],check=True)
++    with tempfile.TemporaryDirectory(dir=BUILD) as tmp:
++        work = Path(tmp)
++        for label, tool in (("standalone","wtime-aot"),("DD",linker(work,opt,probe=True))):
++            binary=work/label
++            subprocess.run([tool,module,"--backend","x64","--guard-pages",*flags,"-o",binary],check=True)
++            out=subprocess.check_output([binary],input=frame,timeout=60)
++            assert len(out) == 24*48
++            rows=list(struct.iter_unpack("<6Q",out))
++            for pick in (False,True):
++                selected=[row for i,row in enumerate(rows) if (i%2 == (i//2)%2)==pick]
++                assert len(selected)==12
++                print(opt,label,"0.9.5" if pick else "0.9.1", "xshared xbase kem768 dec768 kem1024 dec1024 us",
++                      *(round(statistics.median(col)/1000,1) for col in zip(*selected,strict=True)),flush=True)
++
++
++if __name__ == "__main__":
++    main()
+diff --git a/tests/test.py b/tests/test.py
+index cf9b83f..aa50bae 100644
+--- a/tests/test.py
++++ b/tests/test.py
+@@ -154,6 +154,27 @@ def exchange_with(command, directory, name, response, expected, *, host="fixture
+                   option=None, request_bytes=REQUEST, alpn=True):
+     ctx = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+     ctx.minimum_version = ssl.TLSVersion.TLSv1_3
++    negotiated = []
++    def group(conn, direction, version, kind, message, data):
++        if direction != "write" or int(kind) != 22 or int(message) != 2:
++            return
++        assert data[0] == 2 and int.from_bytes(data[1:4],"big") + 4 == len(data)
++        pos = 39 + data[38] + 3
++        assert pos + 2 + int.from_bytes(data[pos:pos+2],"big") == len(data)
++        pos += 2
++        while pos < len(data):
++            tag = int.from_bytes(data[pos:pos+2],"big")
++            length = int.from_bytes(data[pos+2:pos+4],"big")
++            pos += 4
++            assert length <= len(data) - pos
++            if tag == 51:
++                negotiated.append((int.from_bytes(data[pos:pos+2],"big"),length))
++            pos += length
++
++    if name == "verified POST" or name == "verified classical POST":
++        if name == "verified classical POST":
++            ctx.set_ecdh_curve("X25519")
++        ctx._msg_callback = group
+     if option in ("split", "coalesce", "tamper"):
+         ctx.num_tickets = 0  # exactly two application records after the handshake
+     if alpn:
+@@ -181,6 +202,9 @@ def exchange_with(command, directory, name, response, expected, *, host="fixture
+                         raise
+                 else:
+                     assert not reject, "client accepted invalid server"
++                    if name == "verified POST" or name == "verified classical POST":
++                        print("ServerHello groups and extension lengths", negotiated)
++                        assert negotiated == ([(0x11ec, 1124)] if name == "verified POST" else [(29, 36)])
+                     assert peer.selected_alpn_protocol() == ("http/1.1" if alpn else None)
+                     assert peer.version() == "TLSv1.3"
+                     request = bytearray()
+@@ -227,6 +251,9 @@ def main():
+     else:
+         print("NOT RUN required Linux x64 AOT gate (secondary target selected)", flush=True)
+     subprocess.run([sys.executable, "-B", ROOT / "scripts/prepare.py"], check=True)
++    sys.path.insert(0, str(ROOT / "tests/dd"))
++    import share_provider
++    share_provider.select(BUILD)
+     if options.public_verify:
+         sys.path.insert(0, str(ROOT / "tests/dd"))
+         import verify_provider
+@@ -249,6 +276,8 @@ def main():
+         fields = b"Set-Cookie: a\r\nSet-Cookie: b\r\nContent-Length: 3\r\n"
+         exchange(directory, "verified POST", [b"HTTP/1.1 200 OK\r", b"\n" + fields + b"\r\nx", b"\x00y"],
+                  b"3\n0\n200\n" + fields + b"\r\nx\x00y")
++        exchange(directory, "verified classical POST", [b"HTTP/1.1 204 No Content\r\n\r\n"],
++                 b"3\n0\n204\n\r\n")
+         if target == "aot":
+             parts = [b"HTTP/1.1 200 OK\r\n" + fields + b"\r\nx", b"\x00y"]
+             for mode in ("split", "coalesce", "tamper"):

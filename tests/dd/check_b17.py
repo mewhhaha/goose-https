@@ -226,6 +226,38 @@ def check():
             if profile == "release" and cell == ("3B", "reused"):
                 assert count == 5 and ratios[0] < 0.76 and ratios[1] < 0.67
 
+    # A faster hybrid offer alone is insufficient. Verify the same
+    # handshakes and stock identity, then score each matched trial.
+    root = evidence.parent / "b26"
+    for arm, control in (("b20", B20), ("p256", B19)):
+        for profile in ("release", "fast"):
+            trace = root / arm / (profile + "-trace.txt")
+            lines = (root / arm / (profile + "-wall.txt")).read_text().splitlines()
+            for header in (trace.read_text().splitlines()[0], lines[0]):
+                fields = header.split()
+                assert fields[1] == profile and fields[3] == control
+                assert fields[8] == pinned["curl"]
+            groups = summarize(trace)
+            for (_, cell), samples in groups.items():
+                for sample in samples:
+                    assert (sample["kem"] > 0) == (sample["ecdh"] > 0) == (cell[1] == "fresh")
+            sample = ("3B", "fresh")
+            kem = [median(r["kem"] for r in groups[key, sample]) for key in ("before", "goose")]
+            assert kem[1] < kem[0] / 2
+            mode, rows = read(lines)
+            assert mode == profile
+            guard = True
+            for cell in CELLS:
+                baseline, candidate, stock = (rows[cell, key] for key in ARMS)
+                count, ratios = compare(candidate, baseline)
+                assert compare(candidate, stock)[0] == 0
+                guard &= max(ratios) < 1.05
+                if arm == "p256" and cell[1] == "fresh":
+                    assert count == 6 and max(ratios) < 0.63
+                if profile == "release" and cell == ("64KiB", "reused"):
+                    assert ratios[1] >= 1.05
+            assert guard == (arm == "p256" and profile == "fast")
+
 
 if __name__ == "__main__":
     if not __debug__:
