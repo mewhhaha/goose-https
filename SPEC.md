@@ -2920,3 +2920,13 @@ binaries against rejection, cancellation and timeout fixtures before
 scoring on a third certificate hierarchy. The measured candidate must
 be compiled with profile use, without collection. Retain the selected
 build on any failed guard. Require independent timing review.
+
+### B41 direct guest settings
+
+For [direct guest compiler comparisons](docs/benchmarks/b41/README.md)
+hold the trusted DD linker, profile, crypto sources and B17 workload
+fixed. Check guest and native hashes for duplicate settings. Test the
+independent positive and negative provider vectors on each setting and
+exercise TLS rejections, cancellation, timeout, truncation and serial
+delivery on each distinct worker before scoring. Preserve the selected
+build on any failed guard.

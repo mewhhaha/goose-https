@@ -376,6 +376,25 @@ def check():
                     continue
                 raise AssertionError("accepted inconsistent same-request work evidence")
 
+    trial = evidence.parent / "b41"
+    outcomes = score(trial)
+    assert all(not release and fast and pairs == 0 for release, fast, pairs, *_ in outcomes.values())
+    assert outcomes[("3B", "fresh")][4][1] > 1.13
+    assert outcomes[("64KiB", "fresh")][4][0] > 1.06
+    checks = (trial/"checks.txt").read_text().splitlines()
+    for profile in ("release", "fast"):
+        head = (trial/f"{profile}-wall.txt").read_text().splitlines()[0].split()
+        assert head[3] == B20
+        workers = [line.split()[2:] for line in checks if line.startswith(f"WORKER {profile} ")]
+        vectors = [line.split()[3:] for line in checks if line.startswith(f"PASS vectors {profile} ")]
+        for rows in (workers, vectors):
+            assert [r[0] for r in rows] == ["selected", "inline", "bundled", "both"]
+            assert rows[0][1:] == rows[2][1:] and rows[1][1:] == rows[3][1:]
+            assert rows[0][2] != rows[1][2]
+        assert [row[2] for row in workers[:2]] == [head[4], head[6]]
+        for mode in ("selected", "inline"):
+            assert sum(line.startswith(f"PASS worker {profile} {mode} ") for line in checks) == 1
+
     trial = evidence.parent / "b40"
     outcomes = score(trial)
     assert all(not release and not fast and pairs == 0 for release, fast, pairs, *_ in outcomes.values())

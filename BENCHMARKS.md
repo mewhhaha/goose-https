@@ -1,5 +1,12 @@
 # Local HTTPS measurements
 
+## B41 guest compiler settings
+
+[Disabling outlining](docs/benchmarks/b41/README.md) lowered the 3 B
+reuse release median by 36.85% but raised fresh 3 B p95 by 13.07%
+and fresh 64 KiB p50 by 6.09%. Both profiles lost all four workloads
+to stock. The bundled-host switch produced identical binaries.
+
 ## B40 full-worker profile-guided optimization
 
 [Training the complete worker](docs/benchmarks/b40/README.md)
