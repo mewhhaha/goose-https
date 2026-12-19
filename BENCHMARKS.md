@@ -1,5 +1,13 @@
 # Local HTTPS measurements
 
+## B42 trusted CA comparison
+
+[Fixed groups of eight words](docs/benchmarks/b42/README.md) reduced
+isolated comparison time by 32% in release and 34% in fast. On
+3 B reused requests median CPU time fell in both builds, while
+release median latency rose 11.78%. Both profiles failed the
+whole-worker guard. Keep the byte and boundary tests.
+
 ## B41 guest compiler settings
 
 [Disabling outlining](docs/benchmarks/b41/README.md) lowered the 3 B

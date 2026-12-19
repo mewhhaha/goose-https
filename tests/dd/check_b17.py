@@ -376,6 +376,26 @@ def check():
                     continue
                 raise AssertionError("accepted inconsistent same-request work evidence")
 
+    trial = evidence.parent / "b42"
+    outcomes = score(trial)
+    assert all(not release and pairs == 0 for release, _, pairs, *_ in outcomes.values())
+    assert outcomes[("3B", "reused")][4][0] > 1.11
+    assert not outcomes[("64KiB", "fresh")][1]
+    for profile in ("release", "fast"):
+        lines = (trial/f"isolated-{profile}.txt").read_text().splitlines()
+        assert len(lines) == 15
+        assert lines[2] == "source 222073 e9c7b63ee2623386e9b0a3ee32f499d01a8ea23dc83b8383ddff9f8e749543b7"
+        spans = {"current": [], "trial": []}
+        for index, line in enumerate(lines[3:]):
+            metric, name, number, arm, elapsed, *samples = line.split()
+            assert metric == "ns" and name == profile and int(number) == index//2+1
+            assert arm == ("current", "trial", "trial", "current")[index % 4]
+            values = list(map(int, samples))
+            assert len(values) == 10 and min(values) > 0 and median(values) == float(elapsed)
+            spans[arm].append(float(elapsed))
+        assert median(spans["trial"]) < 0.7 * median(spans["current"])
+        summarize(trial/f"{profile}-trace.txt", require_driver=True)
+
     trial = evidence.parent / "b41"
     outcomes = score(trial)
     assert all(not release and fast and pairs == 0 for release, fast, pairs, *_ in outcomes.values())

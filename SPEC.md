@@ -2933,3 +2933,12 @@ independent positive and negative provider vectors on each setting and
 exercise TLS rejections, cancellation, timeout, truncation and serial
 delivery on each distinct worker before scoring. Preserve the selected
 build on any failed guard.
+
+### B42 fixed groups for CA comparison
+
+Check the [trusted file comparison](docs/benchmarks/b42/README.md)
+against B19 on unchanged and modified public data. Keep its 4 KiB
+read limit, memory checks, complete matching and EOF test. Preserve
+the two worker profiles, the reference and the same B17 acceptance
+criteria. No isolated time or CPU reduction qualifies a change if
+the worker fails the wall latency guard.

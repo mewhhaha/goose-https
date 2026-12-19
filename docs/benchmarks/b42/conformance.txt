@@ -1,0 +1,13 @@
+fast dd/distro exit 0 seconds 47.52
+release dd/distro exit 0 seconds 50.41
+fast dd/compare exit 0 seconds 63.41
+release dd/compare exit 0 seconds 63.94
+fast dd/serial exit 0 seconds 33.97
+release dd/serial exit 0 seconds 37.63
+fast dd/managed exit 0 seconds 47.04
+release dd/managed exit 0 seconds 45.55
+fast dd/routed exit 0 seconds 9.76
+release dd/routed exit 0 seconds 13.23
+fast test exit 0 seconds 24.42
+release test exit 0 seconds 33.62
+Both suites completed with all 12 command statuses zero.
