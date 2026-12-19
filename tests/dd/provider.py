@@ -49,6 +49,20 @@ def inputs(stage, source):
     (stage/"bulk.goose").write_text(BLOCKS)
 
 
+def link(tool, module, opt, binary, label, expected_rejection):
+    mode = ["--baseline"] if opt == "-O0" else []
+    result = subprocess.run([tool, module, "--backend", "x64", "--guard-pages",
+                             *mode, "-o", binary], capture_output=True, text=True)
+    if not result.returncode:
+        return True
+    error = result.stderr + result.stdout
+    symbols = re.findall(r'import "env"::"(gslc_[a-z0-9_]+)" .*is not supported', error)
+    if not expected_rejection or result.returncode != 4 or symbols != [expected_rejection]:
+        raise RuntimeError(label + " " + error)
+    print("BLOCKED", label, error.strip())
+    return False
+
+
 def probe(stage, compiler, tools, opt, *, shipped, portable, bundled=False, audit=False, link_each=False):
     expected = AESGCM(bytes(range(32))).encrypt(bytes(range(32, 44)),
         bytes(range(256))*64 + b"\x17", bytes.fromhex("1703034011"))
@@ -83,19 +97,9 @@ def probe(stage, compiler, tools, opt, *, shipped, portable, bundled=False, audi
             print("IMPORTS", opt, tools[0][0], "0.9.1" if shipped else "0.9.5", case, count)
         for name, tool in tools:
             binary = stage / (name+"-"+case)
-            mode = ["--baseline"] if opt == "-O0" else []
             label = f"{opt} {name} {'0.9.1' if shipped else '0.9.5'} {case}"
-            result = subprocess.run([tool, module, "--backend", "x64", "--guard-pages",
-                                     *mode, "-o", binary], capture_output=True, text=True)
-            if result.returncode:
-                error = result.stderr + result.stdout
-                symbol = re.search(r'import "env"::"(gslc_[a-z0-9_]+)" .*is not supported', error)
-                if (shipped or result.returncode != 4 or not symbol or
-                    (case in isolated and symbol[1] != case) or
-                    (case in ("provider", "feature", "portable") and symbol[1] != "gslc_cpu_crypto") or
-                    (case == "bulk" and symbol[1] != "gslc_gcm_blocks")):
-                    raise RuntimeError(label + " " + error)
-                print("BLOCKED", label, error.strip())
+            symbol = case if case in isolated else ("gslc_gcm_blocks" if case == "bulk" else "gslc_cpu_crypto")
+            if not link(tool, module, opt, binary, label, None if shipped else symbol):
                 blocked = True
             elif case == "bulk" or case in isolated:
                 print("LINK ONLY", label)  # reachability check uses synthetic state
@@ -121,10 +125,13 @@ def main():
                         help="also try 0.9.5's built-in software-only comparison mode")
     parser.add_argument("--imports", action="store_true", help="check the reachable typed provider imports")
     parser.add_argument("--link-each", action="store_true", help="link each typed provider import separately")
+    parser.add_argument("--goose-crypto", type=Path, help="also check a pinned goose-crypto 0.9.9 tree")
     parser.add_argument("--bundled-host", action="store_true", help="request goosew's bundled Wasm host mode")
     args = parser.parse_args()
     if args.link_each and not args.imports:
         parser.error("--link-each requires --imports")
+    if args.goose_crypto and not (args.imports and args.link_each and args.portable):
+        parser.error("--goose-crypto requires --imports --link-each --portable")
     if args.imports:
         import provider_imports
         print("compiler host mode", "bundled" if args.bundled_host else "default")
@@ -138,12 +145,17 @@ def main():
         stage = work/"upstream"
         stage.mkdir()
         inputs(stage, args.source)
+        if args.goose_crypto:
+            import provider099
+            programs = provider099.stage(work/"successor", args.goose_crypto)
         for opt in ("-O0", "-O2"):
             host = work/opt
             host.mkdir()
             tools = [("standalone", "wtime-aot"), ("DD", linker(host, opt, probe=True))]
             for shipped, path in [(True, BUILD), (False, stage)]:
                 blocked |= probe(path, GOOSEW, tools, opt, shipped=shipped, **flags)
+            if args.goose_crypto:
+                blocked |= provider099.probe(programs, GOOSEW, tools, opt, args.bundled_host, link)
             if args.extra:
                 pairs = [(args.extra/f"goose-to-wasm-{version}-linux-x64/bin/goosew", pin)
                          for version, pin in EXTRA.items()]
@@ -152,6 +164,9 @@ def main():
                 aot = check(args.extra/"wtime-aot", aot_sha)
                 for shipped, path in [(True, BUILD), (False, stage)]:
                     blocked |= probe(path, compiler, [("extra-"+version, aot)], opt, shipped=shipped, **flags)
+                if args.goose_crypto:
+                    blocked |= provider099.probe(programs, compiler, [("extra-"+version, aot)],
+                                                 opt, args.bundled_host, link)
     return 77 if blocked else 0
 
 

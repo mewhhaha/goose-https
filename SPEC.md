@@ -2870,3 +2870,12 @@ boundaries. Check the partition and compute residuals per request.
 Preserve separate clocks for trust, setup, socket work, provider operations
 and response handling. Never add nested clocks or report the outside
 interval as pure IPC cost. Preserve all prior frame formats by default.
+
+### B36 successor provider
+
+[goose-crypto v0.9.9](docs/benchmarks/b36/README.md) is a test-only
+candidate. Require the exact dependency closure and typed import set.
+Test both record entry modes and public signature verification with the
+same positive and negative inputs as the selected provider. Check every
+unique capability separately. Never replace compiler barriers, synthesize
+CPU flags or record a blocked vector as a pass.

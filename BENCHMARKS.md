@@ -1,5 +1,12 @@
 # Local HTTPS measurements
 
+## B36 successor provider
+
+[goose-crypto 0.9.9](docs/benchmarks/b36/README.md) adds a compiler
+barrier requirement to public verification. All 15 distinct imports
+for verification and AES-GCM failed individual links on the tested
+direct targets. Only the selected provider ran the vectors.
+
 ## B35 worker time breakdown
 
 [Tracing the dispatch boundary](docs/benchmarks/b35/README.md) put the
