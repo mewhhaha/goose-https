@@ -7,6 +7,7 @@ import https;
 import publication;
 import content;
 import http1;
+import codecs.decode;
 import codecs.br.reader;
 import codecs.zr.blocks;
 import linux.fd;
@@ -120,52 +121,94 @@ fn start_cleartext(c: https::Client&, host: const u8[:], port: i64, method: cons
     return true;
 }
 
-fn pump(lease: const Lease&, body: coding::Content&, br: brread::Reader&, zs: zsread::Reader&,
-        fd: i64, cancel: i64, deadline: i64, c: https::Client&, out: u8[>..]&, error: u8[>..]&) -> bool {
-    if !await_io(fd, linux::WRITE, cancel, lease.watch_fd, deadline, error) { return false; }
-    if linux::socket_error(fd) != 0 { error.append("connect failed"); return false; }
-    var buf: u8[18437] = [0; 18437];
+// Flush pending bytes, including terminal alerts, and read at most once.
+// Return (success, received). A terminal write or EOF has no new body.
+fn advance(lease: const Lease&, fd: i64, cancel: i64, deadline: i64, c: https::Client&,
+           out: u8[>..]&, buf: u8[:], error: u8[>..]&) -> bool, bool {
     loop {
         var sent: i64 = 0;
         while sent < out.len {
-            if !await_io(fd, linux::WRITE, cancel, lease.watch_fd, deadline, error) { return false; }
+            if !await_io(fd, linux::WRITE, cancel, lease.watch_fd, deadline, error) { return false, false; }
             // A slow handshake or partial send can cross the lease
             // boundary after dispatch. Never retry on expiry.
             if lease.enabled && c.state == https::READING &&
                !within_window(lease, time_ns() / 1000000000, clock_ns(),
                               lease.authorized_until, c.peer_deadline) {
                 error.append("authorization expired");
-                return false;
+                return false, false;
             }
             let n = linux::write(fd, out[sent..]);
             if n == linux::AGAIN || n == linux::INTR { continue; }
             if n <= 0 {
                 // A peer may have closed before the final alert.
-                if !https::active(c) { return true; }
+                if !https::active(c) { return true, false; }
                 error.append("write failed");
-                return false;
+                return false, false;
             }
             sent += n;
         }
         out.clear();
-        if !https::active(c) { return true; }
-        if !await_io(fd, linux::READ, cancel, lease.watch_fd, deadline, error) { return false; }
+        if !https::active(c) { return true, false; }
+        if !await_io(fd, linux::READ, cancel, lease.watch_fd, deadline, error) { return false, false; }
         let n = linux::read(fd, buf);
         if n == linux::AGAIN || n == linux::INTR { continue; }
         if c.response.cleartext {
-            if n < 0 { error.append("HTTP read failed"); return false; }
+            if n < 0 { error.append("HTTP read failed"); return false, false; }
             let phase = if n == 0 { http1::eof(c.response) } else { http1::feed(c.response,buf[..n]) };
-            if phase == http1::FAILED { error.append("invalid or truncated HTTP response"); return false; }
+            if phase == http1::FAILED { error.append("invalid or truncated HTTP response"); return false, false; }
             if phase == http1::DONE { c.state = https::COMPLETE; }
         } else {
-            if n <= 0 { https::stop(c, false); return true; }
+            if n <= 0 { https::stop(c, false); return true, false; }
             https::feed(c, buf[..n], out);
         }
-        if c.state >= 0 && !coding::drain_content(body, br, zs, c, cancel, deadline, error) {
+        return true, true;
+    }
+}
+
+// One reader, scoped to this exchange. Drain the bytes that completed
+// the headers before the next socket read. A failed drain is terminal.
+fn receive<T>(reader: T&, lease: const Lease&, body: coding::Content&, fd: i64, cancel: i64,
+              deadline: i64, c: https::Client&, out: u8[>..]&, buf: u8[:], error: u8[>..]&) -> bool {
+    loop {
+        if c.state >= 0 && !coding::consume(reader, body, c, cancel, deadline, error) {
             if error.len == 0 { error.append("invalid or excessive content encoding"); }
+            coding::abort_reader(reader);
             return false;
         }
+        let ok, received = advance(lease, fd, cancel, deadline, c, out, buf, error);
+        if !ok { coding::abort_reader(reader); return false; }
+        if !received { return true; }
     }
+}
+
+fn pump(lease: const Lease&, body: coding::Content&, fd: i64, cancel: i64, deadline: i64,
+        c: https::Client&, out: u8[>..]&, error: u8[>..]&) -> bool {
+    if !await_io(fd, linux::WRITE, cancel, lease.watch_fd, deadline, error) { return false; }
+    if linux::socket_error(fd) != 0 { error.append("connect failed"); return false; }
+    var buf: u8[18437] = [0; 18437];
+    loop {
+        let ok, received = advance(lease, fd, cancel, deadline, c, out, buf, error);
+        if !received { return ok; }
+        if c.state >= 0 && c.response.phase >= http1::FIXED { break; }
+    }
+    if !coding::select_coding(body, c) {
+        error.append("invalid or excessive content encoding");
+        return false;
+    }
+    if body.kind == coding::BROTLI {
+        var br = brread::Reader { wire_left: http1::MAX_BODY, room: http1::MAX_BODY, .. };
+        return receive(br, lease, body, fd, cancel, deadline, c, out, buf, error);
+    }
+    if body.kind == coding::ZSTD {
+        var zs = zsread::Reader { wire_left: http1::MAX_BODY, room: http1::MAX_BODY, .. };
+        return receive(zs, lease, body, fd, cancel, deadline, c, out, buf, error);
+    }
+    if body.kind != 0 {
+        var df = codecs::decoder(body.kind, http1::MAX_BODY, http1::MAX_BODY);
+        return receive(df, lease, body, fd, cancel, deadline, c, out, buf, error);
+    }
+    var plain = coding::Identity {};
+    return receive(plain, lease, body, fd, cancel, deadline, c, out, buf, error);
 }
 
 fn exchange(lease: Lease&, body: coding::Content&, c: https::Client&, out: u8[>..]&, ip: const u8[:], port: i64,
@@ -201,10 +244,7 @@ fn exchange_until(lease: Lease&, body: coding::Content&, c: https::Client&, out:
     }
     let fd = if lease.fd >= 0 { lease.fd } else { linux::start_connect(ip, port) };
     if fd < 0 { https::stop(c, false); error.append("connect failed"); return false; }
-    // Goose root readers live for exactly one exchange and cannot be nested.
-    var br = brread::Reader { wire_left: http1::MAX_BODY, room: http1::MAX_BODY, .. };
-    var zs = zsread::Reader { wire_left: http1::MAX_BODY, room: http1::MAX_BODY, .. };
-    let ok = pump(lease, body, br, zs, fd, cancel, deadline, c, out, error);
+    let ok = pump(lease, body, fd, cancel, deadline, c, out, error);
     lease.fd = fd;
     lease.uses += 1;
     if !ok || !lease.enabled || !https::can_reuse(c) { release(lease, c); }
@@ -213,6 +253,6 @@ fn exchange_until(lease: Lease&, body: coding::Content&, c: https::Client&, out:
         if completed < lease.observed { release(lease, c); }
         else { lease.observed = completed; }
     }
-    if !ok { coding::abort_content(body, br, zs); https::stop(c, true); }
+    if !ok { body.plain.clear(); https::stop(c, true); }
     return ok;
 }

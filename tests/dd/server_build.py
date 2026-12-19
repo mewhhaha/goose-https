@@ -172,7 +172,7 @@ def integrate(entry):
     # Restrict the real Linux buffer for the maximum-size upload probe.
     # Do not cap writes in software or count EAGAIN as a partial write.
     text = replace(text, "            let n = linux::write(fd, out[sent..]);",
-                   """            if linux::wait_one(0,linux::READ,0) != 0 { error.append("cancelled"); return false; }
+                   """            if linux::wait_one(0,linux::READ,0) != 0 { error.append("cancelled"); return false, false; }
             if sent == 0 && relay_coded && c.state == https::READING && out.len > 40960 {
                 assert(linux::send_buffer(fd,4096) == 0);
             }
@@ -181,9 +181,9 @@ def integrate(entry):
                 unfinished_upload = n < out.len - sent;
                 if unfinished_upload { short_upload = true; }
             }""")
-    text = replace(text, "        if c.state >= 0 && !coding::drain_content(body, br, zs, c, cancel, deadline, error) {",
+    text = replace(text, "        if c.state >= 0 && !coding::consume(reader, body, c, cancel, deadline, error) {",
                    """        while c.state >= 0 {
-            if coding::drain_content(body, br, zs, c, cancel, deadline, error) &&
+            if coding::consume(reader, body, c, cancel, deadline, error) &&
                offer_part(c,body,cancel) {
                 if body.progress.more { continue; }
                 break;

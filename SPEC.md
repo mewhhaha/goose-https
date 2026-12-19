@@ -2559,3 +2559,32 @@ mkdir -p build/b18/tools
 # Exit 77 means blocked. Never count that as provider support.
 python3 -B tests/dd/provider.py --extra build/b18/tools
 ```
+
+#### B18 selection and measurement
+
+Wait for final headers before creating a decoder. Accept at most one
+supported coding on responses with a body. Identity needs no decoder.
+Drain body bytes buffered with the headers before reading again. Bound
+wire and decoded bytes independently. Abort the selected reader on
+drain or I/O failure and discard the provisional body. Preserve the
+lease checks on every write and never retry after dispatch.
+
+The DD worker builder in `tests/dd/native.py` uses `--wasm-outline` in
+both profiles to share compiler-generated helpers. The staged server
+has its own build flags. Check both surfaces. Repeat these commands
+with `release` in place of `fast` after installing the pinned tools.
+
+```sh
+python3 -B tests/dd/routed.py --profile fast
+python3 -B tests/dd/serial.py --profile fast
+python3 -B tests/dd/js_fetch.py --profile fast
+python3 -B tests/dd/combined.py --profile fast --vendored
+python3 -B tests/dd/check_b17.py
+```
+
+[Repeat the three-arm measurement](docs/benchmarks/b18/README.md#reproduction).
+Collect provider tag and AES counter timings only in separate instrumented
+builds. Both spans must be positive and their sum must fit inside the
+record-open time per request. Keep the full CA read and exact comparison.
+The [selected worker](BENCHMARKS.md#b18-decoder-setup-and-record-costs)
+cleared the regression guard. Stock retains the performance lead.

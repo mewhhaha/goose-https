@@ -1,8 +1,55 @@
 # Local HTTPS measurements
 
+## B18 decoder setup and record costs
+
+**The DD worker improved, but stock still won all four release and fast
+workloads.** The [new build](docs/benchmarks/b18/README.md#lean-release)
+starts a decoder only after final headers select a coding. Identity uses no
+decompression window. The DD worker build also uses goosew's
+`--wasm-outline` to share generated region and growth helpers. It preserves
+direct Wasm64, guard pages, the pinned AOT compiler and the two profiles.
+
+The clearest gain was on 3 B responses over a reused connection. Release
+p50 improved in all six rounds, from 1.5695 to 1.4265 ms at the median
+of rounds. Worker CPU p50 fell from 1.4751 to 1.3401 ms and median peak RSS
+from 8,092 to 7,896 KiB. The release executable shrank from 5,730,828 to
+5,046,876 bytes. Stock still took 0.1750 ms. Reused p95 increased 3.31%
+on 3 B and 2.13% on 64 KiB. Both fresh medians moved less than 2%.
+Fast 64 KiB p50 rose 2.85% fresh and 1.42% reused. These results clear
+the [regression guard](SPEC.md#b17-runtime-performance-target) but
+do not establish a general latency win. Keep libcurl as the default.
+
+### Where time goes
+
+Separate release traces of the new worker show three different bottlenecks.
+
+* **Fresh 64 KiB** spent 12.95 ms verifying the chain signature and
+  12.56 ms verifying CertificateVerify. Both P-256 operations are mandatory.
+* **Reused 64 KiB** spent 6.62 ms opening TLS records. The provider's
+  counter-mode AES call took 5.81 ms and tag calculation took 0.69 ms.
+  HTTP framing took 0.005 ms. Even the AES step alone exceeded the whole
+  stock request in the separate wall-time run.
+* **Reused 3 B** spent 1.61 ms in the full trust-source check during
+  profiling. That figure comes from a different run and can exceed
+  uninstrumented latency. Response setup dropped from about 172 to
+  1.3 µs. A trial comparing each CA page during the read did not clear
+  the tail-latency guard. The retained build performs the original
+  full read, exact comparison and time checks on every dispatch.
+
+The [provider check](SPEC.md#b18-compatibility-and-performance-checks)
+found no working accelerated path on the pinned linkers or the newer
+standalone release. Prioritize reviewed native AES-GCM support and
+separately reviewed P-256 acceleration. For short requests the next
+host improvement would be a faster bounded read into checked memory
+with the same granted descriptor, length, EOF and error semantics.
+No TTL, metadata-only trust cache, C fallback or upstream change was used.
+
+See the [trial matrix, raw measurements and commands](docs/benchmarks/b18/README.md)
+for first requests, p50, p95, CPU, peak RSS, negative results and limitations.
+
 ## B17 routed worker
 
-**Keep the a143788 worker and retain libcurl as the default.** Stock
+**B17 kept the a143788 worker and libcurl default.** Stock
 had lower p50 in every round for both body sizes, both connection
 policies and both build profiles. Neither experimental worker cleared the
 [release target](SPEC.md#b17-runtime-performance-target). The
@@ -52,7 +99,7 @@ would change the security contract.
 
 ### Reproduce B17
 
-Use a full disposable checkout with [direct tools](README.md#run-the-tests)
+Use a full disposable checkout of 065c0ef with [direct tools](README.md#run-the-tests)
 and the [DD reference dependencies](README.md#independent-dd-reference).
 Host was a Linux 6.18.64 x86-64 Intel Xeon Platinum 8370C VM with four
 CPUs of quota. Pin the entire benchmark including the loopback peer to

@@ -1,6 +1,9 @@
 """Protect the latency decision from incomplete or instrumented input."""
 from pathlib import Path
-from b17 import read, compare
+from tempfile import TemporaryDirectory
+
+from hotspots import summarize
+from b17 import ARMS, CELLS, read, compare
 
 
 def check():
@@ -22,6 +25,38 @@ def check():
         except (StopIteration, AssertionError):
             continue
         raise AssertionError("accepted incomplete or mismatched trial")
+
+    # A missing timer or truncated transfer must not appear as zero cost.
+    trial = evidence.parent / "b18"
+    for profile in ("fast", "release"):
+        # Recheck the adoption decision against the archived wall runs.
+        wall = trial / f"lean-{profile}-wall.txt"
+        mode, results = read(wall.read_text().splitlines())
+        assert mode == profile
+        for cell in CELLS:
+            baseline, candidate, stock = (results[cell, arm] for arm in ARMS)
+            _, ratios = compare(candidate, baseline)
+            assert max(ratios) < 1.05
+            for old, new, ref in zip(baseline, candidate, stock, strict=True):
+                assert ref[1] < new[1]
+                if cell == ("3B", "reused"):
+                    assert new[1] < old[1] and new[3] < old[3]  # p50 wall and CPU
+        source = trial / f"lean-{profile}-trace.txt"
+        groups = summarize(source)
+        assert len(groups) == 8 and all(len(group) == 3 for group in groups.values())
+        data = source.read_text()
+        with TemporaryDirectory() as work:
+            path = Path(work)/"broken.txt"
+            for bad in (data.rsplit("open_aead before-minus-goose", 1)[0],
+                        data.replace("open_ctr=", "unknown=", 1),
+                        data.replace("records=5 ", "records=1 ", 1),
+                        data.replace("instrumented=True", "instrumented=False", 1)):
+                path.write_text(bad)
+                try:
+                    summarize(path)
+                except (AssertionError, KeyError, ValueError):
+                    continue
+                raise AssertionError("accepted incomplete or mismatched profile")
 
 
 if __name__ == "__main__":

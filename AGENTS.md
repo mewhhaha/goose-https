@@ -14,8 +14,11 @@ fixtures together.
 - **Runtime target** beat the native DD/libcurl + OpenSSL path on each
   [B17 workload](SPEC.md#b17-runtime-performance-target). Compare against
   the current shipping path and independent stock on every optimization.
-  Start by measuring the cost of constructing decoders before a response
-  chooses its encoding. Long term require a reviewed, directly supported
+  Preserve [B18](docs/benchmarks/b18/README.md) coverage of response
+  selection and rerun the independent provider gate when native linkers
+  support feature detection and bulk AES-GCM. Counter-mode AES and P-256
+  verification dominate separate workloads. Never hard-code CPU support
+  or skip trust checks. Long term require a reviewed, directly supported
   provider and the same result through the real DD application. Keep
   slower cells visible. Inconclusive results do not count as wins.
   Retain correctness, trust, durability, cancellation and no replay even

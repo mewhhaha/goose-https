@@ -1,0 +1,556 @@
+diff --git a/integrations/dd/content.goose b/integrations/dd/content.goose
+index 41c003d..fa64cf4 100644
+--- a/integrations/dd/content.goose
++++ b/integrations/dd/content.goose
+@@ -27,62 +27,58 @@ struct Progress {
+ // consume each provisional part and resume while progress.more is set.
+ root struct Content {
+     progress: Progress = Progress {},
+-    selected: bool = false,
+     kind: i64 = 0,
+-    decoder: codecs::Decoder = codecs::decoder(codecs::GZIP, http1::MAX_BODY, http1::MAX_BODY),
+     plain: u8[>..]&,
+ }
+
+-fn abort_content(state: Content&, br: brread::Reader&, zs: zsread::Reader&) {
+-    if state.kind == BROTLI { codecs::cancel(br); }
+-    else if state.kind == ZSTD { codecs::cancel(zs); }
+-    else if state.kind != 0 { codecs::cancel(state.decoder); }
+-    state.plain.clear();
++// Called once after the final header block. No reader exists until this
++// succeeds, even when the first body bytes arrived in the same record.
++fn select_coding(state: Content&, c: const https::Client&) -> bool {
++    if c.response.head || c.response.status == 204 || c.response.status == 304 { return true; }
++    var pos: i64 = 0;
++    var seen = false;
++    let h = c.response.headers[..];
++    while pos < h.len {
++        let end = find_byte(h, '\n', pos);
++        if end <= pos { return false; }
++        let line = h[pos..end-1];
++        pos = end + 1;
++        let colon = find_byte(line, ':', 0);
++        if colon <= 0 { return false; }
++        if !http1::same(line[..colon], "content-encoding") { continue; }
++        let v = http1::trim_ows(line[colon+1..]);
++        if seen { return false; }
++        seen = true;
++        if http1::same(v, "identity") { continue; }
++        if http1::same(v, "deflate") {
++            state.kind = codecs::ZLIB;
++        } else if http1::same(v, "gzip") { state.kind = codecs::GZIP; }
++        else if http1::same(v, "br") { state.kind = BROTLI; }
++        else if http1::same(v, "zstd") { state.kind = ZSTD; }
++        else { return false; }
++    }
++    return true;
+ }
+
+-fn drain_content(state: Content&, br: brread::Reader&, zs: zsread::Reader&, c: https::Client&, cancel: i64, deadline: i64, error: u8[>..]&) -> bool {
+-    if c.response.phase < http1::FIXED || c.response.head ||
+-       c.response.status == 204 || c.response.status == 304 { return true; }
+-    if !state.selected {
+-        var pos: i64 = 0;
+-        var seen = false;
+-        let h = c.response.headers[..];
+-        while pos < h.len {
+-            let end = find_byte(h, '\n', pos);
+-            if end <= pos { return false; }
+-            let line = h[pos..end-1];
+-            pos = end + 1;
+-            let colon = find_byte(line, ':', 0);
+-            if colon <= 0 { return false; }
+-            if !http1::same(line[..colon], "content-encoding") { continue; }
+-            let v = http1::trim_ows(line[colon+1..]);
+-            if seen { return false; }
+-            seen = true;
+-            if http1::same(v, "identity") { continue; }
+-            if http1::same(v, "deflate") {
+-                state.kind = codecs::ZLIB;
+-                state.decoder = codecs::decoder(codecs::ZLIB, http1::MAX_BODY, http1::MAX_BODY);
+-            } else if http1::same(v, "gzip") { state.kind = codecs::GZIP; }
+-            else if http1::same(v, "br") { state.kind = BROTLI; }
+-            else if http1::same(v, "zstd") { state.kind = ZSTD; }
+-            else { return false; }
+-        }
+-        state.selected = true;
+-    }
+-    if state.kind == 0 {
+-        // Streaming consumes parser chunks on credit. Atomic replies
+-        // accumulate in DD, while the parser keeps its own byte total.
+-        if !c.streaming {
+-            state.plain.append(c.response.body[..]);
+-            c.response.body.clear();
+-        }
+-        return true;
++struct Identity {}
++
++// Streaming consumes parser chunks on credit. Atomic replies accumulate
++// in DD, while the parser keeps its own byte total.
++fn consume(reader: Identity&, state: Content&, c: https::Client&, cancel: i64, deadline: i64, error: u8[>..]&) -> bool {
++    if !c.streaming {
++        state.plain.append(c.response.body[..]);
++        c.response.body.clear();
+     }
+-    if state.kind == BROTLI { return drain(br, state.plain, state.progress, c, cancel, deadline, error); }
+-    if state.kind == ZSTD { return drain(zs, state.plain, state.progress, c, cancel, deadline, error); }
+-    return drain(state.decoder, state.plain, state.progress, c, cancel, deadline, error);
++    return true;
++}
++
++fn consume<T>(reader: T&, state: Content&, c: https::Client&, cancel: i64, deadline: i64, error: u8[>..]&) -> bool {
++    return drain(reader, state.plain, state.progress, c, cancel, deadline, error);
+ }
+
++fn abort_reader(reader: Identity&) {}
++fn abort_reader<T>(reader: T&) { codecs::cancel(reader); }
++
+ fn active(cancel: i64, deadline: i64, error: u8[>..]&) -> bool {
+     loop {
+         if clock_ns() >= deadline {
+diff --git a/integrations/dd/tcp.goose b/integrations/dd/tcp.goose
+index 7a54ef9..3621d59 100644
+--- a/integrations/dd/tcp.goose
++++ b/integrations/dd/tcp.goose
+@@ -7,6 +7,7 @@ import https;
+ import publication;
+ import content;
+ import http1;
++import codecs.decode;
+ import codecs.br.reader;
+ import codecs.zr.blocks;
+ import linux.fd;
+@@ -120,52 +121,94 @@ fn start_cleartext(c: https::Client&, host: const u8[:], port: i64, method: cons
+     return true;
+ }
+
+-fn pump(lease: const Lease&, body: coding::Content&, br: brread::Reader&, zs: zsread::Reader&,
+-        fd: i64, cancel: i64, deadline: i64, c: https::Client&, out: u8[>..]&, error: u8[>..]&) -> bool {
+-    if !await_io(fd, linux::WRITE, cancel, lease.watch_fd, deadline, error) { return false; }
+-    if linux::socket_error(fd) != 0 { error.append("connect failed"); return false; }
+-    var buf: u8[18437] = [0; 18437];
++// Flush pending bytes, including terminal alerts, and read at most once.
++// Return (success, received). A terminal write or EOF has no new body.
++fn advance(lease: const Lease&, fd: i64, cancel: i64, deadline: i64, c: https::Client&,
++           out: u8[>..]&, buf: u8[:], error: u8[>..]&) -> bool, bool {
+     loop {
+         var sent: i64 = 0;
+         while sent < out.len {
+-            if !await_io(fd, linux::WRITE, cancel, lease.watch_fd, deadline, error) { return false; }
++            if !await_io(fd, linux::WRITE, cancel, lease.watch_fd, deadline, error) { return false, false; }
+             // A slow handshake or partial send can cross the lease
+             // boundary after dispatch. Never retry on expiry.
+             if lease.enabled && c.state == https::READING &&
+                !within_window(lease, time_ns() / 1000000000, clock_ns(),
+                               lease.authorized_until, c.peer_deadline) {
+                 error.append("authorization expired");
+-                return false;
++                return false, false;
+             }
+             let n = linux::write(fd, out[sent..]);
+             if n == linux::AGAIN || n == linux::INTR { continue; }
+             if n <= 0 {
+                 // A peer may have closed before the final alert.
+-                if !https::active(c) { return true; }
++                if !https::active(c) { return true, false; }
+                 error.append("write failed");
+-                return false;
++                return false, false;
+             }
+             sent += n;
+         }
+         out.clear();
+-        if !https::active(c) { return true; }
+-        if !await_io(fd, linux::READ, cancel, lease.watch_fd, deadline, error) { return false; }
++        if !https::active(c) { return true, false; }
++        if !await_io(fd, linux::READ, cancel, lease.watch_fd, deadline, error) { return false, false; }
+         let n = linux::read(fd, buf);
+         if n == linux::AGAIN || n == linux::INTR { continue; }
+         if c.response.cleartext {
+-            if n < 0 { error.append("HTTP read failed"); return false; }
++            if n < 0 { error.append("HTTP read failed"); return false, false; }
+             let phase = if n == 0 { http1::eof(c.response) } else { http1::feed(c.response,buf[..n]) };
+-            if phase == http1::FAILED { error.append("invalid or truncated HTTP response"); return false; }
++            if phase == http1::FAILED { error.append("invalid or truncated HTTP response"); return false, false; }
+             if phase == http1::DONE { c.state = https::COMPLETE; }
+         } else {
+-            if n <= 0 { https::stop(c, false); return true; }
++            if n <= 0 { https::stop(c, false); return true, false; }
+             https::feed(c, buf[..n], out);
+         }
+-        if c.state >= 0 && !coding::drain_content(body, br, zs, c, cancel, deadline, error) {
++        return true, true;
++    }
++}
++
++// One reader, scoped to this exchange. Drain the bytes that completed
++// the headers before the next socket read. A failed drain is terminal.
++fn receive<T>(reader: T&, lease: const Lease&, body: coding::Content&, fd: i64, cancel: i64,
++              deadline: i64, c: https::Client&, out: u8[>..]&, buf: u8[:], error: u8[>..]&) -> bool {
++    loop {
++        if c.state >= 0 && !coding::consume(reader, body, c, cancel, deadline, error) {
+             if error.len == 0 { error.append("invalid or excessive content encoding"); }
++            coding::abort_reader(reader);
+             return false;
+         }
++        let ok, received = advance(lease, fd, cancel, deadline, c, out, buf, error);
++        if !ok { coding::abort_reader(reader); return false; }
++        if !received { return true; }
++    }
++}
++
++fn pump(lease: const Lease&, body: coding::Content&, fd: i64, cancel: i64, deadline: i64,
++        c: https::Client&, out: u8[>..]&, error: u8[>..]&) -> bool {
++    if !await_io(fd, linux::WRITE, cancel, lease.watch_fd, deadline, error) { return false; }
++    if linux::socket_error(fd) != 0 { error.append("connect failed"); return false; }
++    var buf: u8[18437] = [0; 18437];
++    loop {
++        let ok, received = advance(lease, fd, cancel, deadline, c, out, buf, error);
++        if !received { return ok; }
++        if c.state >= 0 && c.response.phase >= http1::FIXED { break; }
++    }
++    if !coding::select_coding(body, c) {
++        error.append("invalid or excessive content encoding");
++        return false;
++    }
++    if body.kind == coding::BROTLI {
++        var br = brread::Reader { wire_left: http1::MAX_BODY, room: http1::MAX_BODY, .. };
++        return receive(br, lease, body, fd, cancel, deadline, c, out, buf, error);
++    }
++    if body.kind == coding::ZSTD {
++        var zs = zsread::Reader { wire_left: http1::MAX_BODY, room: http1::MAX_BODY, .. };
++        return receive(zs, lease, body, fd, cancel, deadline, c, out, buf, error);
++    }
++    if body.kind != 0 {
++        var df = codecs::decoder(body.kind, http1::MAX_BODY, http1::MAX_BODY);
++        return receive(df, lease, body, fd, cancel, deadline, c, out, buf, error);
+     }
++    var plain = coding::Identity {};
++    return receive(plain, lease, body, fd, cancel, deadline, c, out, buf, error);
+ }
+
+ fn exchange(lease: Lease&, body: coding::Content&, c: https::Client&, out: u8[>..]&, ip: const u8[:], port: i64,
+@@ -201,10 +244,7 @@ fn exchange_until(lease: Lease&, body: coding::Content&, c: https::Client&, out:
+     }
+     let fd = if lease.fd >= 0 { lease.fd } else { linux::start_connect(ip, port) };
+     if fd < 0 { https::stop(c, false); error.append("connect failed"); return false; }
+-    // Goose root readers live for exactly one exchange and cannot be nested.
+-    var br = brread::Reader { wire_left: http1::MAX_BODY, room: http1::MAX_BODY, .. };
+-    var zs = zsread::Reader { wire_left: http1::MAX_BODY, room: http1::MAX_BODY, .. };
+-    let ok = pump(lease, body, br, zs, fd, cancel, deadline, c, out, error);
++    let ok = pump(lease, body, fd, cancel, deadline, c, out, error);
+     lease.fd = fd;
+     lease.uses += 1;
+     if !ok || !lease.enabled || !https::can_reuse(c) { release(lease, c); }
+@@ -213,6 +253,6 @@ fn exchange_until(lease: Lease&, body: coding::Content&, c: https::Client&, out:
+         if completed < lease.observed { release(lease, c); }
+         else { lease.observed = completed; }
+     }
+-    if !ok { coding::abort_content(body, br, zs); https::stop(c, true); }
++    if !ok { body.plain.clear(); https::stop(c, true); }
+     return ok;
+ }
+diff --git a/integrations/dd/trust.goose b/integrations/dd/trust.goose
+index 3c6dbb1..b9d46ce 100644
+--- a/integrations/dd/trust.goose
++++ b/integrations/dd/trust.goose
+@@ -16,13 +16,16 @@ const MAX_PEM: i64 = 1048576;
+ const MAX_CERT: i64 = 65536;
+ const MAX_ROOTS: i64 = 512;
+
+-fn read_snapshot(file: linux::File&, pem: u8[>..]&) -> bool {
++fn read_snapshot(file: linux::File&, pem: u8[>..]&, prior: const u8[:]) -> bool {
+     var info = linux::FileStat {};
+     if linux::stat(file, info) != 0 { return false; }
+-    return read_extent(file, info.size, pem);
++    return read_extent(file, info.size, pem, prior);
+ }
+
+-fn read_extent(file: linux::File&, size: i64, pem: u8[>..]&) -> bool {
++// Success with an empty output means we compared the complete nonempty
++// file to prior and found it identical, including the EOF check. On a
++// change, keep a single read of the pinned file and return all its bytes.
++fn read_extent(file: linux::File&, size: i64, pem: u8[>..]&, prior: const u8[:] = "") -> bool {
+     // Require EOF at the announced size. Administrators must replace the
+     // immutable file atomically. This cannot detect same-size in-place edits.
+     // Match the runner's 4 KiB read limit. Probe one byte beyond the
+@@ -38,7 +41,15 @@ fn read_extent(file: linux::File&, size: i64, pem: u8[>..]&) -> bool {
+             pem.clear();
+             return false;
+         }
+-        pem.append(page[..n]);
++        if n > 0 {
++            let same = prior.len == size && pem.len == 0 && prior[pos..pos+n] == page[..n];
++            if !same {
++                // Earlier pages were byte-identical. Recover that prefix
++                // only on the first mismatch, then append through EOF.
++                if pem.len == 0 && pos > 0 { pem.append(prior[..pos]); }
++                pem.append(page[..n]);
++            }
++        }
+         if n < want { return true; }
+         pos += n;
+     }
+@@ -154,14 +165,14 @@ fn parse_bundle(pem: const u8[:], now: i64, pending: Snapshot&) -> bool {
+     return !inside && count > 0;
+ }
+
+-fn read_source(path: const u8[:], leaf: const u8[:], pem: u8[>..]&) -> bool {
++fn read_source(path: const u8[:], leaf: const u8[:], pem: u8[>..]&, prior: const u8[:] = "") -> bool {
+     var dir = linux::Directory {};
+     var file = linux::File {};
+     if linux::directory(path, dir) != 0 { return false; }
+     let opened = linux::open_readonly(dir, leaf, file);
+     let closed = linux::close(dir);
+     if opened != 0 { return false; }
+-    let ok = closed == 0 && read_snapshot(file, pem);
++    let ok = closed == 0 && read_snapshot(file, pem, prior);
+     return linux::close(file) == 0 && ok;
+ }
+
+@@ -192,16 +203,24 @@ fn acquire(s: Snapshot&, key: u8[>..]&, explicit_dir: const u8[:], installed: bo
+     var pem: u8[>..] = [];
+     if explicit_dir.len > 4095 || etc.len > 4095 ||
+        !select_source(directory, leaf, installed, explicit_dir, layout, etc) ||
+-       directory.len > 4095 || !read_source(directory[..], leaf[..], pem) { return false; }
++       directory.len > 4095 { return false; }
++    let path_len = directory.len;
+     // Paths contain no NUL. Delimit the exact source before its bytes.
+     directory.push(0);
+     directory.append(leaf[..]);
+     directory.push(0);
+     let split = directory.len;
++    let candidate = s.installed == installed && key.len > split && key[..split] == directory[..];
++    if !read_source(directory[..path_len], leaf[..], pem, if candidate { key[split..] } else { "" }) {
++        return false;
++    }
+     let now = time_ns() / 1000000000;
+-    if now >= s.loaded && now <= s.reuse_until && s.installed == installed && key.len == split + pem.len &&
+-       key[..split] == directory[..] && key[split..] == pem[..] {
+-        return current(s, now);
++    if pem.len == 0 {
++        if !candidate { return false; }
++        if now >= s.loaded && now <= s.reuse_until { return current(s, now); }
++        // Time moved outside the snapshot window. Reparse the bytes we
++        // just verified even if the source itself has not changed.
++        pem.append(key[split..]);
+     }
+     var next = Snapshot {};
+     next.installed = installed;
+diff --git a/tests/dd/bench.py b/tests/dd/bench.py
+index 3d04f8a..d1fd02c 100644
+--- a/tests/dd/bench.py
++++ b/tests/dd/bench.py
+@@ -76,6 +76,9 @@ def transfer(channel, sock, ctx, reply, costs, reparse, installed_roots, *, reus
+         optional = {"expiry", "http_reset", "direct_records", "direct_bytes"}
+         if not installed_roots:
+             optional.update(("trust_fill", "trust_match", "trust_io"))
++        elif reused:
++            assert data["trust_fill"] == 0
++            optional.add("trust_fill")
+         assert all(value for key, value in data.items() if key not in optional), data
+         assert data["start"] >= data["hello"] + data["roots"]
+         assert data["hello"] >= data["kem"] + data["ecdh"] + data["fallback"]
+diff --git a/tests/dd/instrument.py b/tests/dd/instrument.py
+index 90a4500..56e3d27 100644
+--- a/tests/dd/instrument.py
++++ b/tests/dd/instrument.py
+@@ -16,6 +16,9 @@ B15_COUNTS = ("record_bytes", "body_appends", "body_bytes", "key_copies", "cert_
+               "ca_checks", "cv_checks", "socket_reads", "polls", "app_records", "app_bytes", "opens")
+ B15_FRAME = struct.Struct(f"<{len(TIMES)+len(B15_COUNTS)}Q")
+ COUNTS = B15_COUNTS + ("direct_records", "direct_bytes", "staged_bytes")
++PRIOR_TIMES = TIMES
++B17_FRAME = struct.Struct(f"<{len(PRIOR_TIMES)+len(COUNTS)}Q")
++TIMES += ("open_tag", "open_ctr")
+ FRAME = struct.Struct(f"<{len(TIMES)+len(COUNTS)}Q")
+
+
+@@ -80,15 +83,21 @@ def stage(build, *, reparse, borrow=False):
+                               for key in counters)))
+
+     signatures(build)
+-    trust = build/"trust.goose"
+-    text = trust.read_text()
+-    if text.count("    if now >= s.loaded") != 1 or text.count("key[split..] == pem[..] {") != 1:
+-        raise ValueError("trust comparison changed")
+-    text = text.replace("    if now >= s.loaded", "    let match_start = clock_ns();\n    let hit = now >= s.loaded")
+-    text = text.replace("key[split..] == pem[..] {", "key[split..] == pem[..];\n    costs::trust_match += clock_ns() - match_start;\n    if hit {")
+-    trust.write_text(text)
++    # Time the existing provider calls only in disposable --costs builds.
++    # No per-block clocks and no input or key material in the report.
++    provider = build / "gcm.goose"
++    text = provider.read_text().replace("import std;", "import std;\nimport os;\nimport costs;")
++    text = surround(text, "    let want = gcm_tag(g, j0, aad, data);",
++                    "    let tag_start = clock_ns();",
++                    "    costs::open_tag += clock_ns() - tag_start;")
++    text = surround(text, "    aes_ctr_xor(g.aes, cb, data, true);\n    return true;",
++                    "    let ctr_start = clock_ns();", "")
++    text = text.replace("    aes_ctr_xor(g.aes, cb, data, true);\n    return true;",
++                        "    aes_ctr_xor(g.aes, cb, data, true);\n    costs::open_ctr += clock_ns() - ctr_start;\n    return true;")
++    provider.write_text(text)
+     for name, points in {
+         "trust": [("pem.append(page[..n]);", "trust_fill"),
++                  ("let same = prior.len", "trust_match"),
+                   ("let n, rc = linux::read_at(file,", "trust_io")],
+         "worker_http": [("if !ddhost::trust(mode[..], lease)", "trust_read"),
+                         ("var c = https::Client", "init_client"),
+@@ -182,11 +191,10 @@ def stage(build, *, reparse, borrow=False):
+             text = surround(text, marker, before, after)
+         path.write_text(text)
+     for name, begin, end, metric in [
+-        ("worker_tcp", "    var br = brread::Reader", "\n    let ok = pump(", "reader_setup"),
+         ("worker_tcp", "    var set = linux::PollSet", "\n    loop {", "poll_setup"),
+         ("worker_tcp", "    var buf: u8[18437]", "\n    loop {", "socket_setup"),
+         ("https", "    c.response = http1::Decoder {};\n    c.response.head", "\n    if !tls::send(", "http_reset"),
+-        ("worker_tcp", "        if c.state >= 0 && !coding::drain_content", "\n    }\n}", "content"),
++        ("worker_tcp", "        if c.state >= 0 && !coding::consume", "\n        let ok, received =", "content"),
+         ("worker_http", "    res.status = c.response.status;", "\n    return true;", "to_reply"),
+     ]:
+         path = build / (name+".goose")
+@@ -195,6 +203,13 @@ def stage(build, *, reparse, borrow=False):
+         span = text[at:text.index(end, at)]
+         path.write_text(surround(text, span, f"let {metric}_begin = clock_ns();",
+                                  f"costs::{metric} += clock_ns() - {metric}_begin;"))
++    tcp = build / "worker_tcp.goose"
++    text = tcp.read_text()
++    select = "    if !coding::select_coding(body, c)"
++    if text.count(select) != 1 or text.count("return receive(") != 4:
++        raise ValueError("review content selection")
++    text = text.replace(select, "    let readers = clock_ns();\n" + select)
++    tcp.write_text(text.replace("return receive(", "costs::reader_setup += clock_ns() - readers; return receive("))
+     worker = build / "bench_worker.goose"
+     text = worker.read_text().replace("import std;", "import std;\nimport costs;")
+     line, = (line for line in text.splitlines() if line.strip().startswith("write_stdout(res.body"))
+diff --git a/tests/dd/persistent.py b/tests/dd/persistent.py
+index f127a81..971394f 100644
+--- a/tests/dd/persistent.py
++++ b/tests/dd/persistent.py
+@@ -14,7 +14,7 @@ from time import perf_counter_ns
+
+ from bench import LARGE, PACKET, endpoint, process_cpu, read_exact, resources
+ from distro import package
+-from instrument import FRAME, TIMES, COUNTS, B15_FRAME, B15_COUNTS, check_record_paths
++from instrument import FRAME, TIMES, COUNTS, B15_FRAME, B15_COUNTS, B17_FRAME, PRIOR_TIMES, check_record_paths
+ from b17 import B17, DIGEST
+ from baseline import baseline
+ from native import BUILD, build
+@@ -45,7 +45,7 @@ def request(peer, keep=True):
+     assert body == b"a\0b"
+
+
+-def result(channel, reply, costs, fresh, first, records, *, historical):
++def result(channel, reply, costs, fresh, first, records, *, historical, b17=False):
+     status, u, h, b = struct.unpack("<4I", read_exact(channel, 16))
+     assert status == 200 and u == len(URL) and h <= 65536 and b <= 65536
+     assert read_exact(channel, u) == URL.encode()
+@@ -55,8 +55,15 @@ def result(channel, reply, costs, fresh, first, records, *, historical):
+     assert read_exact(channel, b) == body
+     if costs:
+         frame, counts = (B15_FRAME, B15_COUNTS) if historical else (FRAME, COUNTS)
++        if b17:
++            frame = B17_FRAME
++        times = PRIOR_TIMES if historical or b17 else TIMES
+         values = frame.unpack(read_exact(channel, frame.size))
+-        d = dict(zip(TIMES + counts, values, strict=True))
++        d = dict(zip(times + counts, values, strict=True))
++        if not historical and not b17:
++            assert d["open_ctr"] > 0 and d["open_tag"] > 0
++            assert d["open_ctr"] + d["open_tag"] <= d["open_aead"]
++            assert (d["trust_fill"] > 0) == first
+         if not historical:
+             check_record_paths(d)
+             if not fresh:
+@@ -67,7 +74,9 @@ def result(channel, reply, costs, fresh, first, records, *, historical):
+         assert d["ca_checks"] == d["cv_checks"] == int(fresh), d
+         assert d["cert_parses"] == 149 * first + 5 * fresh, d
+         assert (d["hello"] > 0) == fresh and d["trust_read"] > 0
+-        assert min(d[k] for k in ("trust_fill","trust_io","trust_match")) > 0
++        assert min(d[k] for k in ("trust_io","trust_match")) > 0
++        if first:
++            assert d["trust_fill"] > 0
+         assert d["app_records"] == records and d["app_bytes"] == len(reply)
+         assert d["body_bytes"] == b and d["opens"] >= records
+         assert d["polls"] >= d["socket_reads"] > 0
+@@ -132,7 +141,7 @@ def paired(directory, binary, keep, count, reply, costs, record_size, before, *,
+                 for fragment in fragments:
+                     peer.sendall(fragment)
+                 data = result(channel, reply, name in trace and costs, fresh, i == 0, expected_records,
+-                              historical=name == "before" and not b17)
++                              historical=name == "before" and not b17, b17=name == "before" and b17)
+                 end = perf_counter_ns()
+                 cpu_ms = (process_cpu(pid) - ticks)/1e6
+                 if not i:
+@@ -179,7 +188,8 @@ def paired(directory, binary, keep, count, reply, costs, record_size, before, *,
+                     "plain_copy", "app_copy", "body_copy", "framing", "content", "open_aead", "to_reply")
+             for name, rows in trace.items():
+                 assert len(rows) == count
+-                print(name, "median_us", *(f"{k}={statistics.median(r[k] for r in rows)/1e3:.3f}" for k in keys))
++                spans = keys if name == "before" else keys + ("open_tag", "open_ctr")
++                print(name, "median_us", *(f"{k}={statistics.median(r[k] for r in rows)/1e3:.3f}" for k in spans))
+                 counts = B15_COUNTS if name == "before" and not b17 else COUNTS
+                 print(name, "counts", *(f"{k}={statistics.median(r[k] for r in rows)}" for k in counts))
+             if before:
+diff --git a/tests/dd/roots.goose b/tests/dd/roots.goose
+index 82ff55e..f9c4d17 100644
+--- a/tests/dd/roots.goose
++++ b/tests/dd/roots.goose
+@@ -18,6 +18,22 @@ fn check_extent(path: const u8[:]) {
+     assert(!trustsource::read_extent(file, info.size - 1, bytes) && bytes.len == 0);
+     assert(!trustsource::read_extent(file, info.size + 1, bytes) && bytes.len == 0);
+     assert(trustsource::read_extent(file, info.size, bytes) && bytes.len == info.size);
++    // A hit still probes EOF. A mismatch in any page must rebuild the
++    // exact current file, never combine a stale suffix with a new prefix.
++    var changed: u8[>..] = [];
++    assert(trustsource::read_extent(file, info.size, changed, bytes[..]) && changed.len == 0);
++    assert(!trustsource::read_extent(file, info.size-1, changed, bytes[..info.size-1]) && changed.len == 0);
++    assert(!trustsource::read_extent(file, info.size+1, changed, bytes[..]) && changed.len == 0);
++    for idx in [0,4095,4096,8191,info.size-1] {
++        if idx >= info.size { continue; }
++        bytes[idx] ^= 1;
++        assert(trustsource::read_extent(file, info.size, changed, bytes[..]));
++        bytes[idx] ^= 1;
++        assert(changed[..] == bytes[..]);
++        changed.clear();
++    }
++    assert(trustsource::read_extent(file, info.size, changed, bytes[..info.size-1]));
++    assert(changed[..] == bytes[..]);
+     assert(linux::close(file) == 0);
+ }
+
+@@ -44,6 +60,11 @@ fn main() {
+         // predicate without changing the process clock or TLS verifier.
+         assert(trustsource::refresh(s, key, dir[..], false));
+         assert(trustsource::refresh(s, key, dir[..], false));
++        assert(s.generation == 1);
++        s.reuse_until = 0;
++        assert(trustsource::refresh(s, key, dir[..], false) && s.generation == 2);
++        s.loaded = 9223372036854775807;
++        assert(trustsource::refresh(s, key, dir[..], false) && s.generation == 3);
+         assert(s.valid_from > 0 && s.valid_until < 9223372036854775807);
+         assert(!trustsource::current(s, s.valid_from - 1));
+         assert(trustsource::current(s, s.valid_from));
+diff --git a/tests/dd/server_build.py b/tests/dd/server_build.py
+index 1175f97..d246220 100644
+--- a/tests/dd/server_build.py
++++ b/tests/dd/server_build.py
+@@ -172,7 +172,7 @@ def integrate(entry):
+     # Restrict the real Linux buffer for the maximum-size upload probe.
+     # Do not cap writes in software or count EAGAIN as a partial write.
+     text = replace(text, "            let n = linux::write(fd, out[sent..]);",
+-                   """            if linux::wait_one(0,linux::READ,0) != 0 { error.append("cancelled"); return false; }
++                   """            if linux::wait_one(0,linux::READ,0) != 0 { error.append("cancelled"); return false, false; }
+             if sent == 0 && relay_coded && c.state == https::READING && out.len > 40960 {
+                 assert(linux::send_buffer(fd,4096) == 0);
+             }
+@@ -181,9 +181,9 @@ def integrate(entry):
+                 unfinished_upload = n < out.len - sent;
+                 if unfinished_upload { short_upload = true; }
+             }""")
+-    text = replace(text, "        if c.state >= 0 && !coding::drain_content(body, br, zs, c, cancel, deadline, error) {",
++    text = replace(text, "        if c.state >= 0 && !coding::consume(reader, body, c, cancel, deadline, error) {",
+                    """        while c.state >= 0 {
+-            if coding::drain_content(body, br, zs, c, cancel, deadline, error) &&
++            if coding::consume(reader, body, c, cancel, deadline, error) &&
+                offer_part(c,body,cancel) {
+                 if body.progress.more { continue; }
+                 break;

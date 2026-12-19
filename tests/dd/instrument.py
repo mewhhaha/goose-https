@@ -16,6 +16,9 @@ B15_COUNTS = ("record_bytes", "body_appends", "body_bytes", "key_copies", "cert_
               "ca_checks", "cv_checks", "socket_reads", "polls", "app_records", "app_bytes", "opens")
 B15_FRAME = struct.Struct(f"<{len(TIMES)+len(B15_COUNTS)}Q")
 COUNTS = B15_COUNTS + ("direct_records", "direct_bytes", "staged_bytes")
+PRIOR_TIMES = TIMES
+B17_FRAME = struct.Struct(f"<{len(PRIOR_TIMES)+len(COUNTS)}Q")
+TIMES += ("open_tag", "open_ctr")
 FRAME = struct.Struct(f"<{len(TIMES)+len(COUNTS)}Q")
 
 
@@ -80,6 +83,20 @@ def stage(build, *, reparse, borrow=False):
                               for key in counters)))
 
     signatures(build)
+    # Time the existing provider calls only in disposable --costs builds.
+    # No per-block clocks and no input or key material in the report.
+    provider = build / "gcm.goose"
+    text = provider.read_text().replace("import std;", "import std;\nimport os;\nimport costs;")
+    text = surround(text, "    let want = gcm_tag(g, j0, aad, data);",
+                    "    let tag_start = clock_ns();",
+                    "    costs::open_tag += clock_ns() - tag_start;")
+    # The seal path calls the same routine but returns a tag.
+    call = "    aes_ctr_xor(g.aes, cb, data, true);"
+    marker = call + "\n    return true;"
+    if text.count(marker) != 1:
+        raise ValueError("review GCM open boundary")
+    provider.write_text(text.replace(marker, "    let ctr_start = clock_ns();\n" + call +
+                                    "\n    costs::open_ctr += clock_ns() - ctr_start;\n    return true;"))
     trust = build/"trust.goose"
     text = trust.read_text()
     if text.count("    if now >= s.loaded") != 1 or text.count("key[split..] == pem[..] {") != 1:
@@ -182,11 +199,10 @@ def stage(build, *, reparse, borrow=False):
             text = surround(text, marker, before, after)
         path.write_text(text)
     for name, begin, end, metric in [
-        ("worker_tcp", "    var br = brread::Reader", "\n    let ok = pump(", "reader_setup"),
         ("worker_tcp", "    var set = linux::PollSet", "\n    loop {", "poll_setup"),
         ("worker_tcp", "    var buf: u8[18437]", "\n    loop {", "socket_setup"),
         ("https", "    c.response = http1::Decoder {};\n    c.response.head", "\n    if !tls::send(", "http_reset"),
-        ("worker_tcp", "        if c.state >= 0 && !coding::drain_content", "\n    }\n}", "content"),
+        ("worker_tcp", "        if c.state >= 0 && !coding::consume", "\n        let ok, received =", "content"),
         ("worker_http", "    res.status = c.response.status;", "\n    return true;", "to_reply"),
     ]:
         path = build / (name+".goose")
@@ -195,6 +211,13 @@ def stage(build, *, reparse, borrow=False):
         span = text[at:text.index(end, at)]
         path.write_text(surround(text, span, f"let {metric}_begin = clock_ns();",
                                  f"costs::{metric} += clock_ns() - {metric}_begin;"))
+    tcp = build / "worker_tcp.goose"
+    text = tcp.read_text()
+    select = "    if !coding::select_coding(body, c)"
+    if text.count(select) != 1 or text.count("return receive(") != 4:
+        raise ValueError("review content selection")
+    text = text.replace(select, "    let readers = clock_ns();\n" + select)
+    tcp.write_text(text.replace("return receive(", "costs::reader_setup += clock_ns() - readers; return receive("))
     worker = build / "bench_worker.goose"
     text = worker.read_text().replace("import std;", "import std;\nimport costs;")
     line, = (line for line in text.splitlines() if line.strip().startswith("write_stdout(res.body"))

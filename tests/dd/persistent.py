@@ -14,7 +14,7 @@ from time import perf_counter_ns
 
 from bench import LARGE, PACKET, endpoint, process_cpu, read_exact, resources
 from distro import package
-from instrument import FRAME, TIMES, COUNTS, B15_FRAME, B15_COUNTS, check_record_paths
+from instrument import FRAME, TIMES, COUNTS, B15_FRAME, B15_COUNTS, B17_FRAME, PRIOR_TIMES, check_record_paths
 from b17 import B17, DIGEST
 from baseline import baseline
 from native import BUILD, build
@@ -45,7 +45,7 @@ def request(peer, keep=True):
     assert body == b"a\0b"
 
 
-def result(channel, reply, costs, fresh, first, records, *, historical):
+def result(channel, reply, costs, fresh, first, records, *, historical, b17=False):
     status, u, h, b = struct.unpack("<4I", read_exact(channel, 16))
     assert status == 200 and u == len(URL) and h <= 65536 and b <= 65536
     assert read_exact(channel, u) == URL.encode()
@@ -55,8 +55,14 @@ def result(channel, reply, costs, fresh, first, records, *, historical):
     assert read_exact(channel, b) == body
     if costs:
         frame, counts = (B15_FRAME, B15_COUNTS) if historical else (FRAME, COUNTS)
+        if b17:
+            frame = B17_FRAME
+        times = PRIOR_TIMES if historical or b17 else TIMES
         values = frame.unpack(read_exact(channel, frame.size))
-        d = dict(zip(TIMES + counts, values, strict=True))
+        d = dict(zip(times + counts, values, strict=True))
+        if not historical and not b17:
+            assert d["open_ctr"] > 0 and d["open_tag"] > 0
+            assert d["open_ctr"] + d["open_tag"] <= d["open_aead"]
         if not historical:
             check_record_paths(d)
             if not fresh:
@@ -132,7 +138,7 @@ def paired(directory, binary, keep, count, reply, costs, record_size, before, *,
                 for fragment in fragments:
                     peer.sendall(fragment)
                 data = result(channel, reply, name in trace and costs, fresh, i == 0, expected_records,
-                              historical=name == "before" and not b17)
+                              historical=name == "before" and not b17, b17=name == "before" and b17)
                 end = perf_counter_ns()
                 cpu_ms = (process_cpu(pid) - ticks)/1e6
                 if not i:
@@ -179,7 +185,8 @@ def paired(directory, binary, keep, count, reply, costs, record_size, before, *,
                     "plain_copy", "app_copy", "body_copy", "framing", "content", "open_aead", "to_reply")
             for name, rows in trace.items():
                 assert len(rows) == count
-                print(name, "median_us", *(f"{k}={statistics.median(r[k] for r in rows)/1e3:.3f}" for k in keys))
+                spans = keys if name == "before" else keys + ("open_tag", "open_ctr")
+                print(name, "median_us", *(f"{k}={statistics.median(r[k] for r in rows)/1e3:.3f}" for k in spans))
                 counts = B15_COUNTS if name == "before" and not b17 else COUNTS
                 print(name, "counts", *(f"{k}={statistics.median(r[k] for r in rows)}" for k in counts))
             if before:
