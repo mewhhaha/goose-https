@@ -2784,3 +2784,16 @@ and Wasm function types emitted for each provider, feature and bulk probe.
 host modes with and without the caller's portable selection. A link
 failure blocks the capability. Unreached link checks and unexecuted
 vectors must stay visible. Keep B16 and B24 checks on future revisions.
+
+### B28 staged DD launch and isolation
+
+Check [both guests](tests/dd/combined.py) independently. A failed
+isolation check blocks that guest's lifecycle. A normal test failure
+must still leave the overall command unsuccessful even when another
+guest passes. Stop on a subprocess timeout, signal or failed input
+check. Keep the 3,000 ms partition and expiry grants. Attribute cold
+start with [launch_profile.py](tests/dd/launch_profile.py) under the
+ordinary signed grant. Verify two restored workers, the same response
+on both requests, per-lane compile and initialization counts when
+tracing, and joined shutdown. A [diagnostic launch](docs/benchmarks/b28/README.md)
+cannot pass a missed lease or replace any B17 measurement.

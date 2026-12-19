@@ -52,13 +52,33 @@ def main():
     args = parser.parse_args()
     check(dict(zip(PINS, args.sources, strict=True)) if args.sources else None)
     subprocess.run([sys.executable, HERE.parent/"check-tools.py"], check=True)
-    for mode in ([], ["--native-guest"]):
+    run_guests(args.profile)
+
+
+def run_guests(profile):
+    # A slow interpreted start can expire its own grant. Keep that failure
+    # fatal, but exercise the independent native path with a fresh fixture.
+    failures = []
+    for guest, mode in (("interpreted", []), ("native", ["--native-guest"])):
         mixed = ["--mixed-rounds", "1"]
         if mode:
             mixed.append("--trace-mixed")
         for program, options in (("isolation", []), ("lifecycle", mixed)):
-            subprocess.run([sys.executable, "-uB", HERE/(program+".py"), "--profile", args.profile,
-                            *mode, *options], check=True, timeout=300)
+            label = f"{profile} {guest} {program}"
+            try:
+                subprocess.run([sys.executable, "-uB", HERE/(program+".py"), "--profile", profile,
+                                *mode, *options], check=True, timeout=300)
+            except subprocess.CalledProcessError as e:
+                if e.returncode < 0:
+                    raise
+                print("FAIL", label, "exit", e.returncode, flush=True)
+                failures.append(label)
+                if program == "isolation":
+                    print("NOT RUN", profile, guest, "lifecycle after failed isolation", flush=True)
+                break
+            print("PASS", label, flush=True)
+    if failures:
+        raise SystemExit("Failed staged checks — " + ", ".join(failures))
     print("Combined staged gate passed. Stock admin, public timing, live SQL and production review NOT RUN.")
 
 

@@ -1,0 +1,15 @@
+ok isolated Store retirement after 64 successful turns
+PASS fast interpreted isolation
+public launch partition lease_ms 3000 ready_ms 2448.73 first_reply_ms None elapsed_ms 3005.59
+http.client.RemoteDisconnected: Remote end closed connection without response
+FAIL fast interpreted lifecycle exit 1
+ok isolated Store retirement after 1024 successful turns
+PASS fast native isolation
+public launch partition lease_ms 3000 ready_ms 2389.44 first_reply_ms 2451.73 elapsed_ms 2451.74
+public launch expiry lease_ms 3000 ready_ms 2195.38 first_reply_ms 2258.54 elapsed_ms 2258.55
+public launch withdrawal lease_ms 25000 ready_ms 2499.15 first_reply_ms 2570.86 elapsed_ms 2570.87
+ok restored route, concurrent gzip guest, incremental 384 KiB HTTPS, malformed tail, bound
+ok C34 verified TLS, 10 complete responses match libcurl and 5 truncations rejected
+ok supervisor SIGKILL with 16 transfers, confirmed restart and route rollback without replay
+PASS fast native lifecycle
+Failed staged checks — fast interpreted lifecycle

@@ -1,5 +1,13 @@
 # Local HTTPS measurements
 
+## B28 staged DD launch
+
+[Cold launch traces](docs/benchmarks/b28/README.md) separate compilation,
+initialization and handler time from the warm worker comparison. Both
+interpreted profiles lost the partition lease before the first reply.
+Both native lifecycles passed in the same suite. A separate native fast
+expiry run missed readiness. The combined check remains blocked.
+
 ## B27 direct provider import audit
 
 Both direct host modes emitted the same [ten provider imports](docs/benchmarks/b27/README.md)

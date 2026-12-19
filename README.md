@@ -26,8 +26,9 @@ CA file byte and checks EOF on the open descriptor in one host call.
 On reused connections, median latency dropped **72% for 3 B** and
 **14% for 64 KiB** against the paired B18 worker. Fresh results were
 mixed, including a 4.2% p95 increase for 3 B. The [profiling results](BENCHMARKS.md#b19-exact-ca-file-comparison)
-show what still dominates each request. The [fast staged server check](docs/benchmarks/b19/README.md#local-conformance-and-cold-server-limitation)
-remains blocked on cold startup under a three-second lease.
+show what still dominates each request. The separate [staged server check](docs/benchmarks/b28/README.md)
+remains blocked. Both interpreted profiles missed a three-second lease.
+Both native profiles passed that run, though fast missed expiry in an earlier run.
 
 A [separate P-256 trial](docs/benchmarks/b20/README.md) cut fresh release
 latency by 51% at 3 B and 41% at 64 KiB against its paired B19 build. It

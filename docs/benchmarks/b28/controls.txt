@@ -1,0 +1,52 @@
+PASS check-review
+PASS dd/check_b17
+PASS dd/persistent --profile release --count 5 --costs
+PASS dd/bench --profile release --installed --nodelay on --costs --count 3
+PASS dd/routed --profile release
+PASS dd/serial --profile release
+PASS dd/reference
+PASS dd/compare --profile release
+PASS dd/distro --profile release
+PASS dd/managed --profile release
+PASS dd/active --profile release --candidate-only
+PASS test --profile release
+PASS wtime/check --profile release
+PASS dd/evp --profile release
+PASS dd/js_fetch --profile release
+PASS dd/installed_ec
+PASS dd/evp_reference
+PASS record_vectors
+PASS dd/queue_bench --profile release --costs --count 2
+PASS check-review
+PASS dd/check_b17
+PASS dd/persistent --profile fast --count 5 --costs
+PASS dd/bench --profile fast --installed --nodelay on --costs --count 3
+PASS dd/routed --profile fast
+PASS dd/serial --profile fast
+PASS dd/reference
+PASS dd/compare --profile fast
+PASS dd/distro --profile fast
+PASS dd/managed --profile fast
+PASS dd/active --profile fast --candidate-only
+PASS test --profile fast
+PASS wtime/check --profile fast
+PASS dd/evp --profile fast
+PASS dd/js_fetch --profile fast
+PASS dd/queue_bench --profile fast --costs --count 2
+ca-certificates	20250419+deb13u1
+libcurl4t64:amd64	8.14.1-2+deb13u7
+libssl3t64:amd64	3.5.10-1~deb13u1
+ok active Debian disabled 148 enabled
+ok active Debian added 149 enabled
+ok active Debian removed 148 enabled
+ok active Debian restored 149 enabled
+ok refusal before TCP for contradictory active policy, local additions and mixed updates
+ok real libcurl default CAINFO and CAPATH, including hash-only stale trust
+PASS active release
+ok active Debian disabled 148 enabled
+ok active Debian added 149 enabled
+ok active Debian removed 148 enabled
+ok active Debian restored 149 enabled
+ok refusal before TCP for contradictory active policy, local additions and mixed updates
+ok real libcurl default CAINFO and CAPATH, including hash-only stale trust
+PASS active fast

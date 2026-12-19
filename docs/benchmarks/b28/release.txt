@@ -1,0 +1,23 @@
+interpreted server release 56f1f144617e50e7b4c30946ea80d8a7f2c39e184b6df3095b4ec0af0f67080b
+launch 1 boot-profile-release traced True ms ready=2691.910 first=3912.545 first_request=1220.635 second_request=28.977
+stages_ms generation=23.414 settings=0.029 routes=0.003 storage=0.868 script1=0.031 js1=64.322 validate1=272.985 sync1=941.561 script2=2.163 js2=111.664 validate2=311.759 sync2=826.463 fetches=0.119 https=27.581 encoders=19.569 lanes=35.641 listen=0.148 outside=53.589
+turn_ms 1 lane=8 compile=278.446 execute=641.188 init=592.136 fetch=0.000
+turn_ms 2 lane=8 compile=313.274 execute=504.035 init=457.478 fetch=0.000
+turn_ms 3 lane=0 compile=303.540 execute=879.643 init=731.778 fetch=26.948
+turn_ms 4 lane=0 compile=0.000 execute=25.249 init=0.000 fetch=22.884
+launch 2 boot-profile-release traced True ms ready=3213.181 first=4228.496 first_request=1015.314 second_request=16.577
+stages_ms generation=42.715 settings=0.025 routes=0.002 storage=3.627 script1=0.052 js1=57.976 validate1=422.024 sync1=1098.640 script2=0.051 js2=77.134 validate2=291.560 sync2=854.566 fetches=0.097 https=76.097 encoders=40.760 lanes=94.324 listen=0.654 outside=152.878
+turn_ms 1 lane=8 compile=517.895 execute=560.862 init=514.048 fetch=0.000
+turn_ms 2 lane=8 compile=262.148 execute=585.640 init=542.612 fetch=0.000
+turn_ms 3 lane=0 compile=345.025 execute=621.717 init=536.110 fetch=17.159
+turn_ms 4 lane=0 compile=0.000 execute=14.609 init=0.000 fetch=13.984
+launch 3 boot-profile-release traced True ms ready=3351.855 first=4371.851 first_request=1019.996 second_request=22.740
+stages_ms generation=34.920 settings=0.044 routes=0.003 storage=1.406 script1=0.046 js1=56.453 validate1=292.241 sync1=1223.898 script2=0.061 js2=72.932 validate2=378.514 sync2=1158.000 fetches=1.066 https=49.820 encoders=20.920 lanes=6.529 listen=0.127 outside=54.875
+turn_ms 1 lane=8 compile=588.698 execute=614.125 init=569.227 fetch=0.000
+turn_ms 2 lane=8 compile=276.848 execute=864.532 init=817.325 fetch=0.000
+turn_ms 3 lane=0 compile=329.726 execute=661.523 init=572.312 fetch=18.769
+turn_ms 4 lane=0 compile=0.000 execute=18.605 init=0.000 fetch=18.080
+interpreted server release 1d654c2900c7a93c9ea6e1728918f22f53d4d3ec0ba896bd3939d15da9242883
+launch 1 boot-profile-release traced False ms ready=2087.717 first=2842.662 first_request=754.945 second_request=15.767
+launch 2 boot-profile-release traced False ms ready=2081.211 first=2787.150 first_request=705.938 second_request=16.202
+launch 3 boot-profile-release traced False ms ready=2103.730 first=2797.347 first_request=693.616 second_request=47.846
