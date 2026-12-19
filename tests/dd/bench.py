@@ -76,6 +76,12 @@ def transfer(channel, sock, ctx, reply, costs, reparse, installed_roots, *, reus
         optional = {"expiry", "http_reset", "direct_records", "direct_bytes"}
         if not installed_roots:
             optional.update(("trust_fill", "trust_match", "trust_io"))
+        elif reused:
+            assert data["trust_fill"] == data["trust_io"] == 0
+            optional.update(("trust_fill", "trust_io"))
+        else:
+            assert data["trust_match"] == 0
+            optional.add("trust_match")
         assert all(value for key, value in data.items() if key not in optional), data
         assert data["start"] >= data["hello"] + data["roots"]
         assert data["hello"] >= data["kem"] + data["ecdh"] + data["fallback"]

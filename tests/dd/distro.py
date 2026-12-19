@@ -49,6 +49,13 @@ def main():
     binary = build(profile, "roots")
     with tempfile.TemporaryDirectory() as tmp:
         directory = Path(tmp)
+        data = hashlib.shake_256(b"DD exact public file comparison").digest(1048576)
+        for size in (1, 7, 8, 9, 4095, *range(4096, 4105), 8192, 8193, 1048575, 1048576):
+            (directory / "ca-certificates.crt").write_bytes(data[:size])
+            match = subprocess.run([binary, "--allow-files", directory, "--", directory, "match"],
+                                   capture_output=True, check=True, timeout=10)
+            assert not match.stderr and match.stdout == data[:size], size
+        print("ok exact file equality, EOF, mutations, failed descriptor, byte tails and 1 MiB cap")
         (directory / "ca-certificates.crt").write_bytes(pem)
         result = subprocess.run([binary, "--allow-files", directory, "--", directory],
                                 capture_output=True, check=True, timeout=10)

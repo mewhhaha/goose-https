@@ -1,5 +1,44 @@
 # Local HTTPS measurements
 
+## B19 exact CA file comparison
+
+**Stock DD still leads all four workloads.** The new trusted worker
+compares the open CA file against the exact prior bytes using one call
+and fixed local storage. This avoids a new PEM copy on every hit.
+Every request still opens the file and checks all bytes, EOF and time.
+The [full results](docs/benchmarks/b19/README.md) compare against
+63274a2 and stock using the same peer, trust inputs, TCP settings and
+handshake counts.
+
+* **3 B reused** fell from 1.365 to 0.378 ms at release p50 and from
+  2.306 to 0.724 ms at p95. Worker CPU p50 fell from 1.268 to 0.299 ms.
+  Peak RSS went from 7,900 to 7,836 KiB. Stock p50 was 0.157 ms.
+* **64 KiB reused** fell from 8.706 to 7.496 ms and from 12.327 to
+  10.312 ms at p95. Stock p50 was 0.503 ms.
+* **Fresh** had a 4.21% p95 increase at 3 B in release. Fast p50 rose
+  2.43% at 3 B and 1.60% at 64 KiB. Both profiles passed the regression
+  guard. Evidence for a fresh improvement is inconclusive.
+
+Separate [release traces](docs/benchmarks/b19/release-trace.txt) show
+the complete 3 B reuse trust check dropping from 1,231 to 162 µs.
+The 87 µs host comparison includes file I/O. The candidate's zero
+trust_io and trust_fill counters mean it skipped the separate guest
+read and PEM append on hits. Compare trust_read across workers because
+the scope of trust_match changed. The previous worker timed byte
+comparison after reading. Do not add overlapping medians or subtract
+instrumented times from wall results.
+
+The fresh 64 KiB traces spent 14.33 ms on the issuer signature and
+15.02 ms on CertificateVerify. Reused 64 KiB spent 7.68 ms opening
+records including 6.91 ms in AES counter mode. Each of those three
+operations alone exceeded stock's entire respective median on these
+separate runs. Framing took roughly 5 µs on reused 64 KiB. The next
+dependency is reviewed direct native support for both signature and
+record operations. The [provider results](docs/benchmarks/b18-provider.txt)
+show the unresolved CPU detection and bulk imports. A C shim, fabricated
+CPU flags, a weaker cipher or skipping a signature would violate the
+comparison. Keep stock as the production default.
+
 ## B18 decoder setup and record costs
 
 **The DD worker improved, but stock still won all four release and fast

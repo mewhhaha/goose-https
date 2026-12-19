@@ -97,15 +97,9 @@ def stage(build, *, reparse, borrow=False):
         raise ValueError("review GCM open boundary")
     provider.write_text(text.replace(marker, "    let ctr_start = clock_ns();\n" + call +
                                     "\n    costs::open_ctr += clock_ns() - ctr_start;\n    return true;"))
-    trust = build/"trust.goose"
-    text = trust.read_text()
-    if text.count("    if now >= s.loaded") != 1 or text.count("key[split..] == pem[..] {") != 1:
-        raise ValueError("trust comparison changed")
-    text = text.replace("    if now >= s.loaded", "    let match_start = clock_ns();\n    let hit = now >= s.loaded")
-    text = text.replace("key[split..] == pem[..] {", "key[split..] == pem[..];\n    costs::trust_match += clock_ns() - match_start;\n    if hit {")
-    trust.write_text(text)
     for name, points in {
         "trust": [("pem.append(page[..n]);", "trust_fill"),
+                  ("let equal = file_equal(prior,", "trust_match"),
                   ("let n, rc = linux::read_at(file,", "trust_io")],
         "worker_http": [("if !ddhost::trust(mode[..], lease)", "trust_read"),
                         ("var c = https::Client", "init_client"),

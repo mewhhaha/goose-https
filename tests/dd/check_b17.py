@@ -3,10 +3,14 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 
 from hotspots import summarize
-from b17 import ARMS, CELLS, read, compare
+from b17 import ARMS, B18, CELLS, beats_stock, read, compare
 
 
 def check():
+    assert beats_stock(5, (0.90, 0.95), (1.0, 0.95))
+    assert not beats_stock(4, (0.90, 0.95), (1.0, 0.95))
+    assert not beats_stock(6, (0.90, 0.96), (1.0, 0.95))
+    assert not beats_stock(6, (0.90, 0.95), (1.0, 1.01))
     evidence = Path(__file__).resolve().parents[2] / "docs/benchmarks/b17"
     data = (evidence / "decode-release-wall.txt").read_text()
     profile, rows = read(data.splitlines())
@@ -57,6 +61,37 @@ def check():
                 except (AssertionError, KeyError, ValueError):
                     continue
                 raise AssertionError("accepted incomplete or mismatched profile")
+
+    trial = evidence.parent / "b19"
+    for profile in ("fast", "release"):
+        lines = (trial/f"{profile}-wall.txt").read_text().splitlines()
+        assert lines[0].split()[3] == B18
+        mode, results = read(lines)
+        assert mode == profile
+        for cell in CELLS:
+            baseline, candidate, stock = (results[cell, arm] for arm in ARMS)
+            both, ratios = compare(candidate, baseline)
+            assert max(ratios) < 1.05
+            if cell[1] == "reused":
+                assert both >= 5 and max(ratios) < 0.95
+            assert compare(candidate, stock)[0] == 0
+        source = trial/f"{profile}-trace.txt"
+        data = source.read_text()
+        assert data.splitlines()[0].split()[3] == B18
+        summarize(source)
+        with TemporaryDirectory() as work:
+            path = Path(work)/"broken.txt"
+            for bad in (data.replace("trust_io=0.000", "trust_io=1.000", 1),
+                        data.replace("trust_match=", "missing=", 1),
+                        data.replace("ca_checks=1.0", "ca_checks=0.0", 1),
+                        data.replace("cv_checks=1.0", "cv_checks=0.0", 1),
+                        data.replace("app_records=5.0", "app_records=4.0", 1)):
+                path.write_text(bad)
+                try:
+                    summarize(path)
+                except (AssertionError, KeyError, ValueError):
+                    continue
+                raise AssertionError("accepted inconsistent trust or record accounting")
 
 
 if __name__ == "__main__":

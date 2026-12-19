@@ -45,7 +45,7 @@ def request(peer, keep=True):
     assert body == b"a\0b"
 
 
-def result(channel, reply, costs, fresh, first, records, *, historical, b17=False):
+def result(channel, reply, costs, fresh, first, records, *, historical, b17=False, candidate=False):
     status, u, h, b = struct.unpack("<4I", read_exact(channel, 16))
     assert status == 200 and u == len(URL) and h <= 65536 and b <= 65536
     assert read_exact(channel, u) == URL.encode()
@@ -73,7 +73,11 @@ def result(channel, reply, costs, fresh, first, records, *, historical, b17=Fals
         assert d["ca_checks"] == d["cv_checks"] == int(fresh), d
         assert d["cert_parses"] == 149 * first + 5 * fresh, d
         assert (d["hello"] > 0) == fresh and d["trust_read"] > 0
-        assert min(d[k] for k in ("trust_fill","trust_io","trust_match")) > 0
+        if candidate:
+            assert (d["trust_match"] > 0) == (not first)
+            assert (d["trust_fill"] > 0) == (d["trust_io"] > 0) == first
+        else:
+            assert min(d[k] for k in ("trust_fill","trust_io","trust_match")) > 0
         assert d["app_records"] == records and d["app_bytes"] == len(reply)
         assert d["body_bytes"] == b and d["opens"] >= records
         assert d["polls"] >= d["socket_reads"] > 0
@@ -83,7 +87,7 @@ def result(channel, reply, costs, fresh, first, records, *, historical, b17=Fals
         return d
 
 
-def paired(directory, binary, keep, count, reply, costs, record_size, before, *, b17=False, rotation=0):
+def paired(directory, binary, keep, count, reply, costs, record_size, before, *, b17=False, b18=False, rotation=0):
     # B7 used one sendall, which OpenSSL splits into 16 KiB TLS records.
     # B13 optionally forces smaller record cuts on both clients.
     size = record_size or 16384
@@ -120,7 +124,7 @@ def paired(directory, binary, keep, count, reply, costs, record_size, before, *,
         for i in range(count + 1):
             # Restore B7's Goose-first warm-up and curl-first timed pair.
             order = orders[i % 2] if not record_size and not before else orders[(i-1) % len(orders)]
-            if b17:
+            if b17 or b18:
                 # Balance the first requests over rounds as well as warm transfers.
                 order = orders[(rotation+i) % len(orders)]
             for name in order:
@@ -138,7 +142,8 @@ def paired(directory, binary, keep, count, reply, costs, record_size, before, *,
                 for fragment in fragments:
                     peer.sendall(fragment)
                 data = result(channel, reply, name in trace and costs, fresh, i == 0, expected_records,
-                              historical=name == "before" and not b17, b17=name == "before" and b17)
+                              historical=name == "before" and not (b17 or b18),
+                              b17=name == "before" and b17, candidate=name == "goose")
                 end = perf_counter_ns()
                 cpu_ms = (process_cpu(pid) - ticks)/1e6
                 if not i:
@@ -161,7 +166,7 @@ def paired(directory, binary, keep, count, reply, costs, record_size, before, *,
             if name != "curl":
                 assert len(set(fds[name])) == 1
             times = sorted(clocks[name])
-            if b17:
+            if b17 or b18:
                 wall, used = first_request[name]
                 print("first", name, "reused" if keep else "fresh", "3B" if reply == FIXED else "64KiB",
                       f"ms={wall:.4f} cpu_ms={used:.4f} peak_kib={peak_kib[name][0]}")
@@ -185,9 +190,9 @@ def paired(directory, binary, keep, count, reply, costs, record_size, before, *,
                     "plain_copy", "app_copy", "body_copy", "framing", "content", "open_aead", "to_reply")
             for name, rows in trace.items():
                 assert len(rows) == count
-                spans = keys if name == "before" else keys + ("open_tag", "open_ctr")
+                spans = keys if name == "before" and not b18 else keys + ("open_tag", "open_ctr")
                 print(name, "median_us", *(f"{k}={statistics.median(r[k] for r in rows)/1e3:.3f}" for k in spans))
-                counts = B15_COUNTS if name == "before" and not b17 else COUNTS
+                counts = B15_COUNTS if name == "before" and not (b17 or b18) else COUNTS
                 print(name, "counts", *(f"{k}={statistics.median(r[k] for r in rows)}" for k in counts))
             if before:
                 for key in ("content_setup", "content", "trust_match", "trust_read", "receive_copy", "stage_copy", "body_feed", "open_aead"):
@@ -216,8 +221,9 @@ def main():
     controls.add_argument("--compare-snapshot", action="store_true", help="also measure e8c98dd on each pair")
     controls.add_argument("--compare-b15", action="store_true", help="also measure acaff70 on each pair")
     controls.add_argument("--compare-routed", action="store_true", help="B17 paired a143788 and independent stock")
+    controls.add_argument("--compare-b18", action="store_true", help="paired 63274a2 and independent stock")
     opts = parser.parse_args()
-    if opts.compare_routed and (opts.count % 6 or not opts.published or opts.borrow_records):
+    if (opts.compare_routed or opts.compare_b18) and (opts.count % 6 or not opts.published or opts.borrow_records):
         parser.error("routed comparison needs --published, a multiple of six samples and no borrow experiment")
     if opts.compare_baseline and (opts.costs or opts.profile != "release" or opts.count % 6):
         parser.error("baseline requires uninstrumented release and a multiple of six samples")
@@ -232,10 +238,12 @@ def main():
     build_reference()
     with tempfile.TemporaryDirectory() as tmp, tempfile.TemporaryDirectory(dir=BUILD) as work:
         before = None
-        if opts.compare_routed:
-            digest = DIGEST[opts.profile, opts.costs]
-            before = baseline(Path(work), B17, digest, profile=opts.profile, costs=opts.costs)
-            print("profile", opts.profile, "control", B17, digest, "candidate", sha256(binary.read_bytes()).hexdigest(),
+        if opts.compare_routed or opts.compare_b18:
+            from b17 import B18, LEAN
+            revision, hashes = (B18, LEAN) if opts.compare_b18 else (B17, DIGEST)
+            digest = hashes[opts.profile, opts.costs]
+            before = baseline(Path(work), revision, digest, profile=opts.profile, costs=opts.costs)
+            print("profile", opts.profile, "control", revision, digest, "candidate", sha256(binary.read_bytes()).hexdigest(),
                   "curl", sha256((DD/"transport").read_bytes()).hexdigest(), flush=True)
         if opts.compare_baseline:
             before = baseline(Path(work), "002cceb8a5468b3eecbdade430180f5a60984223",
@@ -259,7 +267,7 @@ def main():
                 for keep in (False, True):
                     paired(directory, binary, keep, opts.count, reply, opts.costs,
                            None if opts.published else opts.record_size, before,
-                           b17=opts.compare_routed, rotation=index)
+                           b17=opts.compare_routed, b18=opts.compare_b18, rotation=index)
 
 
 if __name__ == "__main__":

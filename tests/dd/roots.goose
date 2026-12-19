@@ -22,6 +22,46 @@ fn check_extent(path: const u8[:]) {
 }
 
 
+// Compare an independently supplied binary extent against the granted
+// regular file. Cover every tail length modulo a word and EOF explicitly.
+fn check_match(path: const u8[:]) {
+    var dir = linux::Directory {};
+    var file = linux::File {};
+    assert(linux::directory(path, dir) == 0);
+    assert(linux::open_readonly(dir, "ca-certificates.crt", file) == 0);
+    assert(linux::close(dir) == 0);
+    let fd = file.handle - 1;
+    var data: u8[>..] = [];
+    assert(trustsource::read_snapshot(file, data, ""));
+    assert(data.len > 0 && data.len <= trustsource::MAX_PEM);
+    assert(trustsource::file_equal(data[..], fd) == 1);
+    assert(trustsource::file_equal(data[..0], fd) < 0);
+    assert(trustsource::file_equal(data[..], -1) < 0);
+    if data.len > 1 {
+        assert(trustsource::file_equal(data[..data.len-1], fd) == 0);
+    }
+    for i in [0, 1, 7, 8, 4095, 4096, 4097, data.len / 2, data.len - 1] {
+        if i >= data.len { continue; }
+        data[i] ^= 128;
+        assert(trustsource::file_equal(data[..], fd) == 0);
+        data[i] ^= 128;
+    }
+    var out: u8[>..] = [];
+    assert(trustsource::read_snapshot(file, out, data[..]) && out.len == 0);
+    data[data.len-1] ^= 1;
+    assert(trustsource::read_snapshot(file, out, data[..]) && out.len == data.len);
+    write_stdout(out[..]);
+    data.push(0);
+    if data.len > trustsource::MAX_PEM {
+        assert(trustsource::file_equal(data[..], fd) < 0);
+    } else {
+        assert(trustsource::file_equal(data[..], fd) == 0);
+    }
+    assert(linux::close(file) == 0);
+    assert(trustsource::file_equal(out[..], fd) < 0);
+}
+
+
 fn main() {
     var dir: u8[>..] = [];
     arg(1, dir);
@@ -30,6 +70,7 @@ fn main() {
     if arg_count() == 3 {
         var mode: u8[>..] = [];
         arg(2,mode);
+        if mode[..] == "match" { check_match(dir[..]); return; }
         if mode[..] == "installed" {
             if !trustsource::refresh(s,key,dir[..],true) {
                 write_stderr("rejected\n");
@@ -44,6 +85,12 @@ fn main() {
         // predicate without changing the process clock or TLS verifier.
         assert(trustsource::refresh(s, key, dir[..], false));
         assert(trustsource::refresh(s, key, dir[..], false));
+        assert(s.generation == 1);
+        // A byte hit cannot extend the lifetime of the previous snapshot.
+        s.reuse_until = 0;
+        assert(trustsource::refresh(s, key, dir[..], false) && s.generation == 2);
+        s.loaded = 9223372036854775807;
+        assert(trustsource::refresh(s, key, dir[..], false) && s.generation == 3);
         assert(s.valid_from > 0 && s.valid_until < 9223372036854775807);
         assert(!trustsource::current(s, s.valid_from - 1));
         assert(trustsource::current(s, s.valid_from));

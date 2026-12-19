@@ -1,0 +1,199 @@
+profile fast control 63274a22d6952491281f9822cad662fe4f8d37d6 a87d5bb9592d532344a2bc4a6ab96d9be69e00fcc808ba35a4f3f3e27a2be21c candidate e9772ffe4951bf6bd8c0f5af09c15742d4d401222a6b63a748fb00f6b249f417 curl ddad051df552f67316ff606f1d1a6e9e0c7d54c2e7fb99474df5d41c9112bffb
+round=1 published=True instrumented=False borrow=False
+first goose fresh 3B ms=176.7423 cpu_ms=162.7772 peak_kib=5892
+goose fresh 3B n=24 handshakes_including_warmup=25 median=103.382ms p95=144.106ms records=1 cpu_ms=101.6653 cpu_p95_ms=140.5550 fds=5..5 peak_kib_warmup_to_last=5892..5892
+first curl fresh 3B ms=34.8119 cpu_ms=32.4180 peak_kib=9444
+curl fresh 3B n=24 handshakes_including_warmup=25 median=6.127ms p95=9.195ms records=1 cpu_ms=3.5576 cpu_p95_ms=6.4207 fds=6..6 peak_kib_warmup_to_last=9444..9508
+first before fresh 3B ms=163.5624 cpu_ms=160.2818 peak_kib=5860
+before fresh 3B n=24 handshakes_including_warmup=25 median=108.200ms p95=169.262ms records=1 cpu_ms=106.8942 cpu_p95_ms=166.6281 fds=5..5 peak_kib_warmup_to_last=5860..5860
+wall before-minus-goose median_ms=1.8407 positive=14/24
+cpu before-minus-goose median_ms=3.3111 positive=17/24
+first goose reused 3B ms=235.1470 cpu_ms=218.0233 peak_kib=5168
+goose reused 3B n=24 handshakes_including_warmup=1 median=0.652ms p95=1.535ms records=1 cpu_ms=0.5069 cpu_p95_ms=1.3426 fds=6..6 peak_kib_warmup_to_last=5168..5168
+first curl reused 3B ms=74.8790 cpu_ms=69.8241 peak_kib=9436
+curl reused 3B n=24 handshakes_including_warmup=1 median=0.271ms p95=0.945ms records=1 cpu_ms=0.1699 cpu_p95_ms=0.7962 fds=6..6 peak_kib_warmup_to_last=9436..9436
+first before reused 3B ms=210.2236 cpu_ms=208.3696 peak_kib=5160
+before reused 3B n=24 handshakes_including_warmup=1 median=3.276ms p95=5.121ms records=1 cpu_ms=3.1582 cpu_p95_ms=4.8320 fds=6..6 peak_kib_warmup_to_last=5160..5160
+wall before-minus-goose median_ms=2.1818 positive=23/24
+cpu before-minus-goose median_ms=2.3875 positive=23/24
+first goose fresh 64KiB ms=239.3256 cpu_ms=218.8041 peak_kib=6004
+goose fresh 64KiB n=24 handshakes_including_warmup=25 median=104.740ms p95=216.224ms records=5 cpu_ms=103.1544 cpu_p95_ms=213.0084 fds=5..5 peak_kib_warmup_to_last=6004..6004
+first curl fresh 64KiB ms=45.9341 cpu_ms=42.4994 peak_kib=9540
+curl fresh 64KiB n=24 handshakes_including_warmup=25 median=5.755ms p95=17.653ms records=5 cpu_ms=3.4433 cpu_p95_ms=14.1365 fds=6..6 peak_kib_warmup_to_last=9540..9592
+first before fresh 64KiB ms=205.6961 cpu_ms=201.3257 peak_kib=5968
+before fresh 64KiB n=24 handshakes_including_warmup=25 median=107.557ms p95=167.284ms records=5 cpu_ms=104.6099 cpu_p95_ms=162.5257 fds=5..5 peak_kib_warmup_to_last=5968..5968
+wall before-minus-goose median_ms=3.8056 positive=14/24
+cpu before-minus-goose median_ms=2.4846 positive=13/24
+first goose reused 64KiB ms=259.2618 cpu_ms=240.2208 peak_kib=5288
+goose reused 64KiB n=24 handshakes_including_warmup=1 median=22.712ms p95=33.284ms records=5 cpu_ms=22.2943 cpu_p95_ms=32.9315 fds=6..6 peak_kib_warmup_to_last=5288..5288
+first curl reused 64KiB ms=72.6514 cpu_ms=65.4763 peak_kib=9528
+curl reused 64KiB n=24 handshakes_including_warmup=1 median=0.913ms p95=3.680ms records=5 cpu_ms=0.5467 cpu_p95_ms=3.3619 fds=6..6 peak_kib_warmup_to_last=9528..9528
+first before reused 64KiB ms=206.6132 cpu_ms=200.3741 peak_kib=5260
+before reused 64KiB n=24 handshakes_including_warmup=1 median=24.166ms p95=36.025ms records=5 cpu_ms=23.5785 cpu_p95_ms=35.6788 fds=6..6 peak_kib_warmup_to_last=5260..5260
+wall before-minus-goose median_ms=3.3390 positive=16/24
+cpu before-minus-goose median_ms=3.0976 positive=16/24
+round=2 published=True instrumented=False borrow=False
+first goose fresh 3B ms=185.8981 cpu_ms=165.9176 peak_kib=5892
+goose fresh 3B n=24 handshakes_including_warmup=25 median=89.227ms p95=137.547ms records=1 cpu_ms=82.5369 cpu_p95_ms=110.2904 fds=5..5 peak_kib_warmup_to_last=5892..5892
+first curl fresh 3B ms=25.0686 cpu_ms=21.7807 peak_kib=9444
+curl fresh 3B n=24 handshakes_including_warmup=25 median=5.468ms p95=12.267ms records=1 cpu_ms=3.7037 cpu_p95_ms=9.1486 fds=6..6 peak_kib_warmup_to_last=9444..9508
+first before fresh 3B ms=88.2284 cpu_ms=85.3459 peak_kib=5856
+before fresh 3B n=24 handshakes_including_warmup=25 median=91.941ms p95=166.907ms records=1 cpu_ms=80.6293 cpu_p95_ms=126.4274 fds=5..5 peak_kib_warmup_to_last=5856..5856
+wall before-minus-goose median_ms=12.8550 positive=17/24
+cpu before-minus-goose median_ms=6.9675 positive=16/24
+first goose reused 3B ms=145.1364 cpu_ms=126.1477 peak_kib=5172
+goose reused 3B n=24 handshakes_including_warmup=1 median=0.558ms p95=5.410ms records=1 cpu_ms=0.3271 cpu_p95_ms=5.2034 fds=6..6 peak_kib_warmup_to_last=5172..5172
+first curl reused 3B ms=52.8236 cpu_ms=44.5612 peak_kib=9432
+curl reused 3B n=24 handshakes_including_warmup=1 median=0.214ms p95=1.088ms records=1 cpu_ms=0.1348 cpu_p95_ms=0.9133 fds=6..6 peak_kib_warmup_to_last=9432..9432
+first before reused 3B ms=154.3416 cpu_ms=150.1707 peak_kib=5152
+before reused 3B n=24 handshakes_including_warmup=1 median=2.844ms p95=6.642ms records=1 cpu_ms=2.5588 cpu_p95_ms=6.1226 fds=6..6 peak_kib_warmup_to_last=5152..5152
+wall before-minus-goose median_ms=2.3153 positive=22/24
+cpu before-minus-goose median_ms=2.2271 positive=21/24
+first goose fresh 64KiB ms=120.6086 cpu_ms=103.3628 peak_kib=6004
+goose fresh 64KiB n=24 handshakes_including_warmup=25 median=72.262ms p95=176.858ms records=5 cpu_ms=70.1200 cpu_p95_ms=161.5167 fds=5..5 peak_kib_warmup_to_last=6004..6004
+first curl fresh 64KiB ms=50.5025 cpu_ms=45.3040 peak_kib=9540
+curl fresh 64KiB n=24 handshakes_including_warmup=25 median=5.671ms p95=28.722ms records=5 cpu_ms=4.0932 cpu_p95_ms=6.2285 fds=6..6 peak_kib_warmup_to_last=9540..9592
+first before fresh 64KiB ms=165.5096 cpu_ms=161.5318 peak_kib=5972
+before fresh 64KiB n=24 handshakes_including_warmup=25 median=71.268ms p95=210.620ms records=5 cpu_ms=69.4394 cpu_p95_ms=188.4440 fds=5..5 peak_kib_warmup_to_last=5972..5972
+wall before-minus-goose median_ms=2.5528 positive=14/24
+cpu before-minus-goose median_ms=3.6648 positive=14/24
+first goose reused 64KiB ms=89.8727 cpu_ms=82.7027 peak_kib=5284
+goose reused 64KiB n=24 handshakes_including_warmup=1 median=10.265ms p95=16.606ms records=5 cpu_ms=10.0424 cpu_p95_ms=14.6632 fds=6..6 peak_kib_warmup_to_last=5284..5284
+first curl reused 64KiB ms=18.8860 cpu_ms=17.5231 peak_kib=9528
+curl reused 64KiB n=24 handshakes_including_warmup=1 median=0.649ms p95=2.017ms records=5 cpu_ms=0.3844 cpu_p95_ms=0.7876 fds=6..6 peak_kib_warmup_to_last=9528..9528
+first before reused 64KiB ms=80.6153 cpu_ms=78.9997 peak_kib=5256
+before reused 64KiB n=24 handshakes_including_warmup=1 median=10.637ms p95=17.644ms records=5 cpu_ms=10.1422 cpu_p95_ms=17.2721 fds=6..6 peak_kib_warmup_to_last=5256..5256
+wall before-minus-goose median_ms=-0.0091 positive=12/24
+cpu before-minus-goose median_ms=0.0372 positive=13/24
+round=3 published=True instrumented=False borrow=False
+first goose fresh 3B ms=83.0895 cpu_ms=80.7442 peak_kib=5884
+goose fresh 3B n=24 handshakes_including_warmup=25 median=50.842ms p95=94.952ms records=1 cpu_ms=49.1596 cpu_p95_ms=75.0522 fds=5..5 peak_kib_warmup_to_last=5884..5884
+first curl fresh 3B ms=20.9527 cpu_ms=18.2446 peak_kib=9444
+curl fresh 3B n=24 handshakes_including_warmup=25 median=3.860ms p95=6.544ms records=1 cpu_ms=2.7212 cpu_p95_ms=4.5862 fds=6..6 peak_kib_warmup_to_last=9444..9508
+first before fresh 3B ms=86.2578 cpu_ms=84.8249 peak_kib=5852
+before fresh 3B n=24 handshakes_including_warmup=25 median=56.287ms p95=91.521ms records=1 cpu_ms=54.4627 cpu_p95_ms=75.1416 fds=5..5 peak_kib_warmup_to_last=5852..5852
+wall before-minus-goose median_ms=3.7729 positive=16/24
+cpu before-minus-goose median_ms=2.9756 positive=16/24
+first goose reused 3B ms=90.4053 cpu_ms=89.3413 peak_kib=5176
+goose reused 3B n=24 handshakes_including_warmup=1 median=0.379ms p95=1.934ms records=1 cpu_ms=0.3040 cpu_p95_ms=0.7753 fds=6..6 peak_kib_warmup_to_last=5176..5176
+first curl reused 3B ms=29.9784 cpu_ms=28.0712 peak_kib=9432
+curl reused 3B n=24 handshakes_including_warmup=1 median=0.198ms p95=1.251ms records=1 cpu_ms=0.1237 cpu_p95_ms=0.3828 fds=6..6 peak_kib_warmup_to_last=9432..9432
+first before reused 3B ms=78.3846 cpu_ms=77.3887 peak_kib=5160
+before reused 3B n=24 handshakes_including_warmup=1 median=1.670ms p95=4.390ms records=1 cpu_ms=1.5200 cpu_p95_ms=4.2985 fds=6..6 peak_kib_warmup_to_last=5160..5160
+wall before-minus-goose median_ms=1.2606 positive=23/24
+cpu before-minus-goose median_ms=1.1620 positive=24/24
+first goose fresh 64KiB ms=111.5411 cpu_ms=108.9276 peak_kib=5996
+goose fresh 64KiB n=24 handshakes_including_warmup=25 median=104.009ms p95=132.895ms records=5 cpu_ms=102.2166 cpu_p95_ms=128.0111 fds=5..5 peak_kib_warmup_to_last=5996..5996
+first curl fresh 64KiB ms=32.2657 cpu_ms=28.8892 peak_kib=9540
+curl fresh 64KiB n=24 handshakes_including_warmup=25 median=6.413ms p95=10.353ms records=5 cpu_ms=4.9011 cpu_p95_ms=7.0938 fds=6..6 peak_kib_warmup_to_last=9540..9592
+first before fresh 64KiB ms=100.7116 cpu_ms=98.3034 peak_kib=5972
+before fresh 64KiB n=24 handshakes_including_warmup=25 median=102.830ms p95=251.352ms records=5 cpu_ms=99.9737 cpu_p95_ms=233.9987 fds=5..5 peak_kib_warmup_to_last=5972..5972
+wall before-minus-goose median_ms=0.4772 positive=12/24
+cpu before-minus-goose median_ms=-0.9584 positive=12/24
+first goose reused 64KiB ms=140.2527 cpu_ms=138.5128 peak_kib=5288
+goose reused 64KiB n=24 handshakes_including_warmup=1 median=21.700ms p95=50.676ms records=5 cpu_ms=20.6729 cpu_p95_ms=49.9845 fds=6..6 peak_kib_warmup_to_last=5288..5288
+first curl reused 64KiB ms=55.7239 cpu_ms=50.8078 peak_kib=9532
+curl reused 64KiB n=24 handshakes_including_warmup=1 median=0.917ms p95=5.174ms records=5 cpu_ms=0.6148 cpu_p95_ms=4.4733 fds=6..6 peak_kib_warmup_to_last=9532..9532
+first before reused 64KiB ms=191.6522 cpu_ms=174.6285 peak_kib=5260
+before reused 64KiB n=24 handshakes_including_warmup=1 median=21.064ms p95=43.734ms records=5 cpu_ms=20.6594 cpu_p95_ms=42.8920 fds=6..6 peak_kib_warmup_to_last=5260..5260
+wall before-minus-goose median_ms=-0.6174 positive=11/24
+cpu before-minus-goose median_ms=-0.1846 positive=11/24
+round=4 published=True instrumented=False borrow=False
+first goose fresh 3B ms=178.6855 cpu_ms=169.5337 peak_kib=5888
+goose fresh 3B n=24 handshakes_including_warmup=25 median=85.559ms p95=197.783ms records=1 cpu_ms=83.0851 cpu_p95_ms=190.1824 fds=5..5 peak_kib_warmup_to_last=5888..5888
+first curl fresh 3B ms=76.7999 cpu_ms=56.8199 peak_kib=9448
+curl fresh 3B n=24 handshakes_including_warmup=25 median=4.742ms p95=16.541ms records=1 cpu_ms=3.6412 cpu_p95_ms=15.6455 fds=6..6 peak_kib_warmup_to_last=9448..9512
+first before fresh 3B ms=206.7239 cpu_ms=172.1351 peak_kib=5856
+before fresh 3B n=24 handshakes_including_warmup=25 median=95.562ms p95=166.004ms records=1 cpu_ms=90.5949 cpu_p95_ms=145.7323 fds=5..5 peak_kib_warmup_to_last=5856..5856
+wall before-minus-goose median_ms=0.3569 positive=13/24
+cpu before-minus-goose median_ms=0.9657 positive=14/24
+first goose reused 3B ms=253.3338 cpu_ms=170.8677 peak_kib=5176
+goose reused 3B n=24 handshakes_including_warmup=1 median=0.399ms p95=2.741ms records=1 cpu_ms=0.3045 cpu_p95_ms=2.5771 fds=6..6 peak_kib_warmup_to_last=5176..5176
+first curl reused 3B ms=80.7508 cpu_ms=67.6084 peak_kib=9432
+curl reused 3B n=24 handshakes_including_warmup=1 median=0.211ms p95=2.595ms records=1 cpu_ms=0.1185 cpu_p95_ms=2.3096 fds=6..6 peak_kib_warmup_to_last=9432..9432
+first before reused 3B ms=288.5421 cpu_ms=283.3336 peak_kib=5160
+before reused 3B n=24 handshakes_including_warmup=1 median=2.141ms p95=8.918ms records=1 cpu_ms=1.9554 cpu_p95_ms=7.1075 fds=6..6 peak_kib_warmup_to_last=5160..5160
+wall before-minus-goose median_ms=1.5272 positive=22/24
+cpu before-minus-goose median_ms=1.6346 positive=22/24
+first goose fresh 64KiB ms=130.8564 cpu_ms=128.9541 peak_kib=6004
+goose fresh 64KiB n=24 handshakes_including_warmup=25 median=74.161ms p95=87.570ms records=5 cpu_ms=71.3121 cpu_p95_ms=85.1462 fds=5..5 peak_kib_warmup_to_last=6004..6004
+first curl fresh 64KiB ms=49.5010 cpu_ms=43.5792 peak_kib=9540
+curl fresh 64KiB n=24 handshakes_including_warmup=25 median=4.551ms p95=10.363ms records=5 cpu_ms=2.8961 cpu_p95_ms=5.5637 fds=6..6 peak_kib_warmup_to_last=9540..9592
+first before fresh 64KiB ms=130.6140 cpu_ms=129.2866 peak_kib=5964
+before fresh 64KiB n=24 handshakes_including_warmup=25 median=68.818ms p95=122.331ms records=5 cpu_ms=67.3136 cpu_p95_ms=91.2893 fds=5..5 peak_kib_warmup_to_last=5964..5964
+wall before-minus-goose median_ms=1.4121 positive=14/24
+cpu before-minus-goose median_ms=1.1903 positive=14/24
+first goose reused 64KiB ms=103.9085 cpu_ms=101.2102 peak_kib=5280
+goose reused 64KiB n=24 handshakes_including_warmup=1 median=14.532ms p95=17.438ms records=5 cpu_ms=14.0546 cpu_p95_ms=17.1166 fds=6..6 peak_kib_warmup_to_last=5280..5280
+first curl reused 64KiB ms=50.8009 cpu_ms=48.2863 peak_kib=9528
+curl reused 64KiB n=24 handshakes_including_warmup=1 median=0.762ms p95=2.848ms records=5 cpu_ms=0.4357 cpu_p95_ms=2.6101 fds=6..6 peak_kib_warmup_to_last=9528..9528
+first before reused 64KiB ms=109.2026 cpu_ms=106.7100 peak_kib=5256
+before reused 64KiB n=24 handshakes_including_warmup=1 median=13.553ms p95=24.072ms records=5 cpu_ms=13.0376 cpu_p95_ms=23.7984 fds=6..6 peak_kib_warmup_to_last=5256..5256
+wall before-minus-goose median_ms=-0.1813 positive=10/24
+cpu before-minus-goose median_ms=-0.3629 positive=9/24
+round=5 published=True instrumented=False borrow=False
+first goose fresh 3B ms=92.1167 cpu_ms=90.8937 peak_kib=5892
+goose fresh 3B n=24 handshakes_including_warmup=25 median=56.976ms p95=83.064ms records=1 cpu_ms=55.8048 cpu_p95_ms=80.7784 fds=5..5 peak_kib_warmup_to_last=5892..5892
+first curl fresh 3B ms=22.8127 cpu_ms=21.1158 peak_kib=9444
+curl fresh 3B n=24 handshakes_including_warmup=25 median=4.352ms p95=7.106ms records=1 cpu_ms=2.9876 cpu_p95_ms=5.2764 fds=6..6 peak_kib_warmup_to_last=9444..9508
+first before fresh 3B ms=93.9131 cpu_ms=85.6987 peak_kib=5852
+before fresh 3B n=24 handshakes_including_warmup=25 median=56.821ms p95=119.771ms records=1 cpu_ms=55.1313 cpu_p95_ms=74.5115 fds=5..5 peak_kib_warmup_to_last=5852..5852
+wall before-minus-goose median_ms=1.0013 positive=15/24
+cpu before-minus-goose median_ms=0.2244 positive=13/24
+first goose reused 3B ms=84.7506 cpu_ms=83.8770 peak_kib=5168
+goose reused 3B n=24 handshakes_including_warmup=1 median=0.471ms p95=1.532ms records=1 cpu_ms=0.3108 cpu_p95_ms=1.4347 fds=6..6 peak_kib_warmup_to_last=5168..5168
+first curl reused 3B ms=22.3265 cpu_ms=21.2614 peak_kib=9432
+curl reused 3B n=24 handshakes_including_warmup=1 median=0.215ms p95=0.504ms records=1 cpu_ms=0.1368 cpu_p95_ms=0.4107 fds=6..6 peak_kib_warmup_to_last=9432..9432
+first before reused 3B ms=93.4244 cpu_ms=83.1370 peak_kib=5160
+before reused 3B n=24 handshakes_including_warmup=1 median=1.765ms p95=3.938ms records=1 cpu_ms=1.5820 cpu_p95_ms=3.8140 fds=6..6 peak_kib_warmup_to_last=5160..5160
+wall before-minus-goose median_ms=1.4591 positive=22/24
+cpu before-minus-goose median_ms=1.3052 positive=22/24
+first goose fresh 64KiB ms=108.5751 cpu_ms=107.3171 peak_kib=6004
+goose fresh 64KiB n=24 handshakes_including_warmup=25 median=125.220ms p95=198.947ms records=5 cpu_ms=118.6482 cpu_p95_ms=181.7126 fds=5..5 peak_kib_warmup_to_last=6004..6004
+first curl fresh 64KiB ms=23.8003 cpu_ms=22.6813 peak_kib=9540
+curl fresh 64KiB n=24 handshakes_including_warmup=25 median=7.542ms p95=15.297ms records=5 cpu_ms=5.3706 cpu_p95_ms=10.9590 fds=6..6 peak_kib_warmup_to_last=9540..9592
+first before fresh 64KiB ms=131.2474 cpu_ms=113.5753 peak_kib=5964
+before fresh 64KiB n=24 handshakes_including_warmup=25 median=129.903ms p95=297.775ms records=5 cpu_ms=123.5976 cpu_p95_ms=245.4848 fds=5..5 peak_kib_warmup_to_last=5964..5964
+wall before-minus-goose median_ms=8.7027 positive=15/24
+cpu before-minus-goose median_ms=7.6590 positive=15/24
+first goose reused 64KiB ms=167.8628 cpu_ms=163.8103 peak_kib=5284
+goose reused 64KiB n=24 handshakes_including_warmup=1 median=32.811ms p95=45.330ms records=5 cpu_ms=30.0102 cpu_p95_ms=43.5796 fds=6..6 peak_kib_warmup_to_last=5284..5284
+first curl reused 64KiB ms=35.5426 cpu_ms=33.7247 peak_kib=9528
+curl reused 64KiB n=24 handshakes_including_warmup=1 median=2.195ms p95=8.055ms records=5 cpu_ms=0.7036 cpu_p95_ms=2.7762 fds=6..6 peak_kib_warmup_to_last=9528..9528
+first before reused 64KiB ms=212.0099 cpu_ms=190.2572 peak_kib=5256
+before reused 64KiB n=24 handshakes_including_warmup=1 median=35.855ms p95=57.914ms records=5 cpu_ms=34.7805 cpu_p95_ms=41.8372 fds=6..6 peak_kib_warmup_to_last=5256..5256
+wall before-minus-goose median_ms=2.0003 positive=14/24
+cpu before-minus-goose median_ms=2.8846 positive=15/24
+round=6 published=True instrumented=False borrow=False
+first goose fresh 3B ms=238.4690 cpu_ms=188.2980 peak_kib=5892
+goose fresh 3B n=24 handshakes_including_warmup=25 median=130.258ms p95=261.674ms records=1 cpu_ms=126.1251 cpu_p95_ms=258.0522 fds=5..5 peak_kib_warmup_to_last=5892..5892
+first curl fresh 3B ms=44.1770 cpu_ms=41.8479 peak_kib=9444
+curl fresh 3B n=24 handshakes_including_warmup=25 median=12.356ms p95=24.995ms records=1 cpu_ms=7.7537 cpu_p95_ms=14.9042 fds=6..6 peak_kib_warmup_to_last=9444..9508
+first before fresh 3B ms=238.9091 cpu_ms=206.6009 peak_kib=5856
+before fresh 3B n=24 handshakes_including_warmup=25 median=185.328ms p95=278.629ms records=1 cpu_ms=179.0834 cpu_p95_ms=272.5428 fds=5..5 peak_kib_warmup_to_last=5856..5856
+wall before-minus-goose median_ms=17.7464 positive=15/24
+cpu before-minus-goose median_ms=15.4874 positive=16/24
+first goose reused 3B ms=310.4543 cpu_ms=306.7029 peak_kib=5172
+goose reused 3B n=24 handshakes_including_warmup=1 median=1.851ms p95=4.742ms records=1 cpu_ms=0.9092 cpu_p95_ms=4.0548 fds=6..6 peak_kib_warmup_to_last=5172..5172
+first curl reused 3B ms=80.6064 cpu_ms=76.7395 peak_kib=9436
+curl reused 3B n=24 handshakes_including_warmup=1 median=0.434ms p95=6.991ms records=1 cpu_ms=0.2805 cpu_p95_ms=5.5027 fds=6..6 peak_kib_warmup_to_last=9436..9436
+first before reused 3B ms=334.7189 cpu_ms=303.0315 peak_kib=5156
+before reused 3B n=24 handshakes_including_warmup=1 median=8.377ms p95=11.006ms records=1 cpu_ms=8.0591 cpu_p95_ms=10.2243 fds=6..6 peak_kib_warmup_to_last=5156..5156
+wall before-minus-goose median_ms=7.3484 positive=24/24
+cpu before-minus-goose median_ms=6.8565 positive=24/24
+first goose fresh 64KiB ms=169.7315 cpu_ms=159.7164 peak_kib=5996
+goose fresh 64KiB n=24 handshakes_including_warmup=25 median=96.816ms p95=127.422ms records=5 cpu_ms=93.4643 cpu_p95_ms=114.3576 fds=5..5 peak_kib_warmup_to_last=5996..5996
+first curl fresh 64KiB ms=34.8915 cpu_ms=32.3858 peak_kib=9540
+curl fresh 64KiB n=24 handshakes_including_warmup=25 median=5.885ms p95=13.629ms records=5 cpu_ms=4.1885 cpu_p95_ms=9.5048 fds=6..6 peak_kib_warmup_to_last=9540..9592
+first before fresh 64KiB ms=300.9673 cpu_ms=245.8211 peak_kib=5968
+before fresh 64KiB n=24 handshakes_including_warmup=25 median=97.813ms p95=125.679ms records=5 cpu_ms=92.3463 cpu_p95_ms=116.8260 fds=5..5 peak_kib_warmup_to_last=5968..5968
+wall before-minus-goose median_ms=1.3445 positive=15/24
+cpu before-minus-goose median_ms=1.4249 positive=13/24
+first goose reused 64KiB ms=177.6273 cpu_ms=171.0624 peak_kib=5284
+goose reused 64KiB n=24 handshakes_including_warmup=1 median=20.465ms p95=34.659ms records=5 cpu_ms=19.4871 cpu_p95_ms=34.3138 fds=6..6 peak_kib_warmup_to_last=5284..5284
+first curl reused 64KiB ms=39.4576 cpu_ms=34.5050 peak_kib=9528
+curl reused 64KiB n=24 handshakes_including_warmup=1 median=1.276ms p95=6.019ms records=5 cpu_ms=0.8473 cpu_p95_ms=5.8034 fds=6..6 peak_kib_warmup_to_last=9528..9528
+first before reused 64KiB ms=282.4495 cpu_ms=239.0649 peak_kib=5260
+before reused 64KiB n=24 handshakes_including_warmup=1 median=23.952ms p95=39.478ms records=5 cpu_ms=22.4143 cpu_p95_ms=37.3598 fds=6..6 peak_kib_warmup_to_last=5260..5260
+wall before-minus-goose median_ms=3.7108 positive=17/24
+cpu before-minus-goose median_ms=2.7206 positive=17/24

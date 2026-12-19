@@ -1,18 +1,19 @@
-"""Summarize B18 --compare-routed --costs without pooling wall-clock runs."""
+"""Summarize paired --costs without pooling wall-clock runs."""
 from pathlib import Path
 import math
 import re
 from statistics import median
 import sys
 
-from b17 import B17, DIGEST, CELLS
+from b17 import B17, B18, DIGEST, LEAN, CELLS
 
 
 def summarize(path):
     lines = path.read_text().splitlines()
     start = next(i for i, line in enumerate(lines) if line.startswith("profile "))
     _, profile, ref, commit, digest, candidate, worker_sha, stock, curl_sha = lines[start].split()
-    assert (ref, commit, digest, candidate, stock) == ("control", B17, DIGEST[profile, True], "candidate", "curl")
+    hashes = {B17: DIGEST, B18: LEAN}[commit]
+    assert (ref, digest, candidate, stock) == ("control", hashes[profile, True], "candidate", "curl")
     assert all(re.fullmatch("[0-9a-f]{64}", v) for v in (worker_sha, curl_sha))
     groups = {(arm, cell): [] for arm in ("before", "goose") for cell in CELLS}
     blocks = [i for i in range(start+1, len(lines)) if lines[i].startswith("round=")]
@@ -28,13 +29,28 @@ def summarize(path):
                 assert line.startswith(f"{arm} {mode} {size} n=6 handshakes_including_warmup={count} ")
                 assert f" records={1 if size == '3B' else 5} " in line
         for arm in ("before", "goose"):
+            counts = [line for line in group if line.startswith(arm+" counts ")]
+            for line, (size, mode) in zip(counts, CELLS, strict=True):
+                count = {k:float(v) for k,v in (field.split("=") for field in line.split()[2:])}
+                assert count["ca_checks"] == count["cv_checks"] == int(mode == "fresh")
+                assert count["cert_parses"] == 5 * int(mode == "fresh")
+                assert count["app_records"] == (1 if size == "3B" else 5)
+                assert count["body_bytes"] == (3 if size == "3B" else 65536)
             entries = [line for line in group if line.startswith(arm+" median_us ")]
             for line, cell in zip(entries, CELLS, strict=True):
                 row = {k:float(v) for k,v in (field.split("=") for field in line.split()[2:])}
                 assert all(math.isfinite(v) and v >= 0 for v in row.values())
                 assert row["trust_read"] > 0 and row["open_aead"] > 0
                 assert (row["chain_sig"] > 0) == (row["cert_verify"] > 0) == (cell[1] == "fresh")
-                if arm == "goose":
+                if commit == B18:
+                    # Only the candidate times the complete file check inside
+                    # the host. A hit does not materialize a second PEM.
+                    assert row["trust_match"] > 0
+                    if arm == "goose":
+                        assert row["trust_io"] == row["trust_fill"] == 0
+                    else:
+                        assert min(row["trust_io"], row["trust_fill"]) > 0
+                if arm == "goose" or commit == B18:
                     # Component medians need not sum to the median total.
                     assert 0 < row["open_tag"] <= row["open_aead"]
                     assert 0 < row["open_ctr"] <= row["open_aead"]
@@ -52,7 +68,7 @@ def report(path):
             samples = groups[arm, cell]
             keys = ("trust_read", "trust_io", "trust_match", "setup", "chain_sig",
                     "cert_verify", "open_aead", "framing", "poll", "io")
-            if arm == "goose":
+            if "open_tag" in samples[0]:
                 keys += ("open_tag", "open_ctr")
             print(*cell, arm, *(f"{k}={median(s[k] for s in samples):.3f}" for k in keys))
 

@@ -1,4 +1,4 @@
-"""Summarize a B17 --compare-routed wall log. Timings alone cannot approve a change."""
+"""Summarize a routed worker wall log. Timings alone cannot approve a change."""
 from itertools import product
 from pathlib import Path
 import re
@@ -14,6 +14,13 @@ DIGEST = {
     ("release", True): "5af4fe8d2c32b0206655ef852442faef9632209d6fd024c559fab8025c30a4b5",
 }
 
+B18 = "63274a22d6952491281f9822cad662fe4f8d37d6"
+LEAN = {
+    ("fast", False): "a87d5bb9592d532344a2bc4a6ab96d9be69e00fcc808ba35a4f3f3e27a2be21c",
+    ("fast", True): "6ca49384b19c84ac7e00be27ee66462fd14249a60f65ce2540d65f75132d109c",
+    ("release", False): "28fc5d7825f1c63f47e6a2ecf789b7e2865dc992621cd75e4ff69611d67969f8",
+    ("release", True): "4722833e9058d0f9b1e64df473d560b0b42a986122d4d610b39773759f019d5a",
+}
 
 CELLS = list(product(("3B", "64KiB"), ("fresh", "reused")))
 ARMS = ("before", "goose", "curl")
@@ -25,7 +32,8 @@ def read(lines):
     lines = iter(lines)
     identity = next(line for line in lines if line.startswith("profile "))
     _, profile, ref, commit, digest, arm, candidate, stock, curl = identity.split()
-    assert (ref, commit, digest, arm, stock) == ("control", B17, DIGEST[profile, False], "candidate", "curl")
+    hashes = {B17: DIGEST, B18: LEAN}[commit]
+    assert (ref, digest, arm, stock) == ("control", hashes[profile, False], "candidate", "curl")
     assert all(re.fullmatch("[0-9a-f]{64}", value) for value in (candidate, curl))
     rows = {(cell, arm): [] for cell in CELLS for arm in ARMS}
     for index in range(1, 7):
@@ -58,6 +66,12 @@ def compare(samples, reference):
     return lower, ratios
 
 
+def beats_stock(paired, stock_ratios, previous_ratios):
+    # Passing the 5% adoption guard permits small regressions. The all-cell
+    # performance target is stricter and permits none.
+    return paired >= 5 and max(stock_ratios) <= 0.95 and max(previous_ratios) <= 1
+
+
 def report(path):
     profile, rows = read(path.read_text().splitlines())
     print(path, profile, *FIELDS)
@@ -70,7 +84,7 @@ def report(path):
         wins, delta = compare(candidate, control)
         faster, ratio = compare(candidate, stock)
         guard &= max(delta) < 1.05
-        ahead &= faster >= 5 and max(ratio) <= 0.95
+        ahead &= beats_stock(faster, ratio, delta)
         print("candidate vs control", *(f"{(r-1)*100:+.2f}%" for r in delta),
               f"both lower vs control {wins}/6 vs stock {faster}/6")
     print("5% regression guard", "clear" if guard else "reject",

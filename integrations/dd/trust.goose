@@ -16,9 +16,13 @@ const MAX_PEM: i64 = 1048576;
 const MAX_CERT: i64 = 65536;
 const MAX_ROOTS: i64 = 512;
 
-fn read_snapshot(file: linux::File&, pem: u8[>..]&) -> bool {
+// Success with an empty output means the host checked every prior byte
+// and EOF on this same open file. Ordinary builds always return the PEM.
+fn read_snapshot(file: linux::File&, pem: u8[>..]&, prior: const u8[:]) -> bool {
     var info = linux::FileStat {};
     if linux::stat(file, info) != 0 { return false; }
+    if info.size <= 0 || info.size > MAX_PEM || pem.len != 0 { return false; }
+    // OPTIONAL_FILE_EQUAL
     return read_extent(file, info.size, pem);
 }
 
@@ -154,14 +158,14 @@ fn parse_bundle(pem: const u8[:], now: i64, pending: Snapshot&) -> bool {
     return !inside && count > 0;
 }
 
-fn read_source(path: const u8[:], leaf: const u8[:], pem: u8[>..]&) -> bool {
+fn read_source(path: const u8[:], leaf: const u8[:], pem: u8[>..]&, prior: const u8[:] = "") -> bool {
     var dir = linux::Directory {};
     var file = linux::File {};
     if linux::directory(path, dir) != 0 { return false; }
     let opened = linux::open_readonly(dir, leaf, file);
     let closed = linux::close(dir);
     if opened != 0 { return false; }
-    let ok = closed == 0 && read_snapshot(file, pem);
+    let ok = closed == 0 && read_snapshot(file, pem, prior);
     return linux::close(file) == 0 && ok;
 }
 
@@ -192,16 +196,22 @@ fn acquire(s: Snapshot&, key: u8[>..]&, explicit_dir: const u8[:], installed: bo
     var pem: u8[>..] = [];
     if explicit_dir.len > 4095 || etc.len > 4095 ||
        !select_source(directory, leaf, installed, explicit_dir, layout, etc) ||
-       directory.len > 4095 || !read_source(directory[..], leaf[..], pem) { return false; }
+       directory.len > 4095 { return false; }
+    let path_len = directory.len;
     // Paths contain no NUL. Delimit the exact source before its bytes.
     directory.push(0);
     directory.append(leaf[..]);
     directory.push(0);
     let split = directory.len;
+    let candidate = s.installed == installed && key.len > split && key[..split] == directory[..];
+    if !read_source(directory[..path_len], leaf[..], pem, if candidate { key[split..] } else { "" }) {
+        return false;
+    }
     let now = time_ns() / 1000000000;
-    if now >= s.loaded && now <= s.reuse_until && s.installed == installed && key.len == split + pem.len &&
-       key[..split] == directory[..] && key[split..] == pem[..] {
-        return current(s, now);
+    if candidate && (pem.len == 0 || key[split..] == pem[..]) {
+        if now >= s.loaded && now <= s.reuse_until { return current(s, now); }
+        // Time crossed a validity boundary. Reparse the just-checked bytes.
+        if pem.len == 0 { pem.append(key[split..]); }
     }
     var next = Snapshot {};
     next.installed = installed;

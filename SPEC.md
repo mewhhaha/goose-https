@@ -2588,3 +2588,53 @@ builds. Both spans must be positive and their sum must fit inside the
 record-open time per request. Keep the full CA read and exact comparison.
 The [selected worker](BENCHMARKS.md#b18-decoder-setup-and-record-costs)
 cleared the regression guard. Stock retains the performance lead.
+
+### B19 exact CA file comparison
+
+Keep the [B17 latency target](#b17-runtime-performance-target) for all
+four workloads. Add a digest-checked [B18 control](tests/dd/b17.py)
+via `--compare-b18`. Retain B17 replay through `--compare-routed`.
+Require the actual stock DD curl.c worker and identical verified traffic.
+[Commands and measured results](docs/benchmarks/b19/README.md) include
+fast, release, first-command, warm and separately instrumented samples.
+
+The trusted x64 [DD worker builder](tests/dd/native.py) registers
+[dd_file_equal](integrations/dd/file_equal.inc) in a disposable private
+runner. Its memory64 interface takes an offset, length and owned Linux fd
+as three i64 values and returns i64. Never expose this interface to
+untrusted guests. The only caller supplies the fresh descriptor from
+the existing granted directory, no-follow open and regular-file checks.
+Keep the size bound of 1–1,048,576 bytes and the immutable atomic file
+replacement contract. Compare only after the installed flag, directory,
+leaf name and announced size match the prior source.
+
+* Check the entire expected memory range before reading. Use the existing
+  sys_pread and guest_copy operations with two local arrays of 512 u64
+  words. Their memory64 parameters carry byte counts capped at 4,096.
+  Compare public CA bytes only. Equality of full words is exact regardless
+  of endianness. Both buffers start zeroed. Any tail after a partial page
+  is identical from initialization or the preceding equal page.
+* Return 1 only after every requested byte matches and a separate one-byte
+  read at the declared length returns EOF. A mismatch or short read
+  returns 0 and triggers the original bounded read through the **same**
+  open file. Propagate negative errors. Reject any unexpected result,
+  stat, open, close or read failure. Never accept metadata alone.
+* A successful comparison still requires time validation. Reparse on a
+  clock reversal or an expired snapshot window. Reject an invalid source
+  before dispatch and clear the previous trust state. Keep every chain,
+  hostname, usage, policy, cancellation and no-replay check. Other hosts
+  retain the full original file reader. Signed publication always reads
+  and verifies its own inputs through the existing managed path.
+
+Run `python3 -B tests/dd/distro.py --profile fast` and repeat with
+`release`. It checks the real binding through the direct executable,
+including each tail length modulo eight, page and 1 MiB boundaries,
+wrong extents, mutations, failed descriptors, exact byte recovery and
+reparse across time boundaries. It also checks the pinned Debian
+bundle, loopback stock comparison and four-worker CA rotation. Retain
+[B18 conformance](#b18-selection-and-measurement) and both installed
+worker and persistent cost probes. The evidence checker must reject a
+missing host check, inconsistent read counters, missing signature
+checks or altered record counts. Independent review of the trusted
+runner, fixed-buffer byte counts and compiler lowering remains required
+before use outside this fixture.

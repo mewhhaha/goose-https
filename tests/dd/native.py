@@ -16,6 +16,30 @@ from test import BUILD, GOOSEW
 from wtime.check import REV, checkout
 
 
+def install_file_equal(tree):
+    # Register only in the trusted worker linker, beside the Linux bindings.
+    backend = tree / "src/aot/x64_process.goose"
+    runner = tree / "src/aot/support/runner.goose"
+    source = backend.read_text()
+    marker = 'name == "wt_ctl" ||'
+    if source.count(marker) != 1 or "dd_file_equal" in source:
+        raise ValueError("review private DD file ABI")
+    backend.write_text(source.replace(marker, marker+' name == "dd_file_equal" ||'))
+    with runner.open("ab") as stream:
+        stream.write((ROOT / "integrations/dd/file_equal.inc").read_bytes())
+
+
+def enable_file_equal(path):
+    text = path.read_text()
+    marker = "    // OPTIONAL_FILE_EQUAL"
+    if text.count(marker) != 1:
+        raise ValueError("review snapshot stage")
+    path.write_text(text.replace(marker, """    if prior.len == info.size {
+        let equal = file_equal(prior, file.handle - 1);
+        if equal != 0 { return equal == 1; }
+    }""") + '\nextern fn file_equal(data: const u8[:], fd: i64) -> i64 = "dd_file_equal";\n')
+
+
 def linker(stage, opt, *, probe=False, bindings=None, large=False):
     # Use the same support build as goose-linux. The release wtime-aot
     # bootstraps this private linker but cannot resolve wt_socket itself.
@@ -63,6 +87,7 @@ def build(profile, name="worker", *, costs=False, control=None, cuts=False):
     original_json = costs and name == "dd_managed" and control == "original-json"
     stage_worker(session=name in ("dd_serial", "dd_managed"),
                  managed=name == "dd_managed", pool=name == "dd_pool", original_json=original_json)
+    enable_file_equal(BUILD / "trust.goose")
     for package in ("goose-linux", "goose-codecs"):
         vendor = ROOT / "vendor" / package
         subprocess.run(["sha256sum", "-c", "SHA256SUMS"], cwd=vendor, check=True)
@@ -130,10 +155,11 @@ def build(profile, name="worker", *, costs=False, control=None, cuts=False):
                    cwd=BUILD, check=True)
     middle = perf_counter()
     with tempfile.TemporaryDirectory(dir=BUILD) as tmp:
-        bindings = None
-        if name in ("dd_pool", "dd_managed"):
-            import affinity
-            bindings = affinity.install
+        def bindings(tree):
+            if name in ("dd_pool", "dd_managed"):
+                import affinity
+                affinity.install(tree)
+            install_file_equal(tree)
         driver = linker(Path(tmp), opt, probe=probe, bindings=bindings)
         linked = perf_counter()
         subprocess.run([driver, module, "--backend", "x64", "--guard-pages",

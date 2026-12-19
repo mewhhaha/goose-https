@@ -21,12 +21,12 @@ trust and durability gates are tracked in [VERIFICATION.md](VERIFICATION.md).
 ## Benchmarks against DD’s libcurl
 
 **DD with libcurl 8.14.1 and OpenSSL 3.5.7 was faster in all four cases.**
-The [B18 trial](docs/benchmarks/b18/README.md#lean-release)
-compares the new DD worker with the previous build and stock. Creating
-only the selected decoder and sharing generated setup code reduced the
-median for reused 3 B responses by 9.1% versus the previous Goose worker.
-Reused p95 rose 3.3% for 3 B and 2.1% for 64 KiB. See the [hotspots and
-remaining gap](BENCHMARKS.md#b18-decoder-setup-and-record-costs).
+The [B19 worker](docs/benchmarks/b19/README.md) compares every trusted
+CA file byte and checks EOF on the open descriptor in one host call.
+On reused connections, median latency dropped **72% for 3 B** and
+**14% for 64 KiB** against the paired B18 worker. Fresh results were
+mixed, including a 4.2% p95 increase for 3 B. The [profiling results](BENCHMARKS.md#b19-exact-ca-file-comparison)
+show what still dominates each request.
 
 Each column shows the median of six release rounds for p50 and p95 separately.
 Lower is better. The charts start at zero and use different time scales.
@@ -34,14 +34,14 @@ Reuse is opt-in and limited to one owner. Streaming does not opt into reuse.
 
 | Body | Connection | Goose p50 / p95 | Stock libcurl p50 / p95 |
 | --- | --- | ---: | ---: |
-| 3 B | Fresh TLS | 34.7025 / 47.3425 ms | 2.898 / 5.0085 ms |
-| 3 B | Opt-in reuse | 1.4265 / 2.828 ms | 0.175 / 0.424 ms |
-| 64 KiB | Fresh TLS | 42.0705 / 53.3335 ms | 3.323 / 4.5155 ms |
-| 64 KiB | Opt-in reuse | 8.104 / 11.7175 ms | 0.5325 / 1.1005 ms |
+| 3 B | Fresh TLS | 33.438 / 50.772 ms | 2.9335 / 5.661 ms |
+| 3 B | Opt-in reuse | 0.378 / 0.724 ms | 0.157 / 0.359 ms |
+| 64 KiB | Fresh TLS | 42.912 / 62.227 ms | 3.3955 / 6.3505 ms |
+| 64 KiB | Opt-in reuse | 7.4955 / 10.3115 ms | 0.503 / 1.156 ms |
 
-![Fresh TLS connection, 64 KiB response. Median and p95 in milliseconds were 42.0705 and 53.3335 for goose-https, versus 3.323 and 4.5155 for DD with libcurl.](docs/benchmarks/https-64k-fresh.svg)
+![Fresh TLS connection, 64 KiB response. Median and p95 in milliseconds were 42.912 and 62.227 for goose-https, versus 3.3955 and 6.3505 for DD with libcurl.](docs/benchmarks/https-64k-fresh.svg)
 
-![Opt-in reused connection, 64 KiB response. Median and p95 in milliseconds were 8.104 and 11.7175 for goose-https, versus 0.5325 and 1.1005 for DD with libcurl.](docs/benchmarks/https-64k-reused.svg)
+![Opt-in reused connection, 64 KiB response. Median and p95 in milliseconds were 7.4955 and 10.3115 for goose-https, versus 0.503 and 1.156 for DD with libcurl.](docs/benchmarks/https-64k-reused.svg)
 
 ### What the benchmark measures
 
@@ -68,11 +68,11 @@ and queueing. These local measurements do not predict production latency.
 
 Use the [direct build setup](#run-the-tests), [DD reference dependencies](#independent-dd-reference)
 and Debian’s [pinned CA package](tests/dd/distro.py) `20250419+deb13u1`.
-Follow [the trial instructions](docs/benchmarks/b18/README.md#reproduction) to regenerate
+Follow [the trial instructions](docs/benchmarks/b19/README.md#reproduction) to regenerate
 the graphs’ source measurements. To check the recorded rounds locally, run
 
 ```sh
-python3 -B tests/dd/b17.py docs/benchmarks/b18/lean-release-wall.txt
+python3 -B tests/dd/b17.py docs/benchmarks/b19/release-wall.txt
 ```
 
 The [earlier two-client comparison](BENCHMARKS.md#b16-matched-64-kib-responses)
