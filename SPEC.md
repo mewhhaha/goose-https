@@ -2775,3 +2775,12 @@ The [archived ML-KEM trials](docs/benchmarks/b26/README.md) with
 and without B20 public verification both failed the release guard.
 Retain existing providers. Functional agreement gives no assurance of
 side-channel safety or production fitness.
+
+### B27 direct provider imports
+
+Before relying on a new linker, inventory the actual `env.gslc_*` imports
+and Wasm function types emitted for each provider, feature and bulk probe.
+[The checked inventory](docs/benchmarks/b27/README.md) covers both direct
+host modes with and without the caller's portable selection. A link
+failure blocks the capability. Unreached link checks and unexecuted
+vectors must stay visible. Keep B16 and B24 checks on future revisions.

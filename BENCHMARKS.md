@@ -1,5 +1,12 @@
 # Local HTTPS measurements
 
+## B27 direct provider import audit
+
+Both direct host modes emitted the same [ten provider imports](docs/benchmarks/b27/README.md)
+for 0.9.5 AES-GCM. The standalone and DD builds rejected CPU detection
+and the separate bulk operation. Each mode passed six shipped 0.9.1
+vector checks. No alternative accelerator ran.
+
 ## B26 hybrid offer cost
 
 [Preparing the same hybrid offer](docs/benchmarks/b26/README.md)

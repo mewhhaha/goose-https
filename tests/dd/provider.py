@@ -49,7 +49,7 @@ def inputs(stage, source):
     (stage/"bulk.goose").write_text(BLOCKS)
 
 
-def probe(stage, compiler, tools, opt, *, shipped, portable):
+def probe(stage, compiler, tools, opt, *, shipped, portable, bundled=False, audit=False):
     expected = AESGCM(bytes(range(32))).encrypt(bytes(range(32, 44)),
         bytes(range(256))*64 + b"\x17", bytes.fromhex("1703034011"))
     shutil.copyfile(Path(__file__).with_name("provider.goose"), stage/"provider.goose")
@@ -69,7 +69,11 @@ def probe(stage, compiler, tools, opt, *, shipped, portable):
         module = stage / (case + ".wasm")
         subprocess.run([compiler, stage/(case+".goose"), "--target", "wasm-direct",
                         "--wasm-memory64", "--wasm-max-pages", "65535", "--no-daemon",
-                        opt, "-o", module], check=True)
+                        *(["--wasm-bundled-host"] if bundled else []), opt, "-o", module], check=True)
+        if audit:
+            import provider_imports
+            count = provider_imports.check(module, case, shipped)
+            print("IMPORTS", opt, tools[0][0], "0.9.1" if shipped else "0.9.5", case, count)
         for name, tool in tools:
             binary = stage / (name+"-"+case)
             mode = ["--baseline"] if opt == "-O0" else []
@@ -107,7 +111,14 @@ def main():
     parser.add_argument("--extra", type=Path, help="directory with one verified supplemental pair")
     parser.add_argument("--portable", action="store_true",
                         help="also try 0.9.5's built-in software-only comparison mode")
+    parser.add_argument("--imports", action="store_true", help="check the reachable typed provider imports")
+    parser.add_argument("--bundled-host", action="store_true", help="request goosew's bundled Wasm host mode")
     args = parser.parse_args()
+    if args.imports:
+        import provider_imports
+        print("compiler host mode", "bundled" if args.bundled_host else "default")
+        provider_imports.report()
+    flags = dict(portable=args.portable, bundled=args.bundled_host, audit=args.imports)
     subprocess.run([sys.executable, ROOT/"tests/check-tools.py"], check=True)
     subprocess.run([sys.executable, ROOT/"scripts/prepare.py"], check=True)
     blocked = False
@@ -121,7 +132,7 @@ def main():
             host.mkdir()
             tools = [("standalone", "wtime-aot"), ("DD", linker(host, opt, probe=True))]
             for shipped, path in [(True, BUILD), (False, stage)]:
-                blocked |= probe(path, GOOSEW, tools, opt, shipped=shipped, portable=args.portable)
+                blocked |= probe(path, GOOSEW, tools, opt, shipped=shipped, **flags)
             if args.extra:
                 pairs = [(args.extra/f"goose-to-wasm-{version}-linux-x64/bin/goosew", pin)
                          for version, pin in EXTRA.items()]
@@ -129,7 +140,7 @@ def main():
                 compiler = check(path, compiler_sha)
                 aot = check(args.extra/"wtime-aot", aot_sha)
                 for shipped, path in [(True, BUILD), (False, stage)]:
-                    blocked |= probe(path, compiler, [("extra-"+version, aot)], opt, shipped=shipped, portable=args.portable)
+                    blocked |= probe(path, compiler, [("extra-"+version, aot)], opt, shipped=shipped, **flags)
     return 77 if blocked else 0
 
 
