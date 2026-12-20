@@ -1,4 +1,4 @@
-Private CI snapshot of [goose-codecs 9c847d8](https://github.com/mewhhaha/goose-codecs/tree/9c847d8cbded0348c9457b128828a44eaec7fe3f).
+Private CI snapshot of [goose-codecs f04b1ad](https://github.com/mewhhaha/goose-codecs/tree/f04b1ad7706a2239a18f85908c256f7032f19c20).
 This repository's read-only CI token cannot fetch another private repository.
 Keep the snapshot private. Never edit the implementation here.
 
