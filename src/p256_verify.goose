@@ -299,6 +299,11 @@ fn shamir_hw(wnaf: const i8[:], g_tbl: const u64[:], q_pt: const u64[:], out_xz:
     return false;
 }
 
+fn scalars_hw(s: const u64[:], e: const u64[:], r: const u64[:], out: u64[:]) -> bool {
+    // OPTIONAL_P256_SCALARS
+    return false;
+}
+
 fn fe_mul_hw(a: const Fe&, b: const Fe&, out: Fe&) -> bool {
     // OPTIONAL_P256_MUL
     return false;
@@ -665,11 +670,11 @@ fn n_mul(a: const u64[:], b: const u64[:], out: u64[:]) {
     n_mont_mul(tmp, r2n, out);
 }
 
-fn compute_wnaf(s: const u64[:], w: i64, digits: i8[:]) -> i64 {
-    var k0 = s[0] | (s[1] << 32);
-    var k1 = s[2] | (s[3] << 32);
-    var k2 = s[4] | (s[5] << 32);
-    var k3 = s[6] | (s[7] << 32);
+fn compute_wnaf4(k0_in: u64, k1_in: u64, k2_in: u64, k3_in: u64, w: i64, digits: i8[:]) -> i64 {
+    var k0 = k0_in;
+    var k1 = k1_in;
+    var k2 = k2_in;
+    var k3 = k3_in;
     var k4: u64 = 0;
     let half: i64 = 1 << (w - 1);
     let mask: u64 = ((1 << w) - 1) as! u64;
@@ -710,6 +715,27 @@ fn compute_wnaf(s: const u64[:], w: i64, digits: i8[:]) -> i64 {
     return top;
 }
 
+fn compute_wnaf(s: const u64[:], w: i64, digits: i8[:]) -> i64 {
+    return compute_wnaf4(s[0] | (s[1] << 32), s[2] | (s[3] << 32),
+                         s[4] | (s[5] << 32), s[6] | (s[7] << 32), w, digits);
+}
+
+inline fn fe4_lt_n(w: const u64[:]) -> bool {
+    if w[3] != NW3 { return w[3] < NW3; }
+    if w[2] != NW2 { return w[2] < NW2; }
+    if w[1] != NW1 { return w[1] < NW1; }
+    return w[0] < NW0;
+}
+
+inline fn fe4_sub_n(w: u64[:]) {
+    let d0 = w[0] - NW0; let b0: u64 = if w[0] < NW0 { 1 } else { 0 };
+    let t1 = w[1] - NW1; let b1a: u64 = if w[1] < NW1 { 1 } else { 0 };
+    let d1 = t1 - b0;    let b1: u64 = b1a | (if t1 < b0 { 1 } else { 0 });
+    let t2 = w[2] - NW2; let b2a: u64 = if w[2] < NW2 { 1 } else { 0 };
+    let d2 = t2 - b1;    let b2: u64 = b2a | (if t2 < b1 { 1 } else { 0 });
+    w[0] = d0; w[1] = d1; w[2] = d2; w[3] = w[3] - NW3 - b2;
+}
+
 fn load_g_table(idx: i64, gx: Fe&, gy: Fe&) {
     let base = idx * 4;
     gx.w[0] = GX_TBL[base];     gx.w[1] = GX_TBL[base + 1]; gx.w[2] = GX_TBL[base + 2]; gx.w[3] = GX_TBL[base + 3];
@@ -741,29 +767,40 @@ fn verify_digest(pk: const u8[:], digest: const u8[:], sig: const u8[:]) -> bool
     var r_fe = Fe {}; var s_fe = Fe {};
     fe_from_be(sig[..32], r_fe);
     fe_from_be(sig[32..64], s_fe);
-    var r_sc: u64[8] = [r_fe.w[0] & M32, r_fe.w[0] >> 32, r_fe.w[1] & M32, r_fe.w[1] >> 32,
-                        r_fe.w[2] & M32, r_fe.w[2] >> 32, r_fe.w[3] & M32, r_fe.w[3] >> 32];
-    var s_sc: u64[8] = [s_fe.w[0] & M32, s_fe.w[0] >> 32, s_fe.w[1] & M32, s_fe.w[1] >> 32,
-                        s_fe.w[2] & M32, s_fe.w[2] >> 32, s_fe.w[3] & M32, s_fe.w[3] >> 32];
-    if n_is_zero(r_sc) || !n_lt(r_sc) || n_is_zero(s_sc) || !n_lt(s_sc) { return false; }
+    if fe_is_zero(r_fe) || !fe4_lt_n(r_fe.w) || fe_is_zero(s_fe) || !fe4_lt_n(s_fe.w) { return false; }
 
     var e_fe = Fe {};
     fe_from_be(digest[..32], e_fe);
-    var e_sc: u64[8] = [e_fe.w[0] & M32, e_fe.w[0] >> 32, e_fe.w[1] & M32, e_fe.w[1] >> 32,
-                        e_fe.w[2] & M32, e_fe.w[2] >> 32, e_fe.w[3] & M32, e_fe.w[3] >> 32];
-    let nv: u64[8] = [N0, N1, N2, N3, N4, N5, N6, N7];
-    if !n_lt(e_sc) { let _ = n_sub_raw(e_sc, nv); }
-
-    var w_sc: u64[8] = [0; 8];
-    if !n_inv(s_sc, w_sc) { return false; }
-    var u1_sc: u64[8] = [0; 8];
-    var u2_sc: u64[8] = [0; 8];
-    n_mul(e_sc, w_sc, u1_sc);
-    n_mul(r_sc, w_sc, u2_sc);
+    if !fe4_lt_n(e_fe.w) { fe4_sub_n(e_fe.w); }
 
     var naf: i8[514] = [0; 514];
-    let top1 = compute_wnaf(u1_sc, 6, naf[..257]);
-    let top2 = compute_wnaf(u2_sc, 4, naf[257..514]);
+    var top1: i64 = -1;
+    var top2: i64 = -1;
+    var sc_done = false;
+    if !force_portable {
+        var u12: u64[8] = [0; 8];
+        if scalars_hw(s_fe.w, e_fe.w, r_fe.w, u12) {
+            top1 = compute_wnaf4(u12[0], u12[1], u12[2], u12[3], 6, naf[..257]);
+            top2 = compute_wnaf4(u12[4], u12[5], u12[6], u12[7], 4, naf[257..514]);
+            sc_done = true;
+        }
+    }
+    if !sc_done {
+        var r_sc: u64[8] = [r_fe.w[0] & M32, r_fe.w[0] >> 32, r_fe.w[1] & M32, r_fe.w[1] >> 32,
+                            r_fe.w[2] & M32, r_fe.w[2] >> 32, r_fe.w[3] & M32, r_fe.w[3] >> 32];
+        var s_sc: u64[8] = [s_fe.w[0] & M32, s_fe.w[0] >> 32, s_fe.w[1] & M32, s_fe.w[1] >> 32,
+                            s_fe.w[2] & M32, s_fe.w[2] >> 32, s_fe.w[3] & M32, s_fe.w[3] >> 32];
+        var e_sc: u64[8] = [e_fe.w[0] & M32, e_fe.w[0] >> 32, e_fe.w[1] & M32, e_fe.w[1] >> 32,
+                            e_fe.w[2] & M32, e_fe.w[2] >> 32, e_fe.w[3] & M32, e_fe.w[3] >> 32];
+        var w_sc: u64[8] = [0; 8];
+        if !n_inv(s_sc, w_sc) { return false; }
+        var u1_sc: u64[8] = [0; 8];
+        var u2_sc: u64[8] = [0; 8];
+        n_mul(e_sc, w_sc, u1_sc);
+        n_mul(r_sc, w_sc, u2_sc);
+        top1 = compute_wnaf(u1_sc, 6, naf[..257]);
+        top2 = compute_wnaf(u2_sc, 4, naf[257..514]);
+    }
     let top = if top1 > top2 { top1 } else { top2 };
     if top < 0 { return false; }
 

@@ -28,7 +28,7 @@ def install_file_equal(tree):
     fast_marker = "    if slices == 0 { gl_fast_call(a, name, fail); }"
     if source.count(fast_marker) != 1:
         raise ValueError("review private DD fast-call hook")
-    source = source.replace(marker, marker + ' name == "dd_file_equal" || name == "dd_gcm_crypt" || name == "dd_p256_mul" || name == "dd_p256_shamir" || name == "dd_sha256_blocks" || name == "dd_sha512_blocks" || name == "dd_x25519" ||')
+    source = source.replace(marker, marker + ' name == "dd_file_equal" || name == "dd_gcm_crypt" || name == "dd_p256_mul" || name == "dd_p256_shamir" || name == "dd_p256_scalars" || name == "dd_sha256_blocks" || name == "dd_sha512_blocks" || name == "dd_x25519" || name == "dd_keccak_f1600" || name == "dd_mlkem_op" ||')
     source = source.replace(fast_marker, fast_marker + "\n    if slices == 0 { dd_fast_call(a, name, fail); }")
     backend.write_text(source + "\n" + (ROOT / "integrations/dd/https_x64.goose").read_text())
     cg_text = codegen.read_text()
@@ -73,13 +73,38 @@ def enable_p256_mul(path):
     text = path.read_text()
     marker = "    // OPTIONAL_P256_MUL"
     smarker = "    // OPTIONAL_P256_SHAMIR"
-    if text.count(marker) != 1 or text.count(smarker) != 1:
+    scmarker = "    // OPTIONAL_P256_SCALARS"
+    if text.count(marker) != 1 or text.count(smarker) != 1 or text.count(scmarker) != 1:
         raise ValueError("review p256 mul stage")
     text = text.replace(marker, """    return dd_p256_mul(a.w, b.w, out.w) == 1;""")
     text = text.replace(smarker, """    return dd_p256_shamir(wnaf, g_tbl, q_pt, out_xz) == 1;""")
+    text = text.replace(scmarker, """    return dd_p256_scalars(s, e, r, out) == 1;""")
     path.write_text(text +
                     '\nextern fn dd_p256_mul(a: const u64[:], b: const u64[:], out: u64[:]) -> i64 = "dd_p256_mul";\n'
-                    'extern fn dd_p256_shamir(wnaf: const i8[:], g_tbl: const u64[:], q_pt: const u64[:], out_xz: u64[:]) -> i64 = "dd_p256_shamir";\n')
+                    'extern fn dd_p256_shamir(wnaf: const i8[:], g_tbl: const u64[:], q_pt: const u64[:], out_xz: u64[:]) -> i64 = "dd_p256_shamir";\n'
+                    'extern fn dd_p256_scalars(s: const u64[:], e: const u64[:], r: const u64[:], out: u64[:]) -> i64 = "dd_p256_scalars";\n')
+
+
+def enable_keccak_mlkem_hw(build_dir):
+    p3 = build_dir / "sha3.goose"
+    t3 = p3.read_text()
+    m3 = "    // OPTIONAL_KECCAK_HW"
+    if t3.count(m3) != 1:
+        raise ValueError("review keccak hw stage")
+    p3.write_text(t3.replace(m3, """    return dd_keccak_f1600(a, KECCAK_RC) == 1;""") +
+                  '\nextern fn dd_keccak_f1600(a: u64[:], rc: const u64[:]) -> i64 = "dd_keccak_f1600";\n')
+    pm = build_dir / "mlkem.goose"
+    tm = pm.read_text()
+    m0 = "    // OPTIONAL_MLKEM_NTT_HW"
+    m1 = "    // OPTIONAL_MLKEM_NTT_INV_HW"
+    m2 = "    // OPTIONAL_MLKEM_MUL_ACC_HW"
+    if tm.count(m0) != 1 or tm.count(m1) != 1 or tm.count(m2) != 1:
+        raise ValueError("review mlkem hw stage")
+    tm = tm.replace(m0, """    return dd_mlkem_op(0, f, f, f, MLKEM_ZETAS) == 1;""")
+    tm = tm.replace(m1, """    return dd_mlkem_op(1, f, f, f, MLKEM_ZETAS) == 1;""")
+    tm = tm.replace(m2, """    return dd_mlkem_op(2, h, f, g, MLKEM_GAMMAS) == 1;""")
+    pm.write_text(tm +
+                  '\nextern fn dd_mlkem_op(op: i64, dst: u32[:], a: const u32[:], b: const u32[:], tbl: const u32[:]) -> i64 = "dd_mlkem_op";\n')
 
 
 def enable_sha_hw(build_dir):
@@ -169,6 +194,7 @@ def build(profile, name="worker", *, costs=False, control=None, cuts=False, publ
     enable_gcm_hw(BUILD / "gcm.goose")
     enable_p256_mul(BUILD / "p256_verify.goose")
     enable_sha_hw(BUILD)
+    enable_keccak_mlkem_hw(BUILD)
     enable_x25519_hw(BUILD / "x25519.goose")
     for package in ("goose-linux", "goose-codecs"):
         vendor = ROOT / "vendor" / package

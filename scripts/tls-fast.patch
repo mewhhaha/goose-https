@@ -1385,16 +1385,24 @@
          if c.inbuf.len >= 5 {
 --- a/sha3.goose
 +++ b/sha3.goose
-@@ -25,29 +25,92 @@
+@@ -25,29 +25,100 @@
  // The rotation of lane x + 5y.
  let KECCAK_RHO: u32[25] = [0, 1, 62, 28, 27, 36, 44, 6, 55, 20, 3, 10, 43, 25, 39, 41, 45, 15, 21, 8, 18, 2, 61, 56, 14];
  
 -fn rotl64(x: u64, n: u32) -> u64 { if n == 0 { x } else { (x << n) | (x >> (64 - n)) } }
++var keccak_force_portable: bool = false;
++
++fn keccak_hw(a: u64[:]) -> bool {
++    // OPTIONAL_KECCAK_HW
++    return false;
++}
++
 +inline fn rotl64(x: u64, n: u64) -> u64 { (x << n) | (x >> (64 - n)) }
  
  fn keccak_f(a: u64[:]) {
 -    var c: u64[5] = [0; 5];
 -    var b: u64[25] = [0; 25];
++    if !keccak_force_portable && keccak_hw(a) { return; }
 +    var a00 = a[0];  var a01 = a[1];  var a02 = a[2];  var a03 = a[3];  var a04 = a[4];
 +    var a05 = a[5];  var a06 = a[6];  var a07 = a[7];  var a08 = a[8];  var a09 = a[9];
 +    var a10 = a[10]; var a11 = a[11]; var a12 = a[12]; var a13 = a[13]; var a14 = a[14];
@@ -1497,7 +1505,36 @@
  }
  
  fn sha3_init(bits: i64) -> Keccak {
-@@ -88,13 +151,29 @@
+@@ -67,9 +138,25 @@
+ 
+ fn sha3_update(s: Keccak&, data: const u8[:]) {
+     assert(!s.squeezing);
+-    for b in data {
+-        xor_byte(s, s.pos, b);
+-        s.pos++;
++    var i: i64 = 0;
++    while i < data.len {
++        if (s.pos & 7) == 0 && s.pos + 8 <= s.rate && i + 8 <= data.len {
++            let v: u64 = (data[i] as u64)
++                | ((data[i + 1] as u64) << 8)
++                | ((data[i + 2] as u64) << 16)
++                | ((data[i + 3] as u64) << 24)
++                | ((data[i + 4] as u64) << 32)
++                | ((data[i + 5] as u64) << 40)
++                | ((data[i + 6] as u64) << 48)
++                | ((data[i + 7] as u64) << 56);
++            s.a[s.pos >> 3] ^= v;
++            s.pos += 8;
++            i += 8;
++        } else {
++            xor_byte(s, s.pos, data[i]);
++            s.pos++;
++            i++;
++        }
+         if s.pos == s.rate {
+             keccak_f(s.a);
+             s.pos = 0;
+@@ -88,13 +175,29 @@
  // The next out.len bytes of a SHAKE stream.
  fn shake_read(s: Keccak&, out: u8[:]) {
      if !s.squeezing { keccak_pad(s); }
@@ -1530,7 +1567,7 @@
      }
  }
  
-@@ -109,7 +188,8 @@
+@@ -109,7 +212,8 @@
  fn sha3(bits: i64, data: const u8[:]) -> u8[>..] {
      var s = sha3_init(bits);
      sha3_update(s, data);
@@ -1542,33 +1579,67 @@
  fn shake(bits: i64, data: const u8[:], n: i64) -> u8[>..] {
 --- a/mlkem.goose
 +++ b/mlkem.goose
-@@ -49,18 +49,17 @@
+@@ -49,20 +49,37 @@
  
  // x mod q for any u32, by Barrett: floor(2^32 / q) = 1290167 leaves at most
  // one q too many.
 -fn mlkem_reduce(x: u32) -> u32 {
--    let t: u32 = ((x as u64 * 1290167) >> 32) as! u32;
--    return mlkem_csub(x - t * MLKEM_Q);
--}
--
++inline fn mlkem_csub(r: u32) -> u32 {
++    let t = r - MLKEM_Q;
++    return t + ((0 - (t >> 31)) & MLKEM_Q);
++}
++
++inline fn mlkem_reduce(x: u32) -> u32 {
+     let t: u32 = ((x as u64 * 1290167) >> 32) as! u32;
+     return mlkem_csub(x - t * MLKEM_Q);
+ }
+ 
 -// r - q if r >= q, for r < 2q.
 -fn mlkem_csub(r: u32) -> u32 {
-+inline fn mlkem_csub(r: u32) -> u32 {
-     let t = r - MLKEM_Q;
-     return t + ((0 - (t >> 31)) & MLKEM_Q);
+-    let t = r - MLKEM_Q;
+-    return t + ((0 - (t >> 31)) & MLKEM_Q);
++var mlkem_force_portable: bool = false;
++
++fn mlkem_ntt_hw(f: u32[:]) -> bool {
++    // OPTIONAL_MLKEM_NTT_HW
++    return false;
++}
++
++fn mlkem_ntt_inv_hw(f: u32[:]) -> bool {
++    // OPTIONAL_MLKEM_NTT_INV_HW
++    return false;
  }
  
 -fn mlkem_mul(a: u32, b: u32) -> u32 { mlkem_reduce(a * b) }
-+inline fn mlkem_reduce(x: u32) -> u32 {
-+    let t: u32 = ((x as u64 * 1290167) >> 32) as! u32;
-+    return mlkem_csub(x - t * MLKEM_Q);
++fn mlkem_mul_acc_hw(h: u32[:], f: const u32[:], g: const u32[:]) -> bool {
++    // OPTIONAL_MLKEM_MUL_ACC_HW
++    return false;
 +}
 +
 +inline fn mlkem_mul(a: u32, b: u32) -> u32 { mlkem_reduce(a * b) }
  
  fn mlkem_ntt(f: u32[:]) {
++    if !mlkem_force_portable && mlkem_ntt_hw(f) { return; }
      var i = 1;
-@@ -116,6 +115,19 @@
+     var len = 128;
+     while len >= 2 {
+@@ -82,6 +99,7 @@
+ }
+ 
+ fn mlkem_ntt_inv(f: u32[:]) {
++    if !mlkem_force_portable && mlkem_ntt_inv_hw(f) { return; }
+     var i = 127;
+     var len = 2;
+     while len <= 128 {
+@@ -103,6 +121,7 @@
+ 
+ // h += f * g in the NTT domain (MultiplyNTTs, FIPS 203 Algorithm 11).
+ fn mlkem_mul_acc(h: u32[:], f: const u32[:], g: const u32[:]) {
++    if !mlkem_force_portable && mlkem_mul_acc_hw(h, f, g) { return; }
+     for i in 128 {
+         let a0 = f[2 * i]; let a1 = f[2 * i + 1];
+         let b0 = g[2 * i]; let b1 = g[2 * i + 1];
+@@ -116,6 +135,19 @@
  // ByteEncode_d / ByteDecode_d (Algorithms 5 and 6): d bits a coefficient,
  // little-endian. Decoding with d = 12 does not reduce; the caller checks.
  fn mlkem_encode(out: u8[>..]&, f: const u32[:], d: i64) {
@@ -1588,7 +1659,24 @@
      var acc: u64 = 0;
      var bits = 0;
      for x in f {
-@@ -163,33 +175,79 @@
+@@ -131,6 +163,16 @@
+ }
+ 
+ fn mlkem_decode(f: u32[:], b: const u8[:], d: i64) {
++    if d == 12 {
++        for i in 128 {
++            let b0: u32 = b[3 * i];
++            let b1: u32 = b[3 * i + 1];
++            let b2: u32 = b[3 * i + 2];
++            f[2 * i] = b0 | ((b1 & 0x0f) << 8);
++            f[2 * i + 1] = (b1 >> 4) | (b2 << 4);
++        }
++        return;
++    }
+     var acc: u64 = 0;
+     var bits = 0;
+     var p = 0;
+@@ -163,33 +205,79 @@
  }
  
  // SampleNTT (Algorithm 7): a matrix entry from SHAKE128(rho || j || i).
@@ -1682,7 +1770,7 @@
      for i in 256 {
          var x: u32 = 0;
          var y: u32 = 0;
-@@ -319,6 +377,43 @@
+@@ -319,6 +407,43 @@
      return m;
  }
  
@@ -1726,7 +1814,7 @@
  // The keys of a 64-byte seed d || z (ML-KEM.KeyGen_internal, Algorithm
  // 16): the encapsulation key, and the expanded decapsulation key.
  fn mlkem_keys_from_seed(k: i64, seed: const u8[:]) -> u8[>..], u8[>..] {
-@@ -371,7 +466,7 @@
+@@ -371,7 +496,7 @@
  fn mlkem_encaps(k: i64, ek: const u8[:]) -> u8[>..], u8[>..], bool {
      var m: u8[32] = [0; 32];
      entropy::random_bytes(m);
@@ -1735,12 +1823,168 @@
  }
  
  // ML-KEM.Decaps (Algorithm 18) from the expanded key dk: the shared
-@@ -406,5 +501,5 @@
+@@ -403,8 +528,160 @@
+     return out, true;
+ }
+ 
++fn mlkem_encode_into(out: u8[:], f: const u32[:], d: i64) {
++    if d == 12 {
++        for i in 128 {
++            let a = f[2 * i];
++            let b = f[2 * i + 1];
++            out[3 * i] = a as! u8;
++            out[3 * i + 1] = ((a >> 8) | (b << 4)) as! u8;
++            out[3 * i + 2] = (b >> 4) as! u8;
++        }
++        return;
++    }
++    var acc: u64 = 0;
++    var bits = 0;
++    var pos = 0;
++    for x in f {
++        let v: u64 = x;
++        acc = acc | (v << bits);
++        bits += d;
++        while bits >= 8 {
++            out[pos] = acc as! u8;
++            pos++;
++            acc = acc >> 8;
++            bits -= 8;
++        }
++    }
++}
++
  // Decapsulation from the 64-byte seed, as the private key.
++// Fuses FIPS 203 KeyGen_internal and Decaps_internal so matrix A is sampled
++// once, H(ek) is hashed once, and secret polynomials stay on the stack and are
++// zeroized before returning.
  fn mlkem_decaps(k: i64, seed: const u8[:], c: const u8[:]) -> u8[>..], bool {
-     let ek, dk = mlkem_keys_from_seed(k, seed);
+-    let ek, dk = mlkem_keys_from_seed(k, seed);
 -    return mlkem_decaps_dk(k, dk, c);
-+    let ss, ok = mlkem_decaps_dk(k, dk, c); return ss, ok;
++    assert((k == 2 || k == 3 || k == 4) && seed.len == 64);
++    var out: u8[>..] = [];
++    let ct_len = mlkem_ct_len(k);
++    if c.len != ct_len { return out, false; }
++
++    var m_seed: u8[33] = [0; 33];
++    m_seed[..32].move_from(seed[..32]);
++    m_seed[32] = k as! u8;
++    var g0_st = sha3_init(512);
++    sha3_update(g0_st, m_seed);
++    var g0: u8[64] = [0; 64];
++    shake_read(g0_st, g0);
++    let rho = g0[..32];
++    let sigma = g0[32..];
++    let eta1 = mlkem_eta1(k);
++    let du = mlkem_du(k);
++    let dv = mlkem_dv(k);
++
++    var s: u32[1024] = [0; 1024];
++    var t: u32[1024] = [0; 1024];
++    var mat: u32[4096] = [0; 4096];
++    var nonce: u8 = 0;
++    for i in k {
++        mlkem_cbd(s[i * 256..(i + 1) * 256], sigma, nonce, eta1);
++        mlkem_ntt(s[i * 256..(i + 1) * 256]);
++        nonce++;
++    }
++    var h_st = sha3_init(256);
++    var ek_poly: u8[384] = [0; 384];
++    for i in k {
++        let ti = t[i * 256..(i + 1) * 256];
++        mlkem_cbd(ti, sigma, nonce, eta1);
++        mlkem_ntt(ti);
++        nonce++;
++        for j in k {
++            let a_ij = mat[(i * k + j) * 256..(i * k + j + 1) * 256];
++            mlkem_sample_ntt(a_ij, rho, j as! u8, i as! u8);
++            mlkem_mul_acc(ti, a_ij, s[j * 256..(j + 1) * 256]);
++        }
++        mlkem_encode_into(ek_poly, ti, 12);
++        sha3_update(h_st, ek_poly);
++    }
++    sha3_update(h_st, rho);
++    var h: u8[32] = [0; 32];
++    shake_read(h_st, h);
++
++    // K-PKE.Decrypt using NTT-domain secret s directly.
++    var w: u32[256] = [0; 256];
++    var u: u32[256] = [0; 256];
++    for i in k {
++        mlkem_decode(u, c[32 * du * i..32 * du * (i + 1)], du);
++        for x in 256 { u[x] = mlkem_decompress(u[x], du); }
++        mlkem_ntt(u);
++        mlkem_mul_acc(w, s[i * 256..(i + 1) * 256], u);
++    }
++    mlkem_ntt_inv(w);
++    mlkem_decode(u, c[32 * du * k..], dv);
++    for x in 256 {
++        let vx = mlkem_decompress(u[x], dv);
++        w[x] = mlkem_compress(mlkem_csub(vx + MLKEM_Q - w[x]), 1);
++    }
++    var m2: u8[32] = [0; 32];
++    mlkem_encode_into(m2, w, 1);
++
++    // (K_bar, r) = G(m2 || H(ek)); reject = J(z || c)
++    var g_st = sha3_init(512);
++    sha3_update(g_st, m2);
++    sha3_update(g_st, h);
++    var g: u8[64] = [0; 64];
++    shake_read(g_st, g);
++
++    var j_st = shake_init(256);
++    sha3_update(j_st, seed[32..]);
++    sha3_update(j_st, c);
++    var reject: u8[32] = [0; 32];
++    shake_read(j_st, reject);
++
++    // K-PKE.Encrypt reusing mat^T (mat[j*k + i]) and NTT-domain t directly.
++    var y: u32[1024] = [0; 1024];
++    var e1: u32[256] = [0; 256];
++    var c2: u8[1568] = [0; 1568];
++    var rnonce: u8 = 0;
++    for i in k {
++        mlkem_cbd(y[i * 256..(i + 1) * 256], g[32..], rnonce, eta1);
++        mlkem_ntt(y[i * 256..(i + 1) * 256]);
++        rnonce++;
++    }
++    for i in k {
++        mlkem_cbd(e1, g[32..], rnonce, 2);
++        rnonce++;
++        for x in 256 { u[x] = 0; }
++        for j in k {
++            mlkem_mul_acc(u, mat[(j * k + i) * 256..(j * k + i + 1) * 256], y[j * 256..(j + 1) * 256]);
++        }
++        mlkem_ntt_inv(u);
++        for x in 256 { u[x] = mlkem_compress(mlkem_csub(u[x] + e1[x]), du); }
++        mlkem_encode_into(c2[32 * du * i..32 * du * (i + 1)], u, du);
++    }
++    mlkem_cbd(e1, g[32..], rnonce, 2);
++    for x in 256 { w[x] = 0; }
++    for j in k {
++        mlkem_mul_acc(w, t[j * 256..(j + 1) * 256], y[j * 256..(j + 1) * 256]);
++    }
++    mlkem_ntt_inv(w);
++    mlkem_decode(u, m2, 1);
++    for x in 256 {
++        let wx = mlkem_csub(mlkem_csub(w[x] + e1[x]) + mlkem_decompress(u[x], 1));
++        w[x] = mlkem_compress(wx, dv);
++    }
++    mlkem_encode_into(c2[32 * du * k..ct_len], w, dv);
++
++    let same = ct_eq_bytes(c, c2[..ct_len]);
++    let mask: u8 = (0 - same) as! u8;
++    out.resize(32, 0);
++    for i in 32 { out[i] = reject[i] ^ (mask & (reject[i] ^ g[i])); }
++
++    // Zeroize secret intermediates before returning.
++    for i in 33 { m_seed[i] = 0; }
++    for i in 64 { g0[i] = 0; g[i] = 0; }
++    for i in 32 { m2[i] = 0; reject[i] = 0; }
++    for i in 1024 { s[i] = 0; y[i] = 0; }
++    for i in 256 { e1[i] = 0; w[i] = 0; u[i] = 0; }
++    for i in 25 { g0_st.a[i] = 0; g_st.a[i] = 0; j_st.a[i] = 0; }
++    return out, true;
  }
 --- a/x25519.goose
 +++ b/x25519.goose

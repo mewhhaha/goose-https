@@ -50,3 +50,15 @@ export fn dd_sha512_blocks(hp: i64, hl: i64, dp: i64, dl: i64, kp: i64, kl: i64)
 export fn dd_x25519(sp: i64, sl: i64, pp: i64, pl: i64, op: i64, ol: i64) -> i64 {
     return 0;
 }
+
+export fn dd_keccak_f1600(ap: i64, al: i64, rp: i64, rl: i64) -> i64 {
+    return 0;
+}
+
+export fn dd_mlkem_op(op: i64, dp: i64, dl: i64, ap: i64, al: i64, bp: i64, bl: i64, tp: i64, tl: i64) -> i64 {
+    return 0;
+}
+
+export fn dd_p256_scalars(sp: i64, sl: i64, ep: i64, el: i64, rp: i64, rl: i64, op: i64, ol: i64) -> i64 {
+    return 0;
+}
