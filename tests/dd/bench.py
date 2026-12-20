@@ -72,8 +72,15 @@ def transfer(channel, sock, ctx, reply, costs, reparse, installed_roots, *, reus
         # The optimized build has no expiry-only parse to time.
         assert (data["expiry"] > 0) == reparse
         check_record_paths(data)
-        assert data["direct_records"] == 0
-        optional = {"expiry", "http_reset", "direct_records", "direct_bytes"}
+        fused = (data["open_hw"] > 0 and data["open_ctr"] == 0 and data["open_tag"] == 0
+                 and data["open_hw"] <= data["open_aead"])
+        split = (data["open_hw"] == 0 and data["open_ctr"] > 0 and data["open_tag"] > 0
+                 and data["open_ctr"] + data["open_tag"] <= data["open_aead"])
+        assert fused or split, data
+        optional = {"expiry", "http_reset", "direct_records", "direct_bytes",
+                    "receive_copy", "stage_copy", "staged_bytes", "plain_copy", "app_copy",
+                    "path", "cv_leaf", "open_hw", "open_tag", "open_ctr"}
+        optional.update(f"{phase}_{stage}" for phase in ("ca", "cv") for stage in SIGNATURE)
         if not installed_roots:
             optional.update(("trust_fill", "trust_match", "trust_io"))
         elif reused:
@@ -87,10 +94,10 @@ def transfer(channel, sock, ctx, reply, costs, reparse, installed_roots, *, reus
         assert data["hello"] >= data["kem"] + data["ecdh"] + data["fallback"]
         assert data["handshake_feed"] >= data["shared"] + data["chain"] + data["cert_verify"]
         assert data["key_copies"] == (4 if reparse else 2)
-        # On an installed cache hit, only the peer and selected path
-        # parses remain. The excluded warm-up is itself a checked import.
+        # On an installed cache hit, only the peer leaf and selected root are
+        # parsed on a clean 1-hop path (2 parses); reparse adds leaf parses.
         imported = (0 if reused else installed_roots) if installed_roots else 1
-        assert data["cert_parses"] == (7 if reparse else 5) + imported, data
+        assert data["cert_parses"] == (7 if reparse else 2) + imported, data
         for phase, total in (("ca", "chain_sig"), ("cv", "cert_verify")):
             assert data[phase + "_checks"] == 1
             assert data[total] >= sum(data[f"{phase}_{stage}"] for stage in SIGNATURE)

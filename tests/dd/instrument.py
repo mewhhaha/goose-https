@@ -20,7 +20,9 @@ B15_FRAME = struct.Struct(f"<{len(TIMES)+len(B15_COUNTS)}Q")
 COUNTS = B15_COUNTS + ("direct_records", "direct_bytes", "staged_bytes")
 PRIOR_TIMES = TIMES
 B17_FRAME = struct.Struct(f"<{len(PRIOR_TIMES)+len(COUNTS)}Q")
-TIMES += ("open_tag", "open_ctr")
+B18_TIMES = PRIOR_TIMES + ("open_tag", "open_ctr")
+B18_FRAME = struct.Struct(f"<{len(B18_TIMES)+len(COUNTS)}Q")
+TIMES = B18_TIMES + ("open_hw",)
 FRAME = struct.Struct(f"<{len(TIMES)+len(COUNTS)}Q")
 DRIVER = ("worker_total", "command", "dispatch", "emit", "policy", "configure", "drive", "pump",
           "ca_directory", "ca_open", "ca_close_dir", "ca_stat", "again_total")
@@ -159,6 +161,9 @@ def stage(build, *, reparse, borrow=False, public_verify=False, driver_costs=Fal
     hw_marker = "        let hw = gcm_hw_crypt(g, j0, aad, data, want_tag[..tag_bytes], false);"
     if text.count(hw_marker) != 1:
         raise ValueError("review GCM hardware open boundary")
+    text = surround(text, hw_marker,
+                    "        let hw_start = clock_ns();",
+                    "        if hw >= 0 { costs::open_hw += clock_ns() - hw_start; }")
     text = surround(text, "    let want = gcm_tag(g, j0, aad, data);",
                     "    let tag_start = clock_ns();",
                     "    costs::open_tag += clock_ns() - tag_start;")
@@ -269,6 +274,20 @@ def stage(build, *, reparse, borrow=False, public_verify=False, driver_costs=Fal
             if counter == "issuer_scan":
                 begin = text.index("\n", text.index(marker)) + 1
                 marker = text[begin:text.index("    return out;", begin)].rstrip()
+                single_sig = "fn pool_single_issuer_off(p: const CertPool&, c: const Cert&) -> i64 {\n"
+                if text.count(single_sig) != 1:
+                    raise ValueError("check single-issuer scan boundary")
+                s_start = text.index(single_sig) + len(single_sig)
+                s_end = text.index("    return found;\n}", s_start)
+                s_body = text[s_start:s_end]
+                s_early = "        if found >= 0 { return -2; }"
+                if s_body.count(s_early) != 1:
+                    raise ValueError("check single-issuer multi-match return")
+                s_body = (f"    let single_tick = clock_ns();\n"
+                          + s_body.replace(s_early,
+                                           "        if found >= 0 { costs::issuer_scan += clock_ns() - single_tick; return -2; }")
+                          + "    costs::issuer_scan += clock_ns() - single_tick;\n")
+                text = text[:s_start] + s_body + text[s_end:]
             elif counter == "issuer":
                 for line_pat in ("let root, re = parse(pool_der_at(roots, single_off));",
                                  "let root = pool_cert(roots, ri);"):

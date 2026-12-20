@@ -15,7 +15,7 @@ INSTALL = ("read_hs", "write_hs", "write_app", "read_app")
 FINISH = ("server_finished", "client_finished")
 # Do not count the transport or any outer parent of seal/open again.
 DRIVER_ONLY = ("trust_read", "connect", "socket_setup", "poll", "io", "command", "emit")
-HANDSHAKE_SHA = "704a3860814d5a9c78614cfab1d993ebb862589d074aa90270eb11b445bb3f0d"
+HANDSHAKE_SHA = "0f333a282aad94e83bb6dfabfc87fe8c38c5164c4880f93c031e052d9300762b"
 
 
 def stage(path):
@@ -32,7 +32,7 @@ def stage(path):
         ("client_finished", "server_finished", "if !finished_ok(", "    }"),
         ("client_finished", "app_keys", "schedule_master(", ""),
         ("client_finished", "write_hs", "c.write = record_keys(c.suite, c.sch.c_hs);", ""),
-        ("client_finished", "client_finished", "let fin = finished_data(", ""),
+        ("client_finished", "client_finished", "let fin_n = finished_data_into(", ""),
         ("client_finished", "resume_keys", "schedule_resumption(", ""),
         ("client_finished", "write_app", "c.write = record_keys(c.suite, c.sch.c_ap);", ""),
         ("client_finished", "read_app", "c.read = record_keys(c.suite, c.sch.s_ap);", ""),

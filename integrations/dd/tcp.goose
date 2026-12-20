@@ -144,15 +144,15 @@ fn advance(lease: const Lease&, fd: i64, cancel: i64, deadline: i64, c: https::C
     loop {
         var sent: i64 = 0;
         while sent < out.len {
+            if !await_io(fd, linux::WRITE, cancel, lease.watch_fd, deadline, error) { return false, false; }
             // A slow handshake or partial send can cross the lease
-            // boundary after dispatch. Never retry on expiry.
+            // boundary while waiting for readiness. Never write after expiry.
             if lease.enabled && c.state == https::READING &&
                !within_window(lease, time_ns() / 1000000000, clock_ns(),
                               lease.authorized_until, c.peer_deadline) {
                 error.append("authorization expired");
                 return false, false;
             }
-            if !await_io(fd, linux::WRITE, cancel, lease.watch_fd, deadline, error) { return false, false; }
             let n = linux::write(fd, out[sent..]);
             if n == linux::AGAIN || n == linux::INTR { continue; }
             if n <= 0 {

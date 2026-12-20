@@ -351,10 +351,10 @@ fn dd_fast_call(a: X64Asm&, name: const u8[:], fail: i64) {
         x64_jcc(a, CC_E, retry_read);
         x64_test_rr(a, true, RAX, RAX);
         x64_jcc(a, CC_L, done_ret);         // negative errno
-        x64_jcc(a, CC_E, mismatch);         // premature EOF while remaining > 0
+        // B19: any short read (including premature EOF) returns 0 and triggers
+        // the original bounded read_extent fallback on the same open fd.
         x64_cmp_rr(a, true, RAX, RBX);
-        x64_jcc(a, CC_G, mismatch);         // defensive: kernel returned more than requested
-        x64_mov_rr(a, true, RBX, RAX);      // RBX = actual bytes read (handles short reads cleanly)
+        x64_jcc(a, CC_NE, mismatch);
 
         // Compare RBX bytes: [RSI] vs [R8], advancing RSI and R8.
         x64_mov_rr(a, true, RCX, RBX);

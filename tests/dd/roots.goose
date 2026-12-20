@@ -47,7 +47,8 @@ fn check_match(path: const u8[:]) {
         assert(trustsource::file_equal(data[..data.len-1], fd) == 0);
     }
     for i in [0, 1, 7, 8, 4095, 4096, 4097, 8191, 8192, 8193,
-              16383, 16384, 16385, data.len / 2, data.len - 1] {
+              16383, 16384, 16385, 262143, 262144, 262145, 524287, 524288, 524289,
+              data.len / 2, data.len - 1] {
         if i >= data.len { continue; }
         data[i] ^= 128;
         assert(trustsource::file_equal(data[..], fd) == 0);

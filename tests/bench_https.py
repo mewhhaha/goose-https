@@ -6,6 +6,7 @@ tests/dd/b17.py.
 """
 import argparse
 from contextlib import contextmanager, ExitStack
+from hashlib import sha256
 import math
 from pathlib import Path
 import select
@@ -219,6 +220,8 @@ def run_cell(directory, binary, stock_bin, keep, count, reply, rotation=0):
 
 
 def main():
+    if not __debug__:
+        raise SystemExit("assertions required (do not run with python -O)")
     parser = argparse.ArgumentParser()
     parser.add_argument("--profile", choices=("fast", "release"), default="release")
     parser.add_argument("--count", type=int, default=24)
@@ -232,6 +235,8 @@ def main():
         binary = BUILD / f"bench_worker-tcp-{opts.profile}{suffix}"
     else:
         binary = build(opts.profile, "bench_worker", public_verify=opts.public_verify)
+    g_sha = sha256(binary.read_bytes()).hexdigest()[:12]
+    s_sha = sha256(stock_bin.read_bytes()).hexdigest()[:12]
     with tempfile.TemporaryDirectory() as tmp:
         directory = Path(tmp)
         certificates(directory)
@@ -241,9 +246,9 @@ def main():
         (trust / "ca-certificates.crt").write_bytes(bundle)
         n_certs = bundle.count(b"BEGIN CERTIFICATE")
         print(f"profile={opts.profile} count={opts.count} rounds={opts.rounds} "
-              f"ca_certs={n_certs} ca_bytes={len(bundle)}", flush=True)
+              f"ca_certs={n_certs} ca_bytes={len(bundle)} goose_sha={g_sha} stock_sha={s_sha}", flush=True)
         print(f"{'cell':16s} {'goose_med':>10s} {'goose_p95':>10s} {'stock_med':>10s} "
-              f"{'stock_p95':>10s} {'ratio':>8s} {'verdict':>8s}", flush=True)
+              f"{'stock_p95':>10s} {'ratio':>8s} {'med_only':>8s}", flush=True)
         for label, reply, keep in (
             ("3B reused", FIXED, True),
             ("64KiB reused", LARGE, True),
@@ -263,7 +268,7 @@ def main():
             s50 = statistics.median(s_all)
             s95 = s_all[math.ceil(0.95 * n) - 1]
             ratio = g50 / s50
-            verdict = "WIN" if ratio <= 1.0 else "MISS"
+            verdict = "FASTER" if ratio < 1.0 else "SLOWER"
             print(f"{label:16s} {g50:9.3f}ms {g95:9.3f}ms {s50:9.3f}ms {s95:9.3f}ms "
                   f"{ratio:7.2f}x {verdict:>8s}", flush=True)
 
