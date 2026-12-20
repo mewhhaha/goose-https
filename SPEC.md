@@ -324,9 +324,16 @@ extractions in the optimized client. Check that the old extra expiry parse
 disappears and count every call to X.509 parse, including trust setup.
 Compare end-to-end latency with the same command without `--costs`.
 
-The fresh-root benchmark counts 8 parses in the control and 6 after
-removing the expiry and duplicate candidate parses. Count issuer lookup
-separately from materializing the selected issuer. For T4, preserve the
+The fresh-root benchmark counts 8 parses in the `reparse` control and 3 in
+the current implementation after removing the expiry parse, duplicate
+candidate parses, redundant leaf re-parse and multi-pass root scan (1 CA
+import plus 2 handshake parses: peer leaf and single-hop root; historical B4
+controls without leaf retention and single-hop lookup counted 6). When the
+active accelerated P-256 Shamir verifier handles `ca` and `cv` signatures,
+`ca_checks`, `cv_checks`, `chain_sig` and `cert_verify` remain populated
+while the legacy split `generator_mul` and `peer_mul` timing fields are
+unavailable (recorded as 0 rather than measured zero-cost sub-operations).
+Count issuer lookup separately from materializing the selected issuer. For T4, preserve the
 complete candidate list and prefer matching key identifiers without
 reordering either group. Compare exact subject and key identifier bytes
 after their hashes. [certificates.goose](tests/certificates.goose) expects
@@ -535,7 +542,8 @@ and long-lived workers. Give stock its normal CA cache opportunity and
 retain a forced-reload comparison. Neither TLS session nor connection reuse
 is permitted. Record cold import and warm recheck separately in instrumented
 runs. Require one parse per supplied root on import and zero import parses
-on a hit, in addition to the five B4 path and peer parses and both signature
+on a hit, in addition to the two B4 path and peer parses (peer leaf and
+single-hop root; historical B6 controls counted five) and both signature
 checks. Time uninstrumented transfers separately. Report the limitations
 of a local single-chain benchmark and the stock cache's refresh semantics.
 See [B6 results and commands](BENCHMARKS.md#reused-worker-trust-b6).

@@ -78,30 +78,47 @@ def main():
             assert not strict.stderr and strict.stdout == (directory / "ca.der").read_bytes()
         # B19 runtime fault injection: EINTR retry on data and EOF reads,
         # short-read fallback through the same open fd, and negative errno propagation.
+        import re
+        pread_re = re.compile(r"^pread64\((\d+), .*, (\d+), (\d+)\)\s+=\s+(-?\d+)(.*)")
+        def parse_preads(path):
+            parsed = []
+            for line in path.read_text().splitlines():
+                if not line.startswith("pread64("):
+                    continue
+                m = pread_re.match(line)
+                assert m, line
+                parsed.append((int(m.group(1)), int(m.group(2)), int(m.group(3)), int(m.group(4)), "(INJECTED)" in m.group(5)))
+            return parsed
+
         (directory / "ca-certificates.crt").write_bytes(pem_bytes.ljust(8192, b"\n"))
         trace = directory / "b19.trace"
         base = subprocess.run(["strace", "-qq", "-o", trace, "-e", "trace=pread64",
                                binary, "--allow-files", directory, "--", directory, "fault"],
                               capture_output=True, check=True, timeout=10)
         assert base.stderr == b"gen=1\n" and base.stdout == (directory / "ca.der").read_bytes()
-        reads = [line for line in trace.read_text().splitlines() if line.startswith("pread64(")]
-        data_call = next(i for i, line in enumerate(reads, 1) if ", 8192, 0) = 8192" in line)
+        reads = parse_preads(trace)
+        data_call = next(i for i, (_, cnt, off, ret, _) in enumerate(reads, 1) if (cnt, off, ret) == (8192, 0, 8192))
         eof_call = data_call + 1
-        assert ", 1, 8192)" in reads[eof_call - 1] and reads[eof_call - 1].endswith("= 0"), reads
-        for spec, want_err, want_out, want_reads in (
-            (f"pread64:error=EINTR:when={data_call}", b"gen=1\n", (directory / "ca.der").read_bytes(), 6),
-            (f"pread64:error=EINTR:when={eof_call}", b"gen=1\n", (directory / "ca.der").read_bytes(), 6),
-            (f"pread64:retval=4096:when={data_call}", b"gen=1\n", (directory / "ca.der").read_bytes(), 7),
-            (f"pread64:error=EIO:when={data_call}", b"rejected\n", b"", 4),
+        assert reads[eof_call - 1][0] == reads[data_call - 1][0] and reads[eof_call - 1][1:4] == (1, 8192, 0), reads
+        for spec, want_err, want_out, want_seq in (
+            (f"pread64:error=EINTR:when={data_call}", b"gen=1\n", (directory / "ca.der").read_bytes(),
+             [(8192, 0, -1, True), (8192, 0, 8192, False), (1, 8192, 0, False)]),
+            (f"pread64:error=EINTR:when={eof_call}", b"gen=1\n", (directory / "ca.der").read_bytes(),
+             [(8192, 0, 8192, False), (1, 8192, -1, True), (1, 8192, 0, False)]),
+            (f"pread64:retval=4096:when={data_call}", b"gen=1\n", (directory / "ca.der").read_bytes(),
+             [(8192, 0, 4096, True), (4096, 0, 4096, False), (4096, 4096, 4096, False), (1, 8192, 0, False)]),
+            (f"pread64:error=EIO:when={data_call}", b"rejected\n", b"",
+             [(8192, 0, -1, True)]),
         ):
             fault_trace = directory / "fault.trace"
             run = subprocess.run(["strace", "-qq", "-o", fault_trace, "-e", "trace=pread64",
                                   "-e", "inject=" + spec,
                                   binary, "--allow-files", directory, "--", directory, "fault"],
                                  capture_output=True, check=True, timeout=10)
-            fault_lines = [line for line in fault_trace.read_text().splitlines() if line.startswith("pread64(")]
-            assert any("(INJECTED)" in line for line in fault_lines), (spec, fault_lines)
-            assert len(fault_lines) == want_reads, (spec, len(fault_lines), fault_lines)
+            fault_reads = parse_preads(fault_trace)
+            second = fault_reads[data_call - 1:]
+            assert second and len({fd for fd, *_ in second}) == 1, (spec, second)
+            assert [(cnt, off, ret, inj) for _, cnt, off, ret, inj in second] == want_seq, (spec, second)
             assert run.stderr == want_err and run.stdout == want_out, (spec, run.stderr, len(run.stdout))
         print("ok strict import clock window, inclusive boundaries, B19 EINTR/short-read/EIO faults and reuse")
         (directory / "trust").mkdir()

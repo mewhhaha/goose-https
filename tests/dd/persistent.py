@@ -115,7 +115,7 @@ def result(channel, reply, costs, fresh, first, records, *, historical, b17=Fals
 
 
 def paired(directory, binary, keep, count, reply, costs, record_size, before, *,
-           revision=None, rotation=0, driver_costs=False, tls_costs=False):
+           revision=None, rotation=0, driver_costs=False, tls_costs=False, aead_mode=None):
     # B7 used one sendall, which OpenSSL splits into 16 KiB TLS records.
     # B13 optionally forces smaller record cuts on both clients.
     size = record_size or 16384
@@ -224,7 +224,14 @@ def paired(directory, binary, keep, count, reply, costs, record_size, before, *,
             for name, rows in trace.items():
                 assert len(rows) == count
                 if name == "goose":
-                    assert len({r["open_hw"] > 0 for r in rows}) == 1, "mixed fused/split AEAD modes in cell"
+                    modes = {r["open_hw"] > 0 for r in rows}
+                    assert len(modes) == 1, "mixed fused/split AEAD modes in cell"
+                    mode = next(iter(modes))
+                    if aead_mode is not None:
+                        if not aead_mode:
+                            aead_mode.append(mode)
+                        else:
+                            assert aead_mode[0] == mode, "mixed fused/split AEAD modes across report"
                 spans = (keys if name == "before" and revision not in (B18, B19, B20)
                          else keys + ("open_tag", "open_ctr") if name == "before"
                          else keys + ("open_tag", "open_ctr", "open_hw"))
@@ -304,6 +311,9 @@ def main():
             before = baseline(Path(work), revision, digest, profile=opts.profile, costs=opts.costs)
             print("profile", opts.profile, "control", revision, digest, "candidate", sha256(binary.read_bytes()).hexdigest(),
                   "curl", sha256((DD/"transport").read_bytes()).hexdigest(), flush=True)
+        elif not (opts.compare_baseline or opts.compare_snapshot or opts.compare_b15):
+            print("profile", opts.profile, "candidate", sha256(binary.read_bytes()).hexdigest(),
+                  "curl", sha256((DD/"transport").read_bytes()).hexdigest(), flush=True)
         if opts.compare_baseline:
             before = baseline(Path(work), "002cceb8a5468b3eecbdade430180f5a60984223",
                               "4c364f44d11970be9087de1e15e55e22337bda289758756556ab4cba5e11d719")
@@ -320,6 +330,7 @@ def main():
         trust = directory / "trust"
         trust.mkdir()
         (trust / "ca-certificates.crt").write_bytes(package()[2] + (directory / "ca.pem").read_bytes())
+        aead_mode = []
         for index in range(opts.rounds):
             print(f"round={index+1} published={opts.published} instrumented={opts.costs} borrow={opts.borrow_records}", flush=True)
             for reply in (FIXED, LARGE):
@@ -327,7 +338,7 @@ def main():
                     paired(directory, binary, keep, opts.count, reply, opts.costs,
                            None if opts.published else opts.record_size, before,
                            revision=revision, rotation=index, driver_costs=opts.driver_costs,
-                           tls_costs=opts.tls_costs)
+                           tls_costs=opts.tls_costs, aead_mode=aead_mode)
 
 
 if __name__ == "__main__":

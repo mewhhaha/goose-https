@@ -13,7 +13,11 @@ export fn dd_file_equal(src: i64, size: i64, fd: i64) -> i64 {
     var offset: i64 = 0;
     while offset < size {
         let n = if size-offset < 4096 { size-offset } else { 4096 };
-        let rc = read_page_words(fd,actual,n,offset);
+        var rc: i64 = 0;
+        loop {
+            rc = read_page_words(fd,actual,n,offset);
+            if rc != -4 { break; }
+        }
         if rc < 0 { return rc; }
         if rc != n { return 0; }
         expected_words(src+offset,expected,n);
@@ -22,7 +26,11 @@ export fn dd_file_equal(src: i64, size: i64, fd: i64) -> i64 {
         if actual[..] != expected[..] { return 0; }
         offset += n;
     }
-    let eof = read_page_words(fd,actual,1,size);
+    var eof: i64 = 0;
+    loop {
+        eof = read_page_words(fd,actual,1,size);
+        if eof != -4 { break; }
+    }
     if eof < 0 { return eof; }
     return if eof == 0 { 1 } else { 0 };
 }
