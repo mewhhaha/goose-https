@@ -364,7 +364,9 @@ def stage(build, *, reparse, borrow=False, public_verify=False, driver_costs=Fal
     text = text.replace(select, "    let readers = clock_ns();\n" + select)
     tcp.write_text(text.replace("return receive(", "costs::reader_setup += clock_ns() - readers; return receive("))
     worker = build / "bench_worker.goose"
-    text = worker.read_text().replace("import std;", "import std;\nimport os;\nimport costs;")
+    text = worker.read_text()
+    w_imports = "import costs;\n" + ("" if "import os;" in text else "import os;\n")
+    text = text.replace("import std;", w_imports + "import std;")
     init_line, = (line for line in text.splitlines() if line.strip() == "var c = https::Client {};")
     text = surround(text, init_line, "    let init_tick = clock_ns();",
                     "    costs::init_client += clock_ns() - init_tick;")
