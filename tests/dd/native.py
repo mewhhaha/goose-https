@@ -239,16 +239,99 @@ def build(profile, name="worker", *, costs=False, control=None, cuts=False, publ
         binary = binary.with_name(binary.name + "-borrow")
     elif control is not None:
         # Compare each change independently. All arms retain explicit trust.
-        changes = {
-            "single": ["x25519-return.patch"],
-            "upstream": ["x25519-return.patch", "share-public.patch"],
-            "reparse": ["verification-inputs.patch"],
-        }
-        if not probe or control not in changes:
+        if not probe or control not in ("single", "upstream", "reparse"):
             raise ValueError("invalid benchmark control")
-        for patch in changes[control]:
-            subprocess.run(["patch", "--batch", "--reverse", "--fuzz=0", "-p1", "-i",
-                            ROOT / "scripts" / patch], cwd=BUILD, check=True)
+        if control in ("single", "upstream"):
+            hs = BUILD / "handshake.goose"
+            text = hs.read_text()
+            old = "        let point = bignum::x25519_base_comb(c.x25519_sk);\n        return point;"
+            if text.count(old) != 1:
+                raise ValueError("review x25519_base control boundary")
+            hs.write_text(text.replace(old, "        return bignum::x25519_base_comb(c.x25519_sk);"))
+            if control == "upstream":
+                subprocess.run(["patch", "--batch", "--reverse", "--fuzz=0", "-p1", "-i",
+                                ROOT / "scripts/share-public.patch"], cwd=BUILD, check=True)
+        else:
+            hs = BUILD / "handshake.goose"
+            text = hs.read_text()
+            old_chain = """        var expiry = 0;
+        let e = server_chain_error_leaf(cfg, c.chain, name, expiry, c.peer_leaf);
+        if e != x509::OK {
+            c.peer_leaf_ready = false;
+            c.error = e;
+            return fail(c, cert_alert(e), out);
+        }
+        // Use the exact leaf from the successful path check.
+        c.peer_leaf_ready = true;
+        c.peer_not_after = expiry;"""
+            new_chain = """        let e = server_chain_error(cfg, c.chain, name);
+        if e != x509::OK {
+            c.peer_leaf_ready = false;
+            c.error = e;
+            return fail(c, cert_alert(e), out);
+        }
+        let leaf, el = x509::parse(c.chain[..ct.end]);
+        c.peer_not_after = leaf.not_after;"""
+            if text.count(old_chain) != 1:
+                raise ValueError("review reparse handshake boundary")
+            hs.write_text(text.replace(old_chain, new_chain))
+            x509_path = BUILD / "x509.goose"
+            xt = x509_path.read_text()
+            for old_call, new_call in (
+                ("return verify_digest_for_key(key_cert, kb, alg, h, salt, dig[..n], sig);",
+                 "return verify_digest(key_cert, alg, h, salt, dig[..n], sig);"),
+                ("return verify_digest_for_key(key_cert, kb, alg, h, salt, dig, sig);",
+                 "return verify_digest(key_cert, alg, h, salt, dig, sig);"),
+            ):
+                if xt.count(old_call) != 1:
+                    raise ValueError("review reparse x509 boundary")
+                xt = xt.replace(old_call, new_call)
+            x509_path.write_text(xt)
+            verify_path = BUILD / "verify.goose"
+            vt = verify_path.read_text()
+            old_fast_path = "    if depth == 0 && !root.has_name_constraints"
+            if vt.count(old_fast_path) != 1:
+                raise ValueError("review reparse verify path boundary")
+            vt = vt.replace(old_fast_path, "    if false && depth == 0 && !root.has_name_constraints")
+            for old_single in (
+                "let single_off = pool_single_issuer_off(roots, leaf);",
+                "let single_off = pool_single_issuer_off(roots, top);",
+            ):
+                if vt.count(old_single) != 1:
+                    raise ValueError("review reparse single issuer boundary")
+                vt = vt.replace(old_single, "let single_off = -2;")
+            verify_path.write_text(vt)
+            pool_path = BUILD / "pool.goose"
+            pt = pool_path.read_text()
+            old_pool = """    // Stable partition in one scan. Parse a subject candidate once and
+    // still check the full name and identifier after each hash match.
+    var rest: i64[>..] = [];
+    var off = 0;
+    for i in p.n {
+        let at = off;
+        off = pool_next(p, off);
+        if pool_u32(p, at + PH_SUBJECT) != h { continue; }
+        let cand, e = parse(pool_der_at(p, at));
+        if e != OK || cand.der[cand.subject.start..cand.subject.end] != name { continue; }
+        let key_match = has_aki && pool_u32(p, at + PH_KEY_ID) == hk && cand.der[cand.ski.off..cand.ski.end] == aki;
+        if !has_aki || key_match { out.push(i); } else { rest.push(i); }
+    }
+    if rest.len != 0 { out.append(rest[..]); }"""
+            new_pool = """    for pass in 2 {
+        var off = 0;
+        for i in p.n {
+            let at = off;
+            off = pool_next(p, off);
+            if pool_u32(p, at + PH_SUBJECT) != h { continue; }
+            let cand, e = parse(pool_der_at(p, at));
+            if e != OK || cand.der[cand.subject.start..cand.subject.end] != name { continue; }
+            let key_match = has_aki && pool_u32(p, at + PH_KEY_ID) == hk && cand.der[cand.ski.off..cand.ski.end] == aki;
+            if (pass == 0) == key_match { out.push(i); }
+        }
+    }"""
+            if pt.count(old_pool) != 1:
+                raise ValueError("review reparse pool boundary")
+            pool_path.write_text(pt.replace(old_pool, new_pool))
         binary = binary.with_name(binary.name + "-" + control)
     if costs and name == "dd_managed":
         from queue_bench import trace

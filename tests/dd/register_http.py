@@ -21,7 +21,7 @@ def install(src):
     api = src/"worker_http.goose"
     code = api.read_text()
     code = code[:code.index("fn legacy_send(")]+code[code.index("// Staged into DD"):]
-    code = code[:code.index('    if mode[..] == "curl"')] + '''    if mode[..] != "goose-managed" { res.error.append("missing grant"); return false; }
+    code = code[:code.index('    if mode == "curl"')] + '''    if mode != "goose-managed" { res.error.append("missing grant"); return false; }
     let advertise = true;
 ''' + code[code.index("    if !ddhost::trust"):]
     api.write_text(code)

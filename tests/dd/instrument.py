@@ -204,7 +204,7 @@ def stage(build, *, reparse, borrow=False, public_verify=False, driver_costs=Fal
                       ("if g != 0 { e = make_ecdh(", "ecdh"),
                       ("if wanted {", "fallback"),
                       ("let shared, okx = shared_secret(c, m[", "shared"),
-                      ("let e = server_chain_error_leaf(cfg, c.chain,", "chain"),
+                      ("let e = server_chain_error(cfg, c.chain," if reparse else "let e = server_chain_error_leaf(cfg, c.chain,", "chain"),
                       ("let leaf, el = x509::parse(c.chain[..ct.end]);", "expiry"),
                       ("let leaf, e = x509::parse(c.chain[..ct.end]);", "cv_leaf"),
                       ("if x509::verify_scheme(c.peer_leaf,", "cert_verify"),

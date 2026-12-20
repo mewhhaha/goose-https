@@ -139,8 +139,8 @@ fn start_cleartext(c: https::Client&, host: const u8[:], port: i64, method: cons
 
 // Flush pending bytes, including terminal alerts, and read at most once.
 // Return (success, received). A terminal write or EOF has no new body.
-fn advance(lease: const Lease&, fd: i64, cancel: i64, deadline: i64, c: https::Client&,
-           out: u8[>..]&, buf: u8[:], error: u8[>..]&) -> bool, bool {
+fn advance(lease: Lease&, fd: i64, cancel: i64, deadline: i64, c: https::Client&,
+           out: u8[>..]&, error: u8[>..]&) -> bool, bool {
     loop {
         var sent: i64 = 0;
         while sent < out.len {
@@ -166,16 +166,16 @@ fn advance(lease: const Lease&, fd: i64, cancel: i64, deadline: i64, c: https::C
         out.clear();
         if !https::active(c) { return true, false; }
         if !await_io(fd, linux::READ, cancel, lease.watch_fd, deadline, error) { return false, false; }
-        let n = linux::read(fd, buf);
+        let n = linux::read(fd, lease.rx_buf[..]);
         if n == linux::AGAIN || n == linux::INTR { continue; }
         if c.response.cleartext {
             if n < 0 { error.append("HTTP read failed"); return false, false; }
-            let phase = if n == 0 { http1::eof(c.response) } else { http1::feed(c.response,buf[..n]) };
+            let phase = if n == 0 { http1::eof(c.response) } else { http1::feed(c.response,lease.rx_buf[..n]) };
             if phase == http1::FAILED { error.append("invalid or truncated HTTP response"); return false, false; }
             if phase == http1::DONE { c.state = https::COMPLETE; }
         } else {
             if n <= 0 { https::stop(c, false); return true, false; }
-            https::feed(c, buf[..n], out);
+            https::feed(c, lease.rx_buf[..n], out);
         }
         return true, true;
     }
@@ -183,15 +183,15 @@ fn advance(lease: const Lease&, fd: i64, cancel: i64, deadline: i64, c: https::C
 
 // One reader, scoped to this exchange. Drain the bytes that completed
 // the headers before the next socket read. A failed drain is terminal.
-fn receive<T>(reader: T&, lease: const Lease&, body: coding::Content&, fd: i64, cancel: i64,
-              deadline: i64, c: https::Client&, out: u8[>..]&, buf: u8[:], error: u8[>..]&) -> bool {
+fn receive<T>(reader: T&, lease: Lease&, body: coding::Content&, fd: i64, cancel: i64,
+              deadline: i64, c: https::Client&, out: u8[>..]&, error: u8[>..]&) -> bool {
     loop {
         if c.state >= 0 && !coding::consume(reader, body, c, cancel, deadline, error) {
             if error.len == 0 { error.append("invalid or excessive content encoding"); }
             coding::abort_reader(reader);
             return false;
         }
-        let ok, received = advance(lease, fd, cancel, deadline, c, out, buf, error);
+        let ok, received = advance(lease, fd, cancel, deadline, c, out, error);
         if !ok { coding::abort_reader(reader); return false; }
         if !received { return true; }
     }
@@ -206,7 +206,7 @@ fn pump(lease: Lease&, reused: bool, body: coding::Content&, fd: i64, cancel: i6
     let want_rx: i64 = if c.streaming { 18437 } else { 73728 };
     if lease.rx_buf.len != want_rx { lease.rx_buf.resize(want_rx, 0); }
     loop {
-        let ok, received = advance(lease, fd, cancel, deadline, c, out, lease.rx_buf[..], error);
+        let ok, received = advance(lease, fd, cancel, deadline, c, out, error);
         if !received { return ok; }
         if c.state >= 0 && c.response.phase >= http1::FIXED { break; }
     }
@@ -216,18 +216,18 @@ fn pump(lease: Lease&, reused: bool, body: coding::Content&, fd: i64, cancel: i6
     }
     if body.kind == coding::BROTLI {
         var br = brread::Reader { wire_left: http1::MAX_BODY, room: http1::MAX_BODY, .. };
-        return receive(br, lease, body, fd, cancel, deadline, c, out, lease.rx_buf[..], error);
+        return receive(br, lease, body, fd, cancel, deadline, c, out, error);
     }
     if body.kind == coding::ZSTD {
         var zs = zsread::Reader { wire_left: http1::MAX_BODY, room: http1::MAX_BODY, .. };
-        return receive(zs, lease, body, fd, cancel, deadline, c, out, lease.rx_buf[..], error);
+        return receive(zs, lease, body, fd, cancel, deadline, c, out, error);
     }
     if body.kind != 0 {
         var df = codecs::decoder(body.kind, http1::MAX_BODY, http1::MAX_BODY);
-        return receive(df, lease, body, fd, cancel, deadline, c, out, lease.rx_buf[..], error);
+        return receive(df, lease, body, fd, cancel, deadline, c, out, error);
     }
     var plain = coding::Identity {};
-    return receive(plain, lease, body, fd, cancel, deadline, c, out, lease.rx_buf[..], error);
+    return receive(plain, lease, body, fd, cancel, deadline, c, out, error);
 }
 
 fn exchange(lease: Lease&, body: coding::Content&, c: https::Client&, out: u8[>..]&, ip: const u8[:], port: i64,

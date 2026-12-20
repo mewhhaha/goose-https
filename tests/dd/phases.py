@@ -62,7 +62,8 @@ fn phase(label: const u8[:], id: i64, cpu: i64) {
 def costs(pipe):
     data = dict(zip(TIMES+COUNTS, FRAME.unpack(read_exact(pipe, FRAME.size)), strict=True))
     assert data["ca_checks"] == data["cv_checks"] == 1
-    assert data["cert_parses"] == 6 and data["key_copies"] == 2
+    # 1 CA import parse + 2 fresh handshake parses (peer leaf + single-hop root).
+    assert data["cert_parses"] == 3 and data["key_copies"] == 2, data
     assert data["handshake_feed"] >= data["chain"] + data["cert_verify"] > 0
     assert data["open_aead"] and data["record_bytes"] >= data["body_bytes"] > 0
     return data

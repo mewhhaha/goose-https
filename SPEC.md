@@ -2421,15 +2421,18 @@ replacement. A faster benchmark alone cannot approve deployment.
 | 3 B body, duplicate cookies | small API call | repeated small calls |
 | 65,536 B binary body | download | repeated downloads |
 
-Use [persistent.py](tests/dd/persistent.py) and a full checkout. Rebuild
-the original routed worker at a1437881cddd78d3647509521a8a8b567e591621
-and verify its profile-specific SHA-256. The third arm independently
-compiles DD ca6dff2f2a5a09cafd2ce8e27f53ab5fccdcbeae's checked curl.c
-with GCC -O2 and libcurl 8.14.1 / OpenSSL 3.5.7 on Debian x64. No C code
-in either Goose arm. Use the [direct compiler pins](scripts/toolchain.sh)
-goosew v2026.6-5 and wtime-aot v0.15.0 with the same trusted DD bindings,
-guard pages and CPU. Keep fast (-O0, baseline) separate from release
-(-O2, optimizing). Historical binary hashes are for x86-64-v4.
+Use [persistent.py](tests/dd/persistent.py) and a full checkout. Historical
+archived B17–B44 logs used goosew v2026.6-5 and wtime-aot v0.15.0 to rebuild
+the pinned controls (such as a1437881cddd78d3647509521a8a8b567e591621) and
+verify their x86-64-v4 profile digests. Current builds use the
+[direct compiler pins](scripts/toolchain.sh) goosew v2026.6-11 and wtime-aot
+v0.18.4 with the same trusted DD bindings, guard pages and CPU; new B17
+qualification runs must re-establish matched controls under the current
+toolchain rather than mixing historical binary digests across toolchains.
+The third arm independently compiles DD ca6dff2f2a5a09cafd2ce8e27f53ab5fccdcbeae's
+checked curl.c with GCC -O2 and Debian libcurl 8.14.1 / OpenSSL 3.5 on Debian x64.
+No C code in either Goose arm. Keep fast (-O0, baseline) separate from release
+(-O2, optimizing).
 
 Each arm uses one worker per cell per round. Issue the same verified
 binary POST to the same loopback TLS 1.3 peer with HTTP/1.1, X25519,
@@ -2599,7 +2602,8 @@ Require the actual stock DD curl.c worker and identical verified traffic.
 fast, release, first-command, warm and separately instrumented samples.
 
 The trusted x64 [DD worker builder](tests/dd/native.py) registers
-[dd_file_equal](integrations/dd/file_equal.inc) in a disposable private
+[dd_file_equal](integrations/dd/https_x64.goose) (with portable fallback
+[file_equal.inc](integrations/dd/file_equal.inc)) in a disposable private
 runner. Its memory64 interface takes an offset, length and owned Linux fd
 as three i64 values and returns i64. Never expose this interface to
 untrusted guests. The only caller supplies the fresh descriptor from
@@ -2608,17 +2612,20 @@ Keep the size bound of 1–1,048,576 bytes and the immutable atomic file
 replacement contract. Compare only after the installed flag, directory,
 leaf name and announced size match the prior source.
 
-* Check the entire expected memory range before reading. Use the existing
-  sys_pread and guest_copy operations with two local arrays of 512 u64
-  words. Their memory64 parameters carry byte counts capped at 4,096.
-  Compare public CA bytes only. Equality of full words is exact regardless
-  of endianness. Both buffers start zeroed. Any tail after a partial page
-  is identical from initialization or the preceding equal page.
+* Validate the descriptor range, 1–1,048,576 byte size bound, and the entire
+  expected guest memory range before reading. The native x64 fast path uses a
+  lazily mapped per-worker 256 KiB anonymous scratch buffer (`mmap`
+  `MAP_PRIVATE | MAP_ANONYMOUS`), direct `pread64` in chunks up to 256 KiB
+  with `EINTR` retry, and CPUID-gated AVX2/SSE2 exact byte comparison on public
+  CA bytes only (the portable runner fallback in `file_equal.inc` retains the
+  two zero-initialized 4 KiB word arrays using `sys_pread` and `guest_copy`).
 * Return 1 only after every requested byte matches and a separate one-byte
-  read at the declared length returns EOF. A mismatch or short read
-  returns 0 and triggers the original bounded read through the **same**
-  open file. Propagate negative errors. Reject any unexpected result,
-  stat, open, close or read failure. Never accept metadata alone.
+  `pread64` at the declared length returns EOF (`0`, retrying `EINTR`). Any
+  mismatch, extra byte beyond the declared size, or short read (`rc != chunk`)
+  returns 0 and triggers the original bounded `read_extent` fallback through
+  the **same** open file. Propagate negative errors (`-errno` from `mmap` or
+  `pread64`). Reject any unexpected result, stat, open, close or read failure.
+  Never accept metadata alone.
 * A successful comparison still requires time validation. Reparse on a
   clock reversal or an expired snapshot window. Reject an invalid source
   before dispatch and clear the previous trust state. Keep every chain,

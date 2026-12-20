@@ -117,8 +117,11 @@ def integrate(entry):
     # The generation owns the shared DD completion descriptor. Only
     # cancellation eventfds cross the supervisor's exec boundary.
     host = src / "worker_host.goose"
-    host.write_text(replace(host.read_text(), "(arg_count() == 25 || arg_count() == 26) && slot >= 0 && slot < 16 { return option(9 + slot,",
-                            "arg_count() == 24 && slot >= 0 && slot < 16 { return option(8 + slot,"))
+    host_text = replace(host.read_text(),
+                        "cached_cancel0 = if cached_argc == 25 || cached_argc == 26 { option_uncached(9, 2147483647) } else { option_uncached(6, 2147483647) };",
+                        "cached_cancel0 = if cached_argc == 24 { option_uncached(8, 2147483647) } else { option_uncached(6, 2147483647) };")
+    host.write_text(replace(host_text, "(cached_argc == 25 || cached_argc == 26) && slot > 0 && slot < 16 { return option_uncached(9 + slot,",
+                            "cached_argc == 24 && slot > 0 && slot < 16 { return option_uncached(8 + slot,"))
     text = replace(slots.read_text(), "fn dd_notify() { assert(linux::notify(ddhost::option(8, 2147483647)) == 0); }", "")
     text = "import linux.completion;\n" + replace(text, "        dd_notify();", "        assert(completion::signal() == 0);")
     receipts = (here / "managed_queue.goose").read_text()
@@ -158,8 +161,8 @@ def integrate(entry):
 
     http = src / "worker_http.goose"
     http.write_text("import relay_queue;\n" + replace(http.read_text(),
-        'let advertise = mode[..] == "goose-coded";',
-        'let advertise = relay_coded && mode[..] == "goose-managed";'))
+        'let advertise = mode == "goose-coded";',
+        'let advertise = relay_coded && mode == "goose-managed";'))
     tcp = src / "worker_tcp.goose"
     text = replace(tcp.read_text(), "    let ok = pump(", "    c.streaming = true;\n    let ok = pump(")
     text = replace(text, "    let deadline = clock_ns() + budget * 1000000;",

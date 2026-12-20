@@ -106,6 +106,21 @@ fn main() {
             write_stdout(der[..]);
             return;
         }
+        if mode[..] == "fault" {
+            assert(trustsource::refresh(s, key, dir[..], false));
+            assert(s.generation == 1);
+            if !trustsource::refresh(s, key, dir[..], false) {
+                assert(key.len == 0 && x509::pool_len(s.pool) == 0);
+                write_stderr("rejected\n");
+                return;
+            }
+            var tag: u8[>..] = [];
+            format(tag, "gen=", s.generation, "\n");
+            write_stderr(tag[..]);
+            let der = x509::pool_concatenated(s.pool);
+            write_stdout(der[..]);
+            return;
+        }
         check_extent(dir[..]);
         // Strict D5 hits have a finite window. Exercise the boundary
         // predicate without changing the process clock or TLS verifier.

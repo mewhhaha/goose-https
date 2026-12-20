@@ -223,6 +223,8 @@ def paired(directory, binary, keep, count, reply, costs, record_size, before, *,
                     "plain_copy", "app_copy", "body_copy", "framing", "content", "open_aead", "to_reply")
             for name, rows in trace.items():
                 assert len(rows) == count
+                if name == "goose":
+                    assert len({r["open_hw"] > 0 for r in rows}) == 1, "mixed fused/split AEAD modes in cell"
                 spans = (keys if name == "before" and revision not in (B18, B19, B20)
                          else keys + ("open_tag", "open_ctr") if name == "before"
                          else keys + ("open_tag", "open_ctr", "open_hw"))
