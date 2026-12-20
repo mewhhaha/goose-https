@@ -32,7 +32,16 @@ SNAPSHOT = {
 }
 # B20 adds a test-only verifier. Its default worker is byte-identical.
 B20 = "85f34d2092768967f43257693546664268cb207f"
-BUILDS = {B17: DIGEST, B18: LEAN, B19: SNAPSHOT, B20: SNAPSHOT}
+# B45 re-establishes an immutable control under the current direct toolchain
+# (goosew v2026.6-11 / wtime-aot v0.18.4) at the Astra-verified baseline e5e40fe.
+B45 = "e5e40fe13d184b8e16cd4feeb0001e05cb55cebd"
+V2026_6_11 = {
+    ("fast", False): "d92b326eb70630d383f6cc9adf12f1967e95ff328b47ae0ee24f94ff7a87b52d",
+    ("fast", True): "a74825d0fccb33c2e8da74b59ef7062fd96b2e7547f77ee37399e84982f67392",
+    ("release", False): "6fe6a6991fcf3b37f968b7d3f7c62938d77449b93b336643f4cc3385c25e5d66",
+    ("release", True): "ea4a1a7a9ab66cb9f5be2ff55cb048d1e738bbefca7eb323532d05a1eb89a1d5",
+}
+BUILDS = {B17: DIGEST, B18: LEAN, B19: SNAPSHOT, B20: SNAPSHOT, B45: V2026_6_11}
 
 CELLS = list(product(("3B", "64KiB"), ("fresh", "reused")))
 ARMS = ("before", "goose", "curl")
@@ -118,7 +127,7 @@ def score(directory):
         assert actual == profile
         _, _, _, revision, digest, _, candidate, _, stock = next(
             line for line in lines if line.startswith("profile ")).split()
-        assert revision in (B19, B20) and stock == STOCK
+        assert revision in (B19, B20, B45) and stock == STOCK
         assert candidate not in (digest, stock) and candidate not in candidates
         candidates.add(candidate)
         if control is None:

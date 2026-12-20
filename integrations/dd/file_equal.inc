@@ -35,7 +35,11 @@ export fn dd_file_equal(src: i64, size: i64, fd: i64) -> i64 {
     return if eof == 0 { 1 } else { 0 };
 }
 
-export fn dd_gcm_crypt(hp: i64, hl: i64, ap: i64, al: i64, dp: i64, dl: i64) -> i64 {
+export fn dd_gcm_init(kp: i64, kl: i64, rkp: i64, rkl: i64, hp: i64, hl: i64) -> i64 {
+    return 0;
+}
+
+export fn dd_gcm_crypt(rkp: i64, rkl: i64, hp: i64, hl: i64, jp: i64, jl: i64, tp: i64, tl: i64, ap: i64, al: i64, dp: i64, dl: i64, flags: i64) -> i64 {
     return -1;
 }
 

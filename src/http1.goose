@@ -7,7 +7,7 @@ let MAX_META: i64 = 65536;
 let MAX_BODY: i64 = 8388608;
 let MAX_STREAM: i64 = 1073741824;
 
-fn lower(c: u8) -> u8 {
+inline fn lower(c: u8) -> u8 {
     if c >= 'A' && c <= 'Z' { return c + 32; }
     return c;
 }
@@ -18,9 +18,9 @@ fn same(s: const u8[:], lowercase: const u8[:]) -> bool {
     return true;
 }
 
-fn digit(c: u8) -> bool { c >= '0' && c <= '9' }
+inline fn digit(c: u8) -> bool { c >= '0' && c <= '9' }
 
-fn hex(c: u8) -> i64 {
+inline fn hex(c: u8) -> i64 {
     if digit(c) { return c - '0'; }
     let b = lower(c);
     if b >= 'a' && b <= 'f' { return b - 'a' + 10; }
@@ -139,19 +139,46 @@ fn authority_parts(value: const u8[:], cleartext: bool, require_port: bool) -> c
     return host,port;
 }
 
+// 0 = invalid, 1 = ordinary valid target char, 2 = '%' (must start %XX)
+const TARGET_CHAR: u8[128] = [
+    0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+    0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+    0, 1, 1, 0, 1, 2, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1,
+    1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1,
+    1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1,
+    1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 0, 1, 1, 1,
+    1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1,
+    1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 0,
+];
+
 fn valid_target(s: const u8[:]) -> bool {
     if s.len == 0 || s[0] != '/' || s.len > MAX_LINE { return false; }
     for i in s.len {
         let c = s[i];
-        if c == '%' {
-            if i + 2 >= s.len || hex(s[i + 1]) < 0 || hex(s[i + 2]) < 0 { return false; }
-        } else if c <= 32 || c >= 127 || c == '#' || c == '\\' { return false; }
+        if c >= 128 { return false; }
+        let k = TARGET_CHAR[c];
+        if k == 1 { continue; }
+        if k == 0 || i + 2 >= s.len || hex(s[i + 1]) < 0 || hex(s[i + 2]) < 0 { return false; }
     }
     return true;
 }
 
+const TCHAR: u8[128] = [
+    0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+    0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+    0, 1, 0, 1, 1, 1, 1, 1, 0, 0, 1, 1, 0, 1, 1, 0,
+    1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 0, 0, 0, 0, 0, 0,
+    0, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1,
+    1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 0, 0, 0, 1, 1,
+    1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1,
+    1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 0, 1, 0, 1, 0,
+];
+
 fn valid_text(s: const u8[:]) -> bool {
-    for c in s { if (c < 32 && c != '\t') || c == 127 { return false; } }
+    for c in s {
+        if c < 32 { if c != '\t' { return false; } }
+        else if c == 127 { return false; }
+    }
     return true;
 }
 
@@ -162,17 +189,24 @@ fn field_colon(line: const u8[:]) -> i64 {
             if i > 0 && valid_text(line[i + 1..]) { return i; }
             return -1;
         }
-        if c <= 32 || c >= 127 { return -1; }
-        for b in "()<>@,;:\\\"/[]?={}" { if c == b { return -1; } }
+        if c >= 128 || TCHAR[c] == 0 { return -1; }
     }
     return -1;
 }
 
 fn reserved(name: const u8[:]) -> bool {
-    return same(name, "host") || same(name, "connection") || same(name, "content-length") ||
-        same(name, "transfer-encoding") || same(name, "expect") || same(name, "upgrade") ||
-        same(name, "trailer") || same(name, "te") || same(name, "accept-encoding") ||
-        same(name, "proxy-connection") || same(name, "proxy-authorization");
+    let n = name.len;
+    if n == 2 { return same(name, "te"); }
+    if n == 4 { return same(name, "host"); }
+    if n == 6 { return same(name, "expect"); }
+    if n == 7 { return same(name, "upgrade") || same(name, "trailer"); }
+    if n == 10 { return same(name, "connection"); }
+    if n == 14 { return same(name, "content-length"); }
+    if n == 15 { return same(name, "accept-encoding"); }
+    if n == 16 { return same(name, "proxy-connection"); }
+    if n == 17 { return same(name, "transfer-encoding"); }
+    if n == 19 { return same(name, "proxy-authorization"); }
+    return false;
 }
 
 fn valid_fields(fields: const u8[:]) -> bool {
@@ -193,17 +227,19 @@ fn valid_fields(fields: const u8[:]) -> bool {
 // The same host goes to TLS. The caller supplies an already escaped origin-form target.
 fn encode(method: const u8[:], host: const u8[:], port: i64, target: const u8[:],
           fields: const u8[:], body: const u8[:], out: u8[>..]&,
-          advertise_codings: bool = false, persistent: bool = false, cleartext: bool = false) -> bool {
-    if body.len > MAX_BODY || !encode_head(method, host, port, target, fields, body.len, out, advertise_codings, persistent, cleartext) { return false; }
+          advertise_codings: bool = false, persistent: bool = false, cleartext: bool = false,
+          trusted_host: bool = false) -> bool {
+    if body.len > MAX_BODY || !encode_head(method, host, port, target, fields, body.len, out, advertise_codings, persistent, cleartext, trusted_host) { return false; }
     out.append(body);
     return true;
 }
 
 fn encode_head(method: const u8[:], host: const u8[:], port: i64, target: const u8[:],
                fields: const u8[:], size: i64, out: u8[>..]&,
-               advertise_codings: bool = false, persistent: bool = false, cleartext: bool = false) -> bool {
+               advertise_codings: bool = false, persistent: bool = false, cleartext: bool = false,
+               trusted_host: bool = false) -> bool {
     if method != "GET" && method != "HEAD" && method != "POST" { return false; }
-    if (persistent && cleartext) || !request_host(host,cleartext) || port < 1 || port > 65535 || !valid_target(target) ||
+    if (persistent && cleartext) || (!trusted_host && !request_host(host,cleartext)) || port < 1 || port > 65535 || !valid_target(target) ||
        !valid_fields(fields) || size < 0 || size > MAX_STREAM || (method != "POST" && size != 0) { return false; }
     out.append(method);
     out.push(' ');
@@ -211,20 +247,36 @@ fn encode_head(method: const u8[:], host: const u8[:], port: i64, target: const 
     out.append(" HTTP/1.1\r\nHost: ");
     out.append(host);
     let default_port = if cleartext { 80 } else { 443 };
-    if port != default_port { out.push(':'); format_int(out, port); }
-    if !persistent { out.append("\r\nConnection: close"); }
-    out.append("\r\nAccept-Encoding: ");
-    if advertise_codings { out.append("deflate, gzip, br, zstd"); }
-    else { out.append("identity"); }
-    out.append("\r\n");
-    out.append(fields);
+    if port != default_port { out.push(':'); append_int(out, port); }
+    if persistent {
+        if advertise_codings { out.append("\r\nAccept-Encoding: deflate, gzip, br, zstd\r\n"); }
+        else { out.append("\r\nAccept-Encoding: identity\r\n"); }
+    } else {
+        if advertise_codings { out.append("\r\nConnection: close\r\nAccept-Encoding: deflate, gzip, br, zstd\r\n"); }
+        else { out.append("\r\nConnection: close\r\nAccept-Encoding: identity\r\n"); }
+    }
+    if fields.len > 0 { out.append(fields); }
     if method == "POST" {
         out.append("Content-Length: ");
-        format_int(out, size);
+        append_int(out, size);
+        out.append("\r\n\r\n");
+    } else {
         out.append("\r\n");
     }
-    out.append("\r\n");
     return true;
+}
+
+fn append_int(out: u8[>..]&, n: i64) {
+    if n < 10 { out.push(('0' + n) as! u8); return; }
+    var buf: u8[20] = [0; 20];
+    var i: i64 = 20;
+    var v = n;
+    while v > 0 {
+        i -= 1;
+        buf[i] = ('0' + (v % 10)) as! u8;
+        v /= 10;
+    }
+    out.append(buf[i..]);
 }
 
 let STATUS: i64 = 0;
@@ -286,6 +338,14 @@ fn trim_ows(s: const u8[:]) -> const u8[:] {
 fn length(s: const u8[:], base: i64, limit: i64) -> i64 {
     if s.len == 0 { return -1; }
     var n: i64 = 0;
+    if base == 10 && limit <= 100000000000000000 {
+        for c in s {
+            if c < '0' || c > '9' { return -1; }
+            n = n * 10 + (c - '0') as i64;
+            if n > limit { return -1; }
+        }
+        return n;
+    }
     for c in s {
         let d = hex(c);
         if d < 0 || d >= base || d > limit || n > (limit - d) / base { return -1; }
@@ -311,12 +371,12 @@ fn finish_fields(d: Decoder&) -> bool {
     return true;
 }
 
-fn parse_line(d: Decoder&, line: const u8[:]) -> bool {
+fn parse_line(d: Decoder&, line: const u8[:], crlf: const u8[:] = "") -> bool {
     if d.phase == STATUS {
         if line.len < 13 { return false; }
         d.http10 = d.cleartext && line[..9] == "HTTP/1.0 ";
         if (!d.http10 && line[..9] != "HTTP/1.1 ") || line[12] != ' ' || !valid_text(line[13..]) { return false; }
-        let code = length(line[9..12], 10, 599);
+        let code = if line[9] == '2' && line[10] == '0' && line[11] == '0' { 200 } else { length(line[9..12], 10, 599) };
         if code < 100 { return false; }
         d.status = code;
         d.phase = FIELDS;
@@ -325,21 +385,29 @@ fn parse_line(d: Decoder&, line: const u8[:]) -> bool {
         let k = field_colon(line);
         if k < 0 { return false; }
         let name = line[..k];
-        let value = trim_ows(line[k + 1..]);
         // Keep the reusable subset intentionally small. An explicit
         // connection option or transformation always ends this lease.
-        if same(name, "connection") || same(name, "proxy-connection") ||
-           same(name, "upgrade") || same(name, "content-encoding") { d.retire = true; }
-        if same(name, "content-length") {
-            if d.chunked || d.remaining >= 0 { return false; }
-            d.remaining = length(value, 10, d.limit);
-            if d.remaining < 0 { return false; }
-        } else if same(name, "transfer-encoding") {
-            if d.http10 || d.chunked || d.remaining >= 0 || !same(value, "chunked") { return false; }
-            d.chunked = true;
+        let n = name.len;
+        if n == 7 {
+            if same(name, "upgrade") { d.retire = true; }
+        } else if n == 10 {
+            if same(name, "connection") { d.retire = true; }
+        } else if n == 14 {
+            if same(name, "content-length") {
+                if d.chunked || d.remaining >= 0 { return false; }
+                d.remaining = length(trim_ows(line[k + 1..]), 10, d.limit);
+                if d.remaining < 0 { return false; }
+            }
+        } else if n == 16 {
+            if same(name, "proxy-connection") || same(name, "content-encoding") { d.retire = true; }
+        } else if n == 17 {
+            if same(name, "transfer-encoding") {
+                if d.http10 || d.chunked || d.remaining >= 0 || !same(trim_ows(line[k + 1..]), "chunked") { return false; }
+                d.chunked = true;
+            }
         }
-        d.headers.append(line);
-        d.headers.append("\r\n");
+        if crlf.len > 0 { d.headers.append(crlf); }
+        else { d.headers.append(line); d.headers.append("\r\n"); }
     } else if d.phase == SIZE {
         d.remaining = length(line, 16, d.limit - d.received);
         if d.remaining < 0 { return false; }
@@ -401,6 +469,17 @@ fn feed_capture(d: Decoder&, data: const u8[:], wire: u8[>..]&, capture: bool) -
         let limit = start + cap;
         while i < limit && data[i] != '\r' && data[i] != '\n' { i += 1; }
         let span = i - start;
+        if d.line.len == 0 && i + 1 < data.len && data[i] == '\r' && data[i + 1] == '\n' {
+            if span > MAX_LINE || d.meta + span + 2 > MAX_META { d.phase = FAILED; break; }
+            d.meta += span + 2;
+            if capture && (d.phase == STATUS || d.phase == FIELDS) {
+                if wire.len + span + 2 > MAX_META { d.phase = FAILED; break; }
+                wire.append(data[start..i + 2]);
+            }
+            if !parse_line(d, data[start..i], data[start..i + 2]) { d.phase = FAILED; break; }
+            i += 2;
+            continue;
+        }
         if span > 0 {
             if d.line.len + span > MAX_LINE { d.phase = FAILED; break; }
             d.meta += span;

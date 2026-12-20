@@ -36,6 +36,9 @@ fn init_args() {
 
 fn trust(mode: const u8[:], lease: const ddtcp::Lease&) -> bool {
     init_args();
+    if mode == "goose-installed" || mode == "goose-bundle" {
+        return trustsource::refresh(snapshot, source_key, cached_path[..], mode == "goose-installed");
+    }
     if mode == "goose-managed" {
         var encoded: u8[>..] = [];
         var signer: u8[>..] = [];
@@ -45,9 +48,6 @@ fn trust(mode: const u8[:], lease: const ddtcp::Lease&) -> bool {
     }
     if mode == "goose-debian" { return trustsource::refresh(snapshot, source_key, "", true, "debian", cached_path[..]); }
     if mode == "goose-rhel" { return trustsource::refresh(snapshot, source_key, "", true, "rhel", cached_path[..]); }
-    if mode == "goose-installed" || mode == "goose-bundle" {
-        return trustsource::refresh(snapshot, source_key, cached_path[..], mode == "goose-installed");
-    }
     snapshot = trustsource::Snapshot {};
     source_key.clear();
     var der: u8[>..] = [];

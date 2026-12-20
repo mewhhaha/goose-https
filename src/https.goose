@@ -155,7 +155,7 @@ fn reset_retired(c: Client&) {
 fn again(c: Client&, host: const u8[:], port: i64, method: const u8[:], target: const u8[:],
          fields: const u8[:], body: const u8[:], out: u8[>..]&) -> i64 {
     if !can_reuse(c) || c.cfg.server_name[..] != host || port != c.port ||
-       !http1::encode(method, host, port, target, fields, body, c.pending, false, true) {
+       !http1::encode(method, host, port, target, fields, body, c.pending, false, true, false, true) {
         return finish(c, BAD_REQUEST, out);
     }
     c.wire_head.clear();

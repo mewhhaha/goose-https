@@ -5,7 +5,7 @@ import re
 from statistics import median
 import sys
 
-from b17 import B18, B19, B20, BUILDS, CELLS, STOCK
+from b17 import B18, B19, B20, B45, BUILDS, CELLS, STOCK
 from instrument import DRIVER
 import handshake_costs
 
@@ -117,12 +117,12 @@ def summarize(path, *, require_work=False, require_driver=False, require_tls=Fal
     assert tls or not require_tls
     assert driver or not (require_driver or tls)
     if driver:
-        assert commit == B20 and curl_sha == STOCK
+        assert commit in (B20, B45) and curl_sha == STOCK
     groups = {(arm, cell): [] for arm in ("before", "goose") for cell in CELLS}
     blocks = [i for i in range(start+1, len(lines)) if lines[i].startswith("round=")]
     assert len(blocks) == 3
     candidate_schema = None
-    candidate_aead_mode = None
+    aead_modes = {}
     for rnd, (begin, end) in enumerate(zip(blocks, blocks[1:] + [len(lines)], strict=True), 1):
         assert lines[begin] == f"round={rnd} published=True instrumented=True borrow=False"
         group = lines[begin+1:end]
@@ -145,13 +145,15 @@ def summarize(path, *, require_work=False, require_driver=False, require_tls=Fal
                 count = {k:float(v) for k,v in (field.split("=") for field in cline.split()[2:])}
                 row = {k:float(v) for k,v in (field.split("=") for field in mline.split()[2:])}
                 assert count["ca_checks"] == count["cv_checks"] == int(mode == "fresh")
-                # Bind expected candidate schema and AEAD mode once per report so
-                # mixed historical/current or mixed fused/split rows are rejected.
+                # Bind expected schema and AEAD mode once per arm across the report
+                # so mixed historical/current or mixed fused/split rows are rejected.
                 has_hw = "open_hw" in row
                 if arm == "before":
-                    assert not has_hw
-                    current_schema = False
+                    current_schema = commit == B45
+                    assert has_hw == current_schema
                 else:
+                    if commit == B45:
+                        assert has_hw
                     if candidate_schema is None:
                         candidate_schema = has_hw
                     else:
@@ -164,10 +166,10 @@ def summarize(path, *, require_work=False, require_driver=False, require_tls=Fal
                 assert all(math.isfinite(v) and v >= 0 for v in row.values())
                 assert row["trust_read"] > 0 and row["open_aead"] > 0
                 assert (row["chain_sig"] > 0) == (row["cert_verify"] > 0) == (cell[1] == "fresh")
-                if commit in (B18, B19, B20):
+                if commit in (B18, B19, B20, B45):
                     # B19 and newer check all bytes without a second PEM.
                     assert row["trust_match"] > 0
-                    if arm == "goose" or commit in (B19, B20):
+                    if arm == "goose" or commit in (B19, B20, B45):
                         assert row["trust_io"] == row["trust_fill"] == 0
                     else:
                         assert min(row["trust_io"], row["trust_fill"]) > 0
@@ -181,10 +183,10 @@ def summarize(path, *, require_work=False, require_driver=False, require_tls=Fal
                     split = row["open_hw"] == 0 and 0 < row["open_tag"] <= row["open_aead"] and 0 < row["open_ctr"] <= row["open_aead"]
                     assert fused or split
                     row_mode = "fused" if fused else "split"
-                    if candidate_aead_mode is None:
-                        candidate_aead_mode = row_mode
+                    if arm not in aead_modes:
+                        aead_modes[arm] = row_mode
                     else:
-                        assert row_mode == candidate_aead_mode
+                        assert row_mode == aead_modes[arm]
                 elif arm == "goose" or commit in (B18, B19, B20):
                     # Component medians need not sum to the median total.
                     assert 0 < row["open_tag"] <= row["open_aead"]
@@ -229,6 +231,8 @@ def report(path):
                 keys += tuple(k for k in handshake_costs.DETAIL if k not in keys)
             if "ca_joint_mul" in samples[0]:
                 keys += ("ca_joint_mul", "cv_joint_mul")
+            if "open_hw" in samples[0]:
+                keys += ("open_hw",)
             if "open_tag" in samples[0]:
                 keys += ("open_tag", "open_ctr")
             if "combined_p50" in samples[0]:

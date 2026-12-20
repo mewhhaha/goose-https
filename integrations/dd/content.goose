@@ -34,7 +34,7 @@ root struct Content {
 // Called once after the final header block. No reader exists until this
 // succeeds, even when the first body bytes arrived in the same record.
 fn select_coding(state: Content&, c: const https::Client&) -> bool {
-    if c.response.head || c.response.status == 204 || c.response.status == 304 { return true; }
+    if c.response.head || c.response.status == 204 || c.response.status == 304 || !c.response.retire { return true; }
     var pos: i64 = 0;
     var seen = false;
     let h = c.response.headers[..];

@@ -2622,11 +2622,13 @@ leaf name and announced size match the prior source.
 
 * Validate the descriptor range, 1–1,048,576 byte size bound, and the entire
   expected guest memory range before reading. The native x64 fast path uses a
-  lazily mapped per-worker 256 KiB anonymous scratch buffer (`mmap`
-  `MAP_PRIVATE | MAP_ANONYMOUS`), direct `pread64` in chunks up to 256 KiB
-  with `EINTR` retry, and CPUID-gated AVX2/SSE2 exact byte comparison on public
-  CA bytes only (the portable runner fallback in `file_equal.inc` retains the
-  two zero-initialized 4 KiB word arrays using `sys_pread` and `guest_copy`).
+  pre-faulted per-worker 64 KiB anonymous scratch buffer (`mmap`
+  `MAP_PRIVATE | MAP_ANONYMOUS`, with lazy allocation fallback if startup
+  mapping fails), direct `pread64` in chunks up to 64 KiB with `EINTR` retry,
+  and CPUID-gated AVX2 (256 B/iter) / SSE2 (32 B/iter) exact byte comparison
+  on public CA bytes only (the portable runner fallback in `file_equal.inc`
+  retains the two zero-initialized 4 KiB word arrays using `sys_pread` and
+  `guest_copy`).
 * Return 1 only after every requested byte matches and a separate one-byte
   `pread64` at the declared length returns EOF (`0`, retrying `EINTR`). Any
   mismatch, extra byte beyond the declared size, or short read (`rc != chunk`)
@@ -2978,3 +2980,18 @@ tree and a separate output name. Reject collisions and incompatible
 prebuilt server options. Require the same D32 HTTP, DNS, WebCrypto,
 cancellation and revocation outcomes. Keep D33 full-server and
 B17 timing claims separate. No approved change to consumer defaults.
+
+### B45 current-toolchain three-arm qualification
+
+Re-establish an immutable [B17 control](tests/dd/b17.py) under the current
+[direct compiler pins](scripts/toolchain.sh) (`goosew v2026.6-11`, `wtime-aot
+v0.18.4`) at `e5e40fe13d184b8e16cd4feeb0001e05cb55cebd` via `--compare-b45`,
+preserving all historical `B17`–`B44` digests and checks unchanged. Require all
+four workloads to clear `tests/dd/b17.py --gate` (`>= 5/6` paired p50+p95 wins
+and `<= 0.95×` vs stock, `<= 1.00×` vs control in release, `< 1.05×` vs control
+in fast) alongside validated fused-AEAD `--costs --driver-costs` traces in
+[docs/benchmarks/b45](docs/benchmarks/b45/README.md). Keep B19 exact full-file
+and 1-byte EOF verification, B20 public-only verification, post-poll
+authorization, cancellation and zero replay intact. Independent review in
+[SECURITY_REVIEW.md](SECURITY_REVIEW.md) remains mandatory before changing
+production defaults.

@@ -21,32 +21,46 @@
          for c in 4 {
 --- a/gcm.goose	2026-12-20 15:36:57.728999789 +0100
 +++ b/gcm.goose	2026-12-20 15:36:57.729296192 +0100
-@@ -12,7 +12,14 @@
+@@ -12,7 +12,19 @@
  import ct;
  import aes;
  
 -struct AesGcm { aes: Aes, h1: u64, h0: u64 }
-+struct AesGcm { aes: Aes, h1: u64, h0: u64, h_be: u8[16] }
++struct AesGcm { aes: Aes, h1: u64, h0: u64, h_be: u8[16], has_sk: bool }
 +
 +var gcm_force_portable: bool = false;
 +
-+fn gcm_hw_crypt(g: const AesGcm&, j0: const u8[:], aad: const u8[:], data: u8[:], tag: u8[:], encrypt: bool) -> i64 {
++fn gcm_hw_init(key: const u8[:], rk: u8[:], h_be: u8[:]) -> bool {
++    // OPTIONAL_GCM_INIT_HW
++    return false;
++}
++
++inline fn gcm_hw_crypt(g: const AesGcm&, j0: const u8[:], aad: const u8[:], data: u8[:], tag: u8[:], encrypt: bool) -> i64 {
 +    // OPTIONAL_GCM_HW
 +    return -1;
 +}
  
  // The low 64 bits of the carry-less product x * y. Each lane keeps every
  // fourth bit, so the carries of a lane's sums land in the holes and are
-@@ -113,7 +120,7 @@
+@@ -112,8 +124,16 @@
+ fn gcm_init(key: const u8[:]) -> AesGcm {
++    assert(key.len == 16 || key.len == 24 || key.len == 32);
++    if !gcm_force_portable {
++        var a = Aes { rounds: key.len / 4 + 6, sk: [0; 120], rk: [0; 240] };
++        var h: u8[16] = [0; 16];
++        if gcm_hw_init(key, a.rk, h) {
++            return AesGcm { aes: a, h1: be64(h[..8]), h0: be64(h[8..]), h_be: h, has_sk: false };
++        }
++    }
      let a = aes_init(key);
      let zero: u8[16] = [0; 16];
      let h = aes_encrypt_block(a, zero);
 -    return AesGcm { aes: a, h1: be64(h[..8]), h0: be64(h[8..]) };
-+    return AesGcm { aes: a, h1: be64(h[..8]), h0: be64(h[8..]), h_be: h };
++    return AesGcm { aes: a, h1: be64(h[..8]), h0: be64(h[8..]), h_be: h, has_sk: true };
  }
  
  // The pre-counter block J0: the nonce with a 32-bit 1 for the usual 12
-@@ -167,6 +174,10 @@
+@@ -167,6 +187,11 @@
  fn gcm_encrypt(g: const AesGcm&, nonce: const u8[:], aad: const u8[:], data: u8[:]) -> u8[16] {
      assert(nonce.len > 0 && gcm_fits(data.len));
      let j0 = gcm_j0(g, nonce);
@@ -54,10 +68,11 @@
 +        var tag: u8[16] = [0; 16];
 +        if gcm_hw_crypt(g, j0, aad, data, tag, true) == 1 { return tag; }
 +    }
++    assert(g.has_sk);
      var cb = j0;
      ctr_increment(cb, true);
      aes_ctr_xor(g.aes, cb, data, true);
-@@ -195,6 +206,12 @@
+@@ -195,6 +220,13 @@
          return false;
      }
      let j0 = gcm_j0(g, nonce);
@@ -67,6 +82,7 @@
 +        let hw = gcm_hw_crypt(g, j0, aad, data, want_tag[..tag_bytes], false);
 +        if hw >= 0 { return hw == 1; }
 +    }
++    assert(g.has_sk);
      let want = gcm_tag(g, j0, aad, data);
      if ct_eq_bytes(want[..tag_bytes], tag) == 0 {
          for &x in data { x = 0; }

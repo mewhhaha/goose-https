@@ -165,9 +165,11 @@ def integrate(entry):
         'let advertise = relay_coded && mode == "goose-managed";'))
     tcp = src / "worker_tcp.goose"
     text = replace(tcp.read_text(), "    let ok = pump(", "    c.streaming = true;\n    let ok = pump(")
-    text = replace(text, "    let deadline = clock_ns() + budget * 1000000;",
-                   """    let deadline = min(relay_expiry,clock_ns() + budget * 1000000);
-    if clock_ns() >= deadline || linux::wait_one(0,linux::READ,0) != 0 {
+    text = replace(text, "    let now_mono = if lease.prepared_mono > 0 { let t = lease.prepared_mono; lease.prepared_mono = 0; t } else { clock_ns() };\n    let deadline = now_mono + budget * 1000000;",
+                   """    let now_mono = clock_ns();
+    lease.prepared_mono = 0;
+    let deadline = min(relay_expiry, now_mono + budget * 1000000);
+    if now_mono >= deadline || linux::wait_one(0,linux::READ,0) != 0 {
         https::stop(c,true);
         error.append("cancelled");
         return false;

@@ -6,7 +6,7 @@ from tempfile import TemporaryDirectory
 from hotspots import RESIDUALS, driver_summary, summarize, work_summary
 from instrument import DRIVER
 import handshake_costs
-from b17 import ARMS, B18, B19, B20, CELLS, STOCK, beats_stock, read, compare, score
+from b17 import ARMS, B18, B19, B20, B45, CELLS, STOCK, beats_stock, read, compare, score
 
 
 def check_work():
@@ -81,6 +81,66 @@ def check_handshake():
             assert source.read_text() == "changed source"
         else:
             raise AssertionError("instrumented an unrecognized TLS source")
+
+
+def check_b45(root):
+    # Matched goosew v2026.6-11 / wtime-aot v0.18.4 three-arm qualification
+    # clearing all four B17 workloads against both e5e40fe control and stock.
+    results = score(root)
+    assert len(results) == len(CELLS)
+    for cell, (release, fast, pairs, stock_ratios, delta, fast_delta) in results.items():
+        assert release and fast, (cell, release, fast, pairs, stock_ratios, delta, fast_delta)
+        assert pairs >= 5 and max(stock_ratios) <= 0.95 and max(delta) <= 1.0 and max(fast_delta) < 1.05
+    for profile in ("release", "fast"):
+        wall = root / f"{profile}-wall.txt"
+        trace = root / f"{profile}-trace.txt"
+        whead = wall.read_text().splitlines()[0].split()
+        thead = trace.read_text().splitlines()[0].split()
+        assert whead[1] == thead[1] == profile and whead[3] == thead[3] == B45
+        assert whead[8] == thead[8] == STOCK and whead[6] != whead[4] and thead[6] != thead[4]
+        groups = summarize(trace, require_driver=True)
+        for arm in ("before", "goose"):
+            for cell in CELLS:
+                rows = groups[arm, cell]
+                assert len(rows) == 3
+                for row in rows:
+                    assert row["open_hw"] > 0 and row["open_ctr"] == 0 and row["open_tag"] == 0
+                    assert row["trust_io"] == 0 and row["trust_read"] >= row["trust_match"] > 0
+        for row in groups["goose", ("3B", "reused")]:
+            assert 0 < row["ca_stat"] < row["ca_open"] < row["trust_match"] < row["trust_read"]
+    # Negative controls: tampered stock, mixed fused/split AEAD on either arm, or missing round.
+    tdata = (root / "release-trace.txt").read_text()
+    wdata = (root / "release-wall.txt").read_text()
+    fdata = (root / "fast-wall.txt").read_text()
+    with TemporaryDirectory() as work:
+        tmp = Path(work)
+        bad_trace = tmp / "bad-trace.txt"
+        mixed_before = tdata.replace("open_hw=", "open_hw=0.000 ignored=", 1)
+        assert mixed_before != tdata
+        for bad in (
+            tdata.replace(STOCK, "0" * 64, 1),
+            tdata.replace("open_ctr=0.000", "open_ctr=1.000", 1),
+            tdata.replace("trust_io=0.000", "trust_io=1.000", 1),
+            mixed_before,
+        ):
+            bad_trace.write_text(bad)
+            try:
+                summarize(bad_trace, require_driver=True)
+            except (AssertionError, KeyError, ValueError):
+                continue
+            raise AssertionError("accepted tampered B45 trace evidence")
+        (tmp / "release-wall.txt").write_text(wdata)
+        for bad in (
+            fdata.replace(STOCK, "0" * 64, 1),
+            fdata.replace(B45, B20, 1),
+            fdata.split("round=6")[0],
+        ):
+            (tmp / "fast-wall.txt").write_text(bad)
+            try:
+                score(tmp)
+            except (AssertionError, KeyError, ValueError, StopIteration):
+                continue
+            raise AssertionError("accepted tampered B45 wall evidence")
 
 
 def check_combined_trial(root):
@@ -425,6 +485,7 @@ def check():
                     continue
                 raise AssertionError("accepted inconsistent same-request work evidence")
 
+    check_b45(evidence.parent / "b45")
     check_combined_trial(evidence.parent / "b43")
 
     trial = evidence.parent / "b42"

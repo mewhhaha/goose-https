@@ -730,7 +730,7 @@
 +fn empty_record_keys(s: Suite) -> RecordKeys {
 +    return RecordKeys {
 +        suite: s, key: [], iv: [0; 12], seq: 0,
-+        gcm: bignum::AesGcm { aes: bignum::Aes { rounds: 0, sk: [0; 120], rk: [0; 240] }, h1: 0, h0: 0, h_be: [0; 16] },
++        gcm: bignum::AesGcm { aes: bignum::Aes { rounds: 0, sk: [0; 120], rk: [0; 240] }, h1: 0, h0: 0, h_be: [0; 16], has_sk: false },
 +        v12: false, mac_key: [],
 +    };
 +}

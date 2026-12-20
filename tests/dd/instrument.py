@@ -111,7 +111,7 @@ def driver(build):
     worker = build / "bench_worker.goose"
     text = worker.read_text()
     for prefix, before in (
-        ("var req = client::Request", "let command_begin = clock_ns();"),
+        ("req.timeout_ms =", "let command_begin = clock_ns();"),
         ("let ok = client::dispatch(", "let dispatch_begin = clock_ns();"),
         ("reply.clear();", "let reply_begin = clock_ns();"),
         ("costs::report();", """let done = clock_ns();

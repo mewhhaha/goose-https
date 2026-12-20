@@ -93,6 +93,7 @@ struct Snapshot {
     installed: bool = false,
     generation: i64 = 0,
     loaded: i64 = 0,
+    checked_at: i64 = 0,
     reuse_until: i64 = 9223372036854775807,
     valid_from: i64 = 0,
     valid_until: i64 = 9223372036854775807,
@@ -191,14 +192,47 @@ fn select_source(directory: u8[>..]&, leaf: u8[>..]&, installed: bool,
 
 var scratch_dir: u8[>..] = [];
 var scratch_leaf: u8[>..] = [];
+var scratch_pem: u8[>..] = [];
 
 fn acquire(s: Snapshot&, key: u8[>..]&, explicit_dir: const u8[:], installed: bool,
            layout: const u8[:], etc: const u8[:]) -> bool {
+    scratch_pem.clear();
+    if explicit_dir.len > 4095 || etc.len > 4095 { return false; }
+    if explicit_dir.len > 0 {
+        let leaf = "ca-certificates.crt";
+        let split = explicit_dir.len + 21;
+        let candidate = s.installed == installed && key.len > split &&
+                        key[..explicit_dir.len] == explicit_dir &&
+                        key[explicit_dir.len..split] == "\0ca-certificates.crt\0";
+        if !read_source(explicit_dir, leaf, scratch_pem, if candidate { key[split..] } else { "" }) {
+            return false;
+        }
+        let now = time_ns() / 1000000000;
+        if candidate && (scratch_pem.len == 0 || key[split..] == scratch_pem[..]) {
+            if now >= s.loaded && now <= s.reuse_until {
+                s.checked_at = now;
+                return current(s, now);
+            }
+            if scratch_pem.len == 0 { scratch_pem.append(key[split..]); }
+        }
+        var next = Snapshot {};
+        next.installed = installed;
+        next.loaded = now;
+        next.generation = s.generation + 1;
+        if !parse_bundle(scratch_pem[..], now, next) { return false; }
+        let ready = time_ns() / 1000000000;
+        if !current(next, ready) { return false; }
+        next.checked_at = ready;
+        s = copy(next);
+        key.clear();
+        key.append(explicit_dir);
+        key.append("\0ca-certificates.crt\0");
+        key.append(scratch_pem[..]);
+        return true;
+    }
     scratch_dir.clear();
     scratch_leaf.clear();
-    var pem: u8[>..] = [];
-    if explicit_dir.len > 4095 || etc.len > 4095 ||
-       !select_source(scratch_dir, scratch_leaf, installed, explicit_dir, layout, etc) ||
+    if !select_source(scratch_dir, scratch_leaf, installed, explicit_dir, layout, etc) ||
        scratch_dir.len > 4095 { return false; }
     let path_len = scratch_dir.len;
     // Paths contain no NUL. Delimit the exact source before its bytes.
@@ -206,25 +240,32 @@ fn acquire(s: Snapshot&, key: u8[>..]&, explicit_dir: const u8[:], installed: bo
     scratch_dir.append(scratch_leaf[..]);
     scratch_dir.push(0);
     let split = scratch_dir.len;
+    let leaf = scratch_dir[path_len + 1..split - 1];
     let candidate = s.installed == installed && key.len > split && key[..split] == scratch_dir[..];
-    if !read_source(scratch_dir[..path_len], scratch_leaf[..], pem, if candidate { key[split..] } else { "" }) {
+    if !read_source(scratch_dir[..path_len], leaf, scratch_pem, if candidate { key[split..] } else { "" }) {
         return false;
     }
     let now = time_ns() / 1000000000;
-    if candidate && (pem.len == 0 || key[split..] == pem[..]) {
-        if now >= s.loaded && now <= s.reuse_until { return current(s, now); }
+    if candidate && (scratch_pem.len == 0 || key[split..] == scratch_pem[..]) {
+        if now >= s.loaded && now <= s.reuse_until {
+            s.checked_at = now;
+            return current(s, now);
+        }
         // Time crossed a validity boundary. Reparse the just-checked bytes.
-        if pem.len == 0 { pem.append(key[split..]); }
+        if scratch_pem.len == 0 { scratch_pem.append(key[split..]); }
     }
     var next = Snapshot {};
     next.installed = installed;
     next.loaded = now;
     next.generation = s.generation + 1;
-    if !parse_bundle(pem[..], now, next) || !current(next, time_ns() / 1000000000) { return false; }
+    if !parse_bundle(scratch_pem[..], now, next) { return false; }
+    let ready = time_ns() / 1000000000;
+    if !current(next, ready) { return false; }
+    next.checked_at = ready;
     // One serial owner. No call out to consumers until publication.
     key.clear();
     key.append(scratch_dir[..]);
-    key.append(pem[..]);
+    key.append(scratch_pem[..]);
     s = copy(next);
     return true;
 }

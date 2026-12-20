@@ -67,8 +67,12 @@ fn size(frame: const u8[:], offset: i64, limit: i64) -> i64 {
 }
 
 fn transfer(sb: StdinBuf&, frame: const u8[:], c: https::Client&, lease: ddtcp::Lease&,
-            payload: u8[>..]&, reply: u8[>..]&, res: client::Response&) {
-    var req = client::Request { timeout_ms: size(frame, 0, 30000), follow: false, cancel_slot: 0 };
+            payload: u8[>..]&, reply: u8[>..]&, req: client::Request&, res: client::Response&) {
+    req.timeout_ms = size(frame, 0, 30000);
+    req.follow = false;
+    req.cancel_slot = 0;
+    req.valid = true;
+    req.headers.clear();
     let m_len = size(frame, 4, 16);
     let u_len = size(frame, 8, 16384);
     let h_len = size(frame, 12, 65536);
@@ -117,12 +121,13 @@ fn main() {
     var frame: u8[>..] = [];
     var payload: u8[>..] = [];
     var reply: u8[>..] = [];
+    var req = client::Request {};
     var res = client::Response {};
     loop {
         frame.clear();
         if !read_exact_in(sb, frame, 20) { break; }
         assert(frame.len == 20);
-        transfer(sb, frame[..], c, lease, payload, reply, res);
+        transfer(sb, frame[..], c, lease, payload, reply, req, res);
     }
     ddtcp::release(lease, c);
 }

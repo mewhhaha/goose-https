@@ -21,6 +21,7 @@ def install_file_equal(tree):
     backend = tree / "src/aot/x64_process.goose"
     runner = tree / "src/aot/support/runner.goose"
     codegen = tree / "src/aot/x64_codegen.goose"
+    host = tree / "src/aot/x64_host.goose"
     source = backend.read_text()
     marker = 'name == "wt_ctl" ||'
     if source.count(marker) != 1 or "dd_file_equal" in source:
@@ -28,7 +29,7 @@ def install_file_equal(tree):
     fast_marker = "    if slices == 0 { gl_fast_call(a, name, fail); }"
     if source.count(fast_marker) != 1:
         raise ValueError("review private DD fast-call hook")
-    source = source.replace(marker, marker + ' name == "dd_file_equal" || name == "dd_gcm_crypt" || name == "dd_p256_mul" || name == "dd_p256_shamir" || name == "dd_p256_scalars" || name == "dd_sha256_blocks" || name == "dd_sha512_blocks" || name == "dd_x25519" || name == "dd_keccak_f1600" || name == "dd_mlkem_op" ||')
+    source = source.replace(marker, marker + ' name == "dd_file_equal" || name == "dd_gcm_init" || name == "dd_gcm_crypt" || name == "dd_p256_mul" || name == "dd_p256_shamir" || name == "dd_p256_scalars" || name == "dd_sha256_blocks" || name == "dd_sha512_blocks" || name == "dd_x25519" || name == "dd_keccak_f1600" || name == "dd_mlkem_op" ||')
     source = source.replace(fast_marker, fast_marker + "\n    if slices == 0 { dd_fast_call(a, name, fail); }")
     backend.write_text(source + "\n" + (ROOT / "integrations/dd/https_x64.goose").read_text())
     cg_text = codegen.read_text()
@@ -36,6 +37,74 @@ def install_file_equal(tree):
     if cg_text.count(probe_marker) != 1:
         raise ValueError("review private DD CPUID probe hook")
     codegen.write_text(cg_text.replace(probe_marker, probe_marker + "\n    dd_probe_crypto(a);"))
+    host_text = host.read_text()
+    clock_marker = """fn host_clock(a: X64Asm&) {
+    x64_sub_ri(a, true, RSP, 16);
+    x64_mov_rr(a, true, RSI, RSP);
+    x64_mov_ri32(a, RAX, 228);
+    x64_syscall(a);
+    x64_mov_rm(a, true, RAX, RSP, 0);
+    x64_mov_ri32(a, RDX, 1000000000);
+    x64_imul_rr(a, true, RAX, RDX);
+    x64_mov_rm(a, true, RDX, RSP, 8);
+    x64_add_rr(a, true, RAX, RDX);
+    x64_add_ri(a, true, RSP, 16);
+}"""
+    if host_text.count(clock_marker) != 1:
+        raise ValueError("review private DD vDSO clock hook")
+    host.write_text(host_text.replace(clock_marker, """fn host_clock(a: X64Asm&) {
+    let use_sys = x64_new_label(a);
+    let vdso_fail = x64_new_label(a);
+    let done = x64_new_label(a);
+    x64_mov_rm(a, true, RAX, R15, 952);
+    x64_test_rr(a, true, RAX, RAX);
+    x64_jcc(a, CC_E, use_sys);
+    // SysV AMD64 call to kernel __vdso_clock_gettime(int clk_id=RDI, struct timespec *tp=RSI).
+    // Preserves RDI, R8, R9, R10 (caller-live in host_guest_clock) and aligns RSP to 16 bytes.
+    x64_push(a, RDI);
+    x64_push(a, R8);
+    x64_push(a, R9);
+    x64_push(a, R10);
+    x64_push(a, RBP);
+    x64_mov_rr(a, true, RBP, RSP);
+    x64_alu_ri(a, true, 4, RSP, -16);
+    x64_sub_ri(a, true, RSP, 16);
+    x64_mov_rr(a, true, RSI, RSP);
+    a.code.append([0xff, 0xd0]);
+    x64_test_rr(a, false, RAX, RAX);
+    x64_jcc(a, CC_NE, vdso_fail);
+    x64_mov_rm(a, true, RAX, RSP, 0);
+    x64_mov_ri32(a, RDX, 1000000000);
+    x64_imul_rr(a, true, RAX, RDX);
+    x64_mov_rm(a, true, RDX, RSP, 8);
+    x64_add_rr(a, true, RAX, RDX);
+    x64_mov_rr(a, true, RSP, RBP);
+    x64_pop(a, RBP);
+    x64_pop(a, R10);
+    x64_pop(a, R9);
+    x64_pop(a, R8);
+    x64_pop(a, RDI);
+    x64_jmp(a, done);
+    x64_bind(a, vdso_fail);
+    x64_mov_rr(a, true, RSP, RBP);
+    x64_pop(a, RBP);
+    x64_pop(a, R10);
+    x64_pop(a, R9);
+    x64_pop(a, R8);
+    x64_pop(a, RDI);
+    x64_bind(a, use_sys);
+    x64_sub_ri(a, true, RSP, 16);
+    x64_mov_rr(a, true, RSI, RSP);
+    x64_mov_ri32(a, RAX, 228);
+    x64_syscall(a);
+    x64_mov_rm(a, true, RAX, RSP, 0);
+    x64_mov_ri32(a, RDX, 1000000000);
+    x64_imul_rr(a, true, RAX, RDX);
+    x64_mov_rm(a, true, RDX, RSP, 8);
+    x64_add_rr(a, true, RAX, RDX);
+    x64_add_ri(a, true, RSP, 16);
+    x64_bind(a, done);
+}"""))
     with runner.open("ab") as stream:
         stream.write((ROOT / "integrations/dd/file_equal.inc").read_bytes())
 
@@ -53,20 +122,14 @@ def enable_file_equal(path):
 
 def enable_gcm_hw(path):
     text = path.read_text()
+    imarker = "    // OPTIONAL_GCM_INIT_HW"
     marker = "    // OPTIONAL_GCM_HW"
-    if text.count(marker) != 1:
+    if text.count(imarker) != 1 or text.count(marker) != 1:
         raise ValueError("review gcm hw stage")
-    path.write_text(text.replace(marker, """    var hdr: u8[304] = [0; 304];
-    hdr[..240].move_from(g.aes.rk);
-    hdr[240..256].move_from(g.h_be);
-    hdr[256..272].move_from(j0);
-    if !encrypt { hdr[272..272 + tag.len].move_from(tag); }
-    hdr[288] = g.aes.rounds as! u8;
-    hdr[289] = if encrypt { 1 } else { 0 };
-    hdr[290] = tag.len as! u8;
-    let rc = dd_gcm_crypt(hdr, aad, data);
-    if rc == 1 && encrypt { tag[..16].move_from(hdr[272..288]); }
-    return rc;""") + '\nextern fn dd_gcm_crypt(hdr: u8[:], aad: const u8[:], data: u8[:]) -> i64 = "dd_gcm_crypt";\n')
+    text = text.replace(imarker, """    return dd_gcm_init(key, rk, h_be) == 1;""")
+    path.write_text(text.replace(marker, """    return dd_gcm_crypt(g.aes.rk, g.h_be, j0, tag, aad, data, (g.aes.rounds << 1) | (if encrypt { 1 } else { 0 }));""") +
+                    '\nextern fn dd_gcm_init(key: const u8[:], rk: u8[:], h_be: u8[:]) -> i64 = "dd_gcm_init";\n'
+                    'extern fn dd_gcm_crypt(rk: const u8[:], h_be: const u8[:], j0: const u8[:], tag: u8[:], aad: const u8[:], data: u8[:], flags: i64) -> i64 = "dd_gcm_crypt";\n')
 
 
 def enable_p256_mul(path):

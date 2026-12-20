@@ -4,8 +4,9 @@
 let ALLOW_CLEARTEXT = false;
 
 fn endpoint(url: const u8[:]) -> const u8[:], i64, const u8[:] {
-    let plain = ALLOW_CLEARTEXT && ascii_starts_with_ci(url, "http://");
-    if !plain && !ascii_starts_with_ci(url, "https://") { return "", 0, ""; }
+    let https_fast = url.len >= 8 && url[..8] == "https://";
+    let plain = !https_fast && ALLOW_CLEARTEXT && ascii_starts_with_ci(url, "http://");
+    if !https_fast && !plain && !ascii_starts_with_ci(url, "https://") { return "", 0, ""; }
     let start = if plain { 7 } else { 8 };
     let slash = find_byte(url, '/', start);
     if slash < 0 || !http1::valid_target(url[slash..]) { return "", 0, ""; }
@@ -91,13 +92,14 @@ fn attempt(req: const Request&, method: const u8[:], url: const u8[:], body: con
         return legacy_send(req, method, url, body, res);
     }
     let advertise = mode == "goose-coded";
-    let bundle = mode == "goose-managed" || mode == "goose-bundle" || mode == "goose-installed" ||
+    let bundle = mode == "goose-installed" || mode == "goose-managed" || mode == "goose-bundle" ||
                    mode == "goose-debian" || mode == "goose-rhel";
-    if mode != "goose" && !advertise && !bundle { res.error.append("unknown transport"); return false; }
+    if !bundle && mode != "goose" && !advertise { res.error.append("unknown transport"); return false; }
     if !ddhost::trust(mode, lease) { res.error.append("missing trust roots"); return false; }
     scratch_out.clear();
     if lease.enabled && ddtcp::prepare(lease, c, host, port, target, ddhost::option(4, 65535),
-                                       ddhost::snapshot.generation, ddhost::snapshot.reuse_until) {
+                                       ddhost::snapshot.generation, ddhost::snapshot.reuse_until,
+                                       ddhost::snapshot.checked_at) {
         https::again(c, host, port, method, target, scratch_fields[..], body, scratch_out);
     } else {
         if !lease.enabled { ddtcp::release(lease, c); https::reset_retired(c); }

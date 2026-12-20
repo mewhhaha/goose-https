@@ -7,16 +7,313 @@
 //   bit 2 (0x4): AES-NI (CPUID.1.ECX[25]) + PCLMULQDQ (ECX[1]) + SSSE3 (ECX[9])
 //   bit 3 (0x8): SHA-NI (CPUID.7.0.EBX[29]) + SSSE3 (CPUID.1.ECX[9])
 //   bit 4 (0x10): BMI2 (CPUID.7.0.EBX[8]) + ADX (CPUID.7.0.EBX[19])
-// Also zero ctx[1000] (per-worker lazy 256 KiB scratch buffer pointer for dd_file_equal).
+// Also initialize ctx[952] (optional Linux vDSO __vdso_clock_gettime pointer, 0 = syscall
+// fallback) and pre-allocate/pre-fault ctx[1000] (64 KiB scratch buffer for dd_file_equal).
 fn dd_probe_crypto(a: X64Asm&) {
     let chk_leaf7 = x64_new_label(a);
     let chk_bmi2 = x64_new_label(a);
     let done = x64_new_label(a);
     x64_xor_rr(a, false, RAX, RAX);
+    x64_mov_mr(a, true, R15, 952, RAX);
     x64_mov_mr(a, true, R15, 1000, RAX);
     x64_push(a, RBX);
+    x64_push(a, RBP);
+    x64_push(a, RDI);
+    x64_push(a, RSI);
     x64_push(a, R8);
     x64_push(a, R9);
+    x64_push(a, R10);
+    x64_push(a, R11);
+    x64_push(a, R12);
+    x64_push(a, R13);
+
+    // Resolve Linux kernel linux-vdso.so.1 __vdso_clock_gettime from auxv
+    // AT_SYSINFO_EHDR (33) using live startup R8=argc, R9=argv. Any missing,
+    // malformed or out-of-bounds ELF structure leaves ctx[952]=0 (SYS_clock_gettime).
+    let vdso_done = x64_new_label(a);
+    let env_loop = x64_new_label(a);
+    let aux_loop = x64_new_label(a);
+    let have_ehdr = x64_new_label(a);
+    let ph_loop = x64_new_label(a);
+    let ph_chk_dyn = x64_new_label(a);
+    let ph_next = x64_new_label(a);
+    let dyn_loop = x64_new_label(a);
+    let dyn_next = x64_new_label(a);
+    let dyn_done = x64_new_label(a);
+    let sym_loop = x64_new_label(a);
+    let sym_next = x64_new_label(a);
+
+    // Scratch [RSP+0..88]: ehdr, load_bias, load_end, dyn_vaddr, dyn_filesz,
+    // hash_vaddr, strtab_vaddr, symtab_vaddr, strsz, syment, have_load.
+    x64_sub_ri(a, true, RSP, 96);
+    x64_xor_rr(a, false, RAX, RAX);
+    for off in 12 { x64_mov_mr(a, true, RSP, (off as i32) * 8, RAX); }
+
+    x64_cmp_ri(a, true, R8, 0);
+    x64_jcc(a, CC_L, vdso_done);
+    x64_cmp_ri(a, true, R8, 1048576);
+    x64_jcc(a, CC_A, vdso_done);
+    // RSI = argv + (argc + 1) * 8 = envp
+    x64_lea_disp(a, RAX, R8, 1);
+    x64_shift_imm(a, true, 4, RAX, 3);
+    x64_mov_rr(a, true, RSI, R9);
+    x64_add_rr(a, true, RSI, RAX);
+
+    // Skip envp[] up to 65536 pointers until NULL.
+    x64_mov_ri32(a, RCX, 65536);
+    x64_bind(a, env_loop);
+    x64_mov_rm(a, true, RAX, RSI, 0);
+    x64_add_ri(a, true, RSI, 8);
+    x64_test_rr(a, true, RAX, RAX);
+    let env_end = x64_new_label(a);
+    x64_jcc(a, CC_E, env_end);
+    x64_sub_ri(a, true, RCX, 1);
+    x64_jcc(a, CC_NE, env_loop);
+    x64_jmp(a, vdso_done);
+
+    // Walk auxv[] (type, val) pairs up to 256 entries for AT_SYSINFO_EHDR (33).
+    x64_bind(a, env_end);
+    x64_mov_ri32(a, RCX, 256);
+    x64_bind(a, aux_loop);
+    x64_mov_rm(a, true, RAX, RSI, 0);
+    x64_mov_rm(a, true, RDX, RSI, 8);
+    x64_add_ri(a, true, RSI, 16);
+    x64_test_rr(a, true, RAX, RAX);
+    x64_jcc(a, CC_E, vdso_done);
+    x64_cmp_ri(a, true, RAX, 33);
+    x64_jcc(a, CC_E, have_ehdr);
+    x64_sub_ri(a, true, RCX, 1);
+    x64_jcc(a, CC_NE, aux_loop);
+    x64_jmp(a, vdso_done);
+
+    // Validate Elf64_Ehdr at RDX (ehdr).
+    x64_bind(a, have_ehdr);
+    x64_test_rr(a, true, RDX, RDX);
+    x64_jcc(a, CC_E, vdso_done);
+    x64_mov_mr(a, true, RSP, 0, RDX);    // ehdr
+    x64_mov_rm(a, false, RAX, RDX, 0);
+    x64_cmp_ri(a, false, RAX, 0x464c457f); // "\x7fELF"
+    x64_jcc(a, CC_NE, vdso_done);
+    x64_load_disp8_zx(a, RAX, RDX, 4);
+    x64_cmp_ri(a, false, RAX, 2);        // ELFCLASS64
+    x64_jcc(a, CC_NE, vdso_done);
+    x64_load_disp8_zx(a, RAX, RDX, 5);
+    x64_cmp_ri(a, false, RAX, 1);        // ELFDATA2LSB
+    x64_jcc(a, CC_NE, vdso_done);
+    x64_load_disp16_zx(a, RAX, RDX, 54);
+    x64_cmp_ri(a, false, RAX, 56);       // e_phentsize == 56
+    x64_jcc(a, CC_NE, vdso_done);
+    x64_mov_rm(a, true, RSI, RDX, 32);   // e_phoff
+    x64_cmp_ri(a, true, RSI, 64);
+    x64_jcc(a, CC_B, vdso_done);
+    x64_cmp_ri(a, true, RSI, 4096);
+    x64_jcc(a, CC_A, vdso_done);
+    x64_load_disp16_zx(a, RCX, RDX, 56); // e_phnum
+    x64_cmp_ri(a, false, RCX, 1);
+    x64_jcc(a, CC_B, vdso_done);
+    x64_cmp_ri(a, false, RCX, 32);
+    x64_jcc(a, CC_A, vdso_done);
+    x64_add_rr(a, true, RSI, RDX);       // ph = ehdr + e_phoff
+
+    // Scan program headers for PT_LOAD(p_offset==0) and PT_DYNAMIC.
+    x64_bind(a, ph_loop);
+    x64_mov_rm(a, false, RAX, RSI, 0);   // p_type
+    x64_cmp_ri(a, false, RAX, 1);        // PT_LOAD
+    x64_jcc(a, CC_NE, ph_chk_dyn);
+    x64_mov_rm(a, true, RAX, RSI, 8);    // p_offset
+    x64_test_rr(a, true, RAX, RAX);
+    x64_jcc(a, CC_NE, ph_next);
+    x64_mov_rm(a, true, R8, RSI, 32);    // p_filesz
+    x64_cmp_ri(a, true, R8, 64);
+    x64_jcc(a, CC_B, vdso_done);
+    x64_cmp_ri(a, true, R8, 1048576);
+    x64_jcc(a, CC_A, vdso_done);
+    x64_mov_rm(a, true, RAX, RSP, 0);    // ehdr
+    x64_mov_rr(a, true, R9, RAX);
+    x64_add_rr(a, true, R9, R8);         // load_end = ehdr + p_filesz
+    x64_jcc(a, CC_B, vdso_done);         // overflow check
+    x64_mov_rm(a, true, R10, RSI, 16);   // p_vaddr
+    x64_sub_rr(a, true, RAX, R10);       // load_bias = ehdr - p_vaddr
+    x64_mov_mr(a, true, RSP, 8, RAX);
+    x64_mov_mr(a, true, RSP, 16, R9);
+    x64_mov_ri32(a, RAX, 1);
+    x64_mov_mr(a, true, RSP, 80, RAX);   // have_load = 1
+    x64_jmp(a, ph_next);
+
+    x64_bind(a, ph_chk_dyn);
+    x64_cmp_ri(a, false, RAX, 2);        // PT_DYNAMIC
+    x64_jcc(a, CC_NE, ph_next);
+    x64_mov_rm(a, true, RAX, RSI, 16);   // p_vaddr
+    x64_mov_rm(a, true, R8, RSI, 32);    // p_filesz
+    x64_cmp_ri(a, true, R8, 16);
+    x64_jcc(a, CC_B, vdso_done);
+    x64_cmp_ri(a, true, R8, 65536);
+    x64_jcc(a, CC_A, vdso_done);
+    x64_mov_mr(a, true, RSP, 24, RAX);
+    x64_mov_mr(a, true, RSP, 32, R8);
+
+    x64_bind(a, ph_next);
+    x64_add_ri(a, true, RSI, 56);
+    x64_sub_ri(a, true, RCX, 1);
+    x64_jcc(a, CC_NE, ph_loop);
+
+    // Verify PT_LOAD + PT_DYNAMIC found and dyn range is within [ehdr, load_end].
+    x64_mov_rm(a, true, RAX, RSP, 80);
+    x64_test_rr(a, true, RAX, RAX);
+    x64_jcc(a, CC_E, vdso_done);
+    x64_mov_rm(a, true, R12, RSP, 0);    // R12 = ehdr
+    x64_mov_rm(a, true, RBP, RSP, 8);    // RBP = load_bias
+    x64_mov_rm(a, true, R13, RSP, 16);   // R13 = load_end
+    x64_mov_rm(a, true, RSI, RSP, 24);   // dyn_vaddr
+    x64_mov_rm(a, true, RDX, RSP, 32);   // dyn_filesz
+    x64_test_rr(a, true, RDX, RDX);
+    x64_jcc(a, CC_E, vdso_done);
+    x64_add_rr(a, true, RSI, RBP);       // dyn = dyn_vaddr + load_bias
+    x64_cmp_rr(a, true, RSI, R12);
+    x64_jcc(a, CC_B, vdso_done);
+    x64_cmp_rr(a, true, RSI, R13);
+    x64_jcc(a, CC_AE, vdso_done);
+    x64_mov_rr(a, true, RAX, R13);
+    x64_sub_rr(a, true, RAX, RSI);
+    x64_cmp_rr(a, true, RAX, RDX);
+    x64_jcc(a, CC_B, vdso_done);
+
+    // Scan PT_DYNAMIC entries (capped at 128).
+    x64_mov_rr(a, true, RCX, RDX);
+    x64_shift_imm(a, true, 5, RCX, 4);   // dyn_filesz / 16
+    x64_cmp_ri(a, true, RCX, 128);
+    let dyn_cap_ok = x64_new_label(a);
+    x64_jcc(a, CC_BE, dyn_cap_ok);
+    x64_mov_ri32(a, RCX, 128);
+    x64_bind(a, dyn_cap_ok);
+
+    x64_bind(a, dyn_loop);
+    x64_mov_rm(a, true, RAX, RSI, 0);    // d_tag
+    x64_mov_rm(a, true, RDX, RSI, 8);    // d_val
+    x64_test_rr(a, true, RAX, RAX);
+    x64_jcc(a, CC_E, dyn_done);
+    let not_hash = x64_new_label(a);
+    let not_strtab = x64_new_label(a);
+    let not_symtab = x64_new_label(a);
+    let not_strsz = x64_new_label(a);
+    x64_cmp_ri(a, true, RAX, 4);         // DT_HASH
+    x64_jcc(a, CC_NE, not_hash);
+    x64_mov_mr(a, true, RSP, 40, RDX);
+    x64_jmp(a, dyn_next);
+    x64_bind(a, not_hash);
+    x64_cmp_ri(a, true, RAX, 5);         // DT_STRTAB
+    x64_jcc(a, CC_NE, not_strtab);
+    x64_mov_mr(a, true, RSP, 48, RDX);
+    x64_jmp(a, dyn_next);
+    x64_bind(a, not_strtab);
+    x64_cmp_ri(a, true, RAX, 6);         // DT_SYMTAB
+    x64_jcc(a, CC_NE, not_symtab);
+    x64_mov_mr(a, true, RSP, 56, RDX);
+    x64_jmp(a, dyn_next);
+    x64_bind(a, not_symtab);
+    x64_cmp_ri(a, true, RAX, 10);        // DT_STRSZ
+    x64_jcc(a, CC_NE, not_strsz);
+    x64_mov_mr(a, true, RSP, 64, RDX);
+    x64_jmp(a, dyn_next);
+    x64_bind(a, not_strsz);
+    x64_cmp_ri(a, true, RAX, 11);        // DT_SYMENT
+    x64_jcc(a, CC_NE, dyn_next);
+    x64_mov_mr(a, true, RSP, 72, RDX);
+
+    x64_bind(a, dyn_next);
+    x64_add_ri(a, true, RSI, 16);
+    x64_sub_ri(a, true, RCX, 1);
+    x64_jcc(a, CC_NE, dyn_loop);
+
+    // Validate DT_HASH, DT_STRTAB, DT_SYMTAB, DT_STRSZ, DT_SYMENT == 24.
+    x64_bind(a, dyn_done);
+    x64_mov_rm(a, true, RAX, RSP, 72);
+    x64_cmp_ri(a, true, RAX, 24);
+    x64_jcc(a, CC_NE, vdso_done);
+    x64_mov_rm(a, true, R11, RSP, 64);   // R11 = strsz
+    x64_cmp_ri(a, true, R11, 21);
+    x64_jcc(a, CC_B, vdso_done);
+    x64_cmp_ri(a, true, R11, 65536);
+    x64_jcc(a, CC_A, vdso_done);
+    x64_mov_rm(a, true, R8, RSP, 40);    // hash_vaddr
+    x64_mov_rm(a, true, R9, RSP, 48);    // strtab_vaddr
+    x64_mov_rm(a, true, R10, RSP, 56);   // symtab_vaddr
+    x64_test_rr(a, true, R8, R8);
+    x64_jcc(a, CC_E, vdso_done);
+    x64_test_rr(a, true, R9, R9);
+    x64_jcc(a, CC_E, vdso_done);
+    x64_test_rr(a, true, R10, R10);
+    x64_jcc(a, CC_E, vdso_done);
+    x64_add_rr(a, true, R8, RBP);        // R8 = hash_addr
+    x64_add_rr(a, true, R9, RBP);        // R9 = strtab_addr
+    x64_add_rr(a, true, R10, RBP);       // R10 = symtab_addr
+    // Overflow-safe bounds checks against [ehdr=R12, load_end=R13].
+    x64_cmp_rr(a, true, R8, R12);  x64_jcc(a, CC_B, vdso_done);
+    x64_cmp_rr(a, true, R8, R13);  x64_jcc(a, CC_AE, vdso_done);
+    x64_mov_rr(a, true, RAX, R13); x64_sub_rr(a, true, RAX, R8);
+    x64_cmp_ri(a, true, RAX, 8);   x64_jcc(a, CC_B, vdso_done);
+    x64_cmp_rr(a, true, R9, R12);  x64_jcc(a, CC_B, vdso_done);
+    x64_cmp_rr(a, true, R9, R13);  x64_jcc(a, CC_AE, vdso_done);
+    x64_mov_rr(a, true, RAX, R13); x64_sub_rr(a, true, RAX, R9);
+    x64_cmp_rr(a, true, RAX, R11); x64_jcc(a, CC_B, vdso_done);
+    x64_cmp_rr(a, true, R10, R12); x64_jcc(a, CC_B, vdso_done);
+    x64_cmp_rr(a, true, R10, R13); x64_jcc(a, CC_AE, vdso_done);
+    x64_mov_rm(a, false, RCX, R8, 4);    // nchain = *(u32*)(hash_addr + 4)
+    x64_cmp_ri(a, false, RCX, 1);  x64_jcc(a, CC_B, vdso_done);
+    x64_cmp_ri(a, false, RCX, 256); x64_jcc(a, CC_A, vdso_done);
+    x64_mov_rr(a, true, RAX, RCX);
+    x64_mov_ri32(a, RDX, 24);
+    x64_imul_rr(a, true, RAX, RDX);      // nchain * 24 <= 6144
+    x64_mov_rr(a, true, RDX, R13);
+    x64_sub_rr(a, true, RDX, R10);
+    x64_cmp_rr(a, true, RDX, RAX);
+    x64_jcc(a, CC_B, vdso_done);
+
+    // Search symtab[0..nchain-1] for "__vdso_clock_gettime\0" (21 bytes).
+    x64_mov_rr(a, true, RSI, R10);
+    x64_bind(a, sym_loop);
+    x64_load_disp16_zx(a, RAX, RSI, 6);  // st_shndx
+    x64_test_rr(a, false, RAX, RAX);
+    x64_jcc(a, CC_E, sym_next);
+    x64_mov_rm(a, true, RDX, RSI, 8);    // st_value
+    x64_test_rr(a, true, RDX, RDX);
+    x64_jcc(a, CC_E, sym_next);
+    x64_mov_rm(a, false, RAX, RSI, 0);   // st_name (u32 zero-extended)
+    x64_lea_disp(a, RDI, RAX, 21);
+    x64_cmp_rr(a, true, RDI, R11);       // st_name + 21 <= strsz
+    x64_jcc(a, CC_A, sym_next);
+    x64_add_rr(a, true, RAX, R9);        // name ptr = strtab_addr + st_name
+    x64_mov_rm(a, true, RDI, RAX, 0);
+    x64_mov_ri64(a, RBX, 0x635f6f7364765f5f); // "__vdso_c"
+    x64_cmp_rr(a, true, RDI, RBX);
+    x64_jcc(a, CC_NE, sym_next);
+    x64_mov_rm(a, true, RDI, RAX, 8);
+    x64_mov_ri64(a, RBX, 0x7465675f6b636f6c); // "lock_get"
+    x64_cmp_rr(a, true, RDI, RBX);
+    x64_jcc(a, CC_NE, sym_next);
+    x64_mov_rm(a, false, RDI, RAX, 16);
+    x64_cmp_ri(a, false, RDI, 0x656d6974);    // "time"
+    x64_jcc(a, CC_NE, sym_next);
+    x64_load_disp8_zx(a, RDI, RAX, 20);
+    x64_test_rr(a, false, RDI, RDI);          // '\0'
+    x64_jcc(a, CC_NE, sym_next);
+    // Found! Verify target fn_addr = st_value + load_bias lies in [ehdr, load_end).
+    x64_add_rr(a, true, RDX, RBP);
+    x64_cmp_rr(a, true, RDX, R12);
+    x64_jcc(a, CC_B, vdso_done);
+    x64_cmp_rr(a, true, RDX, R13);
+    x64_jcc(a, CC_AE, vdso_done);
+    x64_mov_mr(a, true, R15, 952, RDX);
+    x64_jmp(a, vdso_done);
+
+    x64_bind(a, sym_next);
+    x64_add_ri(a, true, RSI, 24);
+    x64_sub_ri(a, true, RCX, 1);
+    x64_jcc(a, CC_NE, sym_loop);
+
+    x64_bind(a, vdso_done);
+    x64_add_ri(a, true, RSP, 96);
+
     x64_xor_rr(a, false, RAX, RAX);
     a.code.append([0x0f, 0xa2]); // cpuid leaf 0 -> max leaf in EAX
     x64_mov_rr(a, false, R8, RAX);
@@ -59,8 +356,42 @@ fn dd_probe_crypto(a: X64Asm&) {
     x64_mov_mr(a, true, R15, 1008, RAX);
 
     x64_bind(a, done);
+    // Pre-allocate and pre-fault the per-worker 64 KiB anonymous scratch buffer
+    // for dd_file_equal at startup so warm requests never pay minor page faults
+    // on their first full-file check while keeping the buffer L2-cache/DTLB hot.
+    // Leave ctx[1000] = 0 on failure so dd_file_equal still retries lazily and
+    // propagates -errno if called.
+    let no_premap = x64_new_label(a);
+    let touch_loop = x64_new_label(a);
+    x64_xor_rr(a, false, RDI, RDI);               // addr = NULL
+    x64_mov_ri32(a, RSI, 65536);                  // len = 64 KiB
+    x64_mov_ri32(a, RDX, 3);                      // PROT_READ | PROT_WRITE
+    x64_mov_ri32(a, R10, 0x22);                   // MAP_PRIVATE | MAP_ANONYMOUS
+    x64_mov_ri64(a, R8, 0xffffffffffffffff);      // fd = -1
+    x64_xor_rr(a, false, R9, R9);                 // offset = 0
+    x64_mov_ri32(a, RAX, 9);                      // SYS_mmap
+    x64_syscall(a);
+    x64_cmp_ri(a, true, RAX, -4095);
+    x64_jcc(a, CC_AE, no_premap);
+    x64_mov_mr(a, true, R15, 1000, RAX);
+    x64_mov_rr(a, true, RDI, RAX);
+    x64_mov_ri32(a, RCX, 16);                     // 16 * 4096 = 64 KiB
+    x64_xor_rr(a, false, RAX, RAX);
+    x64_bind(a, touch_loop);
+    x64_store_disp8(a, RDI, 0, RAX);
+    x64_add_ri(a, true, RDI, 4096);
+    x64_sub_ri(a, true, RCX, 1);
+    x64_jcc(a, CC_NE, touch_loop);
+    x64_bind(a, no_premap);
+    x64_pop(a, R13);
+    x64_pop(a, R12);
+    x64_pop(a, R11);
+    x64_pop(a, R10);
     x64_pop(a, R9);
     x64_pop(a, R8);
+    x64_pop(a, RSI);
+    x64_pop(a, RDI);
+    x64_pop(a, RBP);
     x64_pop(a, RBX);
 }
 
@@ -272,9 +603,9 @@ fn dd_emit_ghash_slice(a: X64Asm&, use4: bool) {
 fn dd_fast_call(a: X64Asm&, name: const u8[:], fail: i64) {
     if name == "dd_file_equal" {
         // Exact B19 full-file equality + EOF check.
-        // Uses a per-worker lazily-mapped 256 KiB anonymous scratch buffer (ctx[1000])
-        // so CA bundles <= 256 KiB finish in one pread64 + 1B EOF probe with zero stack
-        // probing, plus CPUID-gated AVX2 64B/iter (SSE2 32B/iter fallback) compare.
+        // Uses a per-worker pre-mapped 64 KiB anonymous scratch buffer (ctx[1000])
+        // so full CA bundles stream in L2-cache/DTLB-hot 64 KiB chunks + 1B EOF probe,
+        // with CPUID-gated AVX2 256B/iter (SSE2 32B/iter fallback) compare.
         // Args: [RSP+24]=src, [RSP+16]=size, [RSP+8]=fd
         let einval = x64_new_label(a);
         let have_buf = x64_new_label(a);
@@ -310,7 +641,7 @@ fn dd_fast_call(a: X64Asm&, name: const u8[:], fail: i64) {
         x64_push(a, RBX);
         x64_push(a, RBP);
 
-        // Lazy-allocate per-worker 256 KiB anonymous scratch buffer in ctx[1000].
+        // Lazy-allocate per-worker 64 KiB anonymous scratch buffer in ctx[1000].
         x64_mov_rm(a, true, RBP, R15, 1000);
         x64_test_rr(a, true, RBP, RBP);
         x64_jcc(a, CC_NE, have_buf);
@@ -318,7 +649,7 @@ fn dd_fast_call(a: X64Asm&, name: const u8[:], fail: i64) {
         x64_push(a, R8);
         x64_push(a, R9);
         x64_xor_rr(a, false, RDI, RDI);     // addr = NULL
-        x64_mov_ri32(a, RSI, 262144);       // len = 256 KiB
+        x64_mov_ri32(a, RSI, 65536);        // len = 64 KiB
         x64_mov_ri32(a, RDX, 3);            // PROT_READ | PROT_WRITE
         x64_mov_ri32(a, R10, 0x22);         // MAP_PRIVATE | MAP_ANONYMOUS
         x64_mov_ri64(a, R8, 0xffffffffffffffff); // fd = -1
@@ -338,13 +669,13 @@ fn dd_fast_call(a: X64Asm&, name: const u8[:], fail: i64) {
 
         x64_bind(a, read_loop);
         x64_mov_rr(a, true, RBX, R9);
-        x64_cmp_ri(a, true, RBX, 262144);
+        x64_cmp_ri(a, true, RBX, 65536);
         x64_jcc(a, CC_LE, retry_read);
-        x64_mov_ri32(a, RBX, 262144);       // RBX = min(remaining, 262144)
+        x64_mov_ri32(a, RBX, 65536);        // RBX = min(remaining, 65536)
 
         x64_bind(a, retry_read);
-        x64_mov_rr(a, true, RSI, RBP);      // buf = cached 256 KiB scratch
-        x64_mov_rr(a, true, RDX, RBX);      // count = min(remaining, 262144)
+        x64_mov_rr(a, true, RSI, RBP);      // buf = cached 64 KiB scratch
+        x64_mov_rr(a, true, RDX, RBX);      // count = min(remaining, 65536)
         x64_mov_ri32(a, RAX, 17);           // SYS_pread64(fd=RDI, buf=RSI, count=RDX, offset=R10)
         x64_syscall(a);
         x64_cmp_ri(a, true, RAX, -4);       // EINTR
@@ -358,26 +689,60 @@ fn dd_fast_call(a: X64Asm&, name: const u8[:], fail: i64) {
 
         // Compare RBX bytes: [RSI] vs [R8], advancing RSI and R8.
         x64_mov_rr(a, true, RCX, RBX);
-        // CPUID-gated AVX2 128B/iter + 64B tail fast loop (bit 1 of ctx[1008]).
+        // CPUID-gated AVX2 256B/iter + 128B + 64B fast loop (bit 1 of ctx[1008]).
         x64_mov_rm(a, false, RAX, R15, 1008);
         x64_test_ri(a, false, RAX, 2);
         x64_jcc(a, CC_E, cmp32_loop);
+        let cmp_avx2_256 = x64_new_label(a);
         let cmp_avx2_64 = x64_new_label(a);
+        x64_cmp_ri(a, true, RCX, 256);
+        x64_jcc(a, CC_B, cmp_avx2);
+        x64_bind(a, cmp_avx2_256);
+        a.code.append([0xc5, 0xfe, 0x6f, 0x06]);             // vmovdqu ymm0, [rsi]
+        a.code.append([0xc4, 0xc1, 0x7d, 0x74, 0x00]);       // vpcmpeqb ymm0, ymm0, [r8]
+        a.code.append([0xc5, 0xfe, 0x6f, 0x56, 0x20]);       // vmovdqu ymm2, [rsi+32]
+        a.code.append([0xc4, 0xc1, 0x6d, 0x74, 0x50, 0x20]); // vpcmpeqb ymm2, ymm2, [r8+32]
+        a.code.append([0xc5, 0xfe, 0x6f, 0x66, 0x40]);       // vmovdqu ymm4, [rsi+64]
+        a.code.append([0xc4, 0xc1, 0x5d, 0x74, 0x60, 0x40]); // vpcmpeqb ymm4, ymm4, [r8+64]
+        a.code.append([0xc5, 0xfe, 0x6f, 0x76, 0x60]);       // vmovdqu ymm6, [rsi+96]
+        a.code.append([0xc4, 0xc1, 0x4d, 0x74, 0x70, 0x60]); // vpcmpeqb ymm6, ymm6, [r8+96]
+        a.code.append([0xc5, 0xfd, 0xdb, 0xc2]);             // vpand ymm0, ymm0, ymm2
+        a.code.append([0xc5, 0xdd, 0xdb, 0xe6]);             // vpand ymm4, ymm4, ymm6
+        a.code.append([0xc5, 0xfd, 0xdb, 0xc4]);             // vpand ymm0, ymm0, ymm4
+        x64_add_ri(a, true, RSI, 128);
+        x64_add_ri(a, true, R8, 128);
+        a.code.append([0xc5, 0xfe, 0x6f, 0x0e]);             // vmovdqu ymm1, [rsi]
+        a.code.append([0xc4, 0xc1, 0x75, 0x74, 0x08]);       // vpcmpeqb ymm1, ymm1, [r8]
+        a.code.append([0xc5, 0xfe, 0x6f, 0x56, 0x20]);       // vmovdqu ymm2, [rsi+32]
+        a.code.append([0xc4, 0xc1, 0x6d, 0x74, 0x50, 0x20]); // vpcmpeqb ymm2, ymm2, [r8+32]
+        a.code.append([0xc5, 0xfe, 0x6f, 0x66, 0x40]);       // vmovdqu ymm4, [rsi+64]
+        a.code.append([0xc4, 0xc1, 0x5d, 0x74, 0x60, 0x40]); // vpcmpeqb ymm4, ymm4, [r8+64]
+        a.code.append([0xc5, 0xfe, 0x6f, 0x76, 0x60]);       // vmovdqu ymm6, [rsi+96]
+        a.code.append([0xc4, 0xc1, 0x4d, 0x74, 0x70, 0x60]); // vpcmpeqb ymm6, ymm6, [r8+96]
+        a.code.append([0xc5, 0xf5, 0xdb, 0xca]);             // vpand ymm1, ymm1, ymm2
+        a.code.append([0xc5, 0xdd, 0xdb, 0xe6]);             // vpand ymm4, ymm4, ymm6
+        a.code.append([0xc5, 0xf5, 0xdb, 0xcc]);             // vpand ymm1, ymm1, ymm4
+        a.code.append([0xc5, 0xfd, 0xdb, 0xc1]);             // vpand ymm0, ymm0, ymm1
+        a.code.append([0xc5, 0xfd, 0xd7, 0xc0]);             // vpmovmskb eax, ymm0
+        x64_cmp_ri(a, false, RAX, -1);
+        x64_jcc(a, CC_NE, mismatch_vzero);
+        x64_add_ri(a, true, RSI, 128);
+        x64_add_ri(a, true, R8, 128);
+        x64_sub_ri(a, true, RCX, 256);
+        x64_cmp_ri(a, true, RCX, 256);
+        x64_jcc(a, CC_AE, cmp_avx2_256);
+
+        x64_bind(a, cmp_avx2);
         x64_cmp_ri(a, true, RCX, 128);
         x64_jcc(a, CC_B, cmp_avx2_64);
-        x64_bind(a, cmp_avx2);
         a.code.append([0xc5, 0xfe, 0x6f, 0x06]);             // vmovdqu ymm0, [rsi]
-        a.code.append([0xc4, 0xc1, 0x7e, 0x6f, 0x08]);       // vmovdqu ymm1, [r8]
-        a.code.append([0xc5, 0xfd, 0x74, 0xc1]);             // vpcmpeqb ymm0, ymm0, ymm1
+        a.code.append([0xc4, 0xc1, 0x7d, 0x74, 0x00]);       // vpcmpeqb ymm0, ymm0, [r8]
         a.code.append([0xc5, 0xfe, 0x6f, 0x56, 0x20]);       // vmovdqu ymm2, [rsi+32]
-        a.code.append([0xc4, 0xc1, 0x7e, 0x6f, 0x58, 0x20]); // vmovdqu ymm3, [r8+32]
-        a.code.append([0xc5, 0xed, 0x74, 0xd3]);             // vpcmpeqb ymm2, ymm2, ymm3
+        a.code.append([0xc4, 0xc1, 0x6d, 0x74, 0x50, 0x20]); // vpcmpeqb ymm2, ymm2, [r8+32]
         a.code.append([0xc5, 0xfe, 0x6f, 0x66, 0x40]);       // vmovdqu ymm4, [rsi+64]
-        a.code.append([0xc4, 0xc1, 0x7e, 0x6f, 0x68, 0x40]); // vmovdqu ymm5, [r8+64]
-        a.code.append([0xc5, 0xdd, 0x74, 0xe5]);             // vpcmpeqb ymm4, ymm4, ymm5
+        a.code.append([0xc4, 0xc1, 0x5d, 0x74, 0x60, 0x40]); // vpcmpeqb ymm4, ymm4, [r8+64]
         a.code.append([0xc5, 0xfe, 0x6f, 0x76, 0x60]);       // vmovdqu ymm6, [rsi+96]
-        a.code.append([0xc4, 0xc1, 0x7e, 0x6f, 0x78, 0x60]); // vmovdqu ymm7, [r8+96]
-        a.code.append([0xc5, 0xcd, 0x74, 0xf7]);             // vpcmpeqb ymm6, ymm6, ymm7
+        a.code.append([0xc4, 0xc1, 0x4d, 0x74, 0x70, 0x60]); // vpcmpeqb ymm6, ymm6, [r8+96]
         a.code.append([0xc5, 0xfd, 0xdb, 0xc2]);             // vpand ymm0, ymm0, ymm2
         a.code.append([0xc5, 0xdd, 0xdb, 0xe6]);             // vpand ymm4, ymm4, ymm6
         a.code.append([0xc5, 0xfd, 0xdb, 0xc4]);             // vpand ymm0, ymm0, ymm4
@@ -387,17 +752,13 @@ fn dd_fast_call(a: X64Asm&, name: const u8[:], fail: i64) {
         x64_add_ri(a, true, RSI, 128);
         x64_add_ri(a, true, R8, 128);
         x64_sub_ri(a, true, RCX, 128);
-        x64_cmp_ri(a, true, RCX, 128);
-        x64_jcc(a, CC_AE, cmp_avx2);
         x64_bind(a, cmp_avx2_64);
         x64_cmp_ri(a, true, RCX, 64);
         x64_jcc(a, CC_B, cmp_avx2_done);
         a.code.append([0xc5, 0xfe, 0x6f, 0x06]);
-        a.code.append([0xc4, 0xc1, 0x7e, 0x6f, 0x08]);
-        a.code.append([0xc5, 0xfd, 0x74, 0xc1]);
+        a.code.append([0xc4, 0xc1, 0x7d, 0x74, 0x00]);
         a.code.append([0xc5, 0xfe, 0x6f, 0x56, 0x20]);
-        a.code.append([0xc4, 0xc1, 0x7e, 0x6f, 0x58, 0x20]);
-        a.code.append([0xc5, 0xed, 0x74, 0xd3]);
+        a.code.append([0xc4, 0xc1, 0x6d, 0x74, 0x50, 0x20]);
         a.code.append([0xc5, 0xfd, 0xdb, 0xc2]);
         a.code.append([0xc5, 0xfd, 0xd7, 0xc0]);
         x64_cmp_ri(a, false, RAX, -1);
@@ -527,6 +888,18 @@ fn dd_fast_call(a: X64Asm&, name: const u8[:], fail: i64) {
         x64_mov_mr(a, true, RSP, 8, RAX);
 
         // Format decimal R10 (grant_fd >= 0) at [RSP+14..]
+        let fmt_general = x64_new_label(a);
+        let do_readlink = x64_new_label(a);
+        x64_cmp_ri(a, true, R10, 10);
+        x64_jcc(a, CC_AE, fmt_general);
+        x64_mov_rr(a, false, RAX, R10);
+        x64_add_ri(a, false, RAX, 48);
+        x64_store_disp8(a, RSP, 14, RAX);
+        x64_xor_rr(a, false, RAX, RAX);
+        x64_store_disp8(a, RSP, 15, RAX);
+        x64_jmp(a, do_readlink);
+
+        x64_bind(a, fmt_general);
         x64_mov_rr(a, true, RAX, R10);
         x64_mov_ri32(a, RCX, 14);
         x64_bind(a, fmt_len);
@@ -553,6 +926,7 @@ fn dd_fast_call(a: X64Asm&, name: const u8[:], fail: i64) {
         x64_jcc(a, CC_GE, fmt_dig);
 
         // SYS_readlink(link=RSP, buf=RSP+64, size=4096)
+        x64_bind(a, do_readlink);
         x64_mov_rr(a, true, RDI, RSP);
         x64_lea_disp(a, RSI, RSP, 64);
         x64_mov_ri32(a, RDX, 4096);
@@ -567,10 +941,39 @@ fn dd_fast_call(a: X64Asm&, name: const u8[:], fail: i64) {
         x64_cmp_ri(a, false, RAX, 47); // '/'
         x64_jcc(a, CC_NE, slow_pop);
 
-        // Compare R9 bytes: [RSP+64] vs [R8], rejecting backslash (92) to match normalize()
+        // Compare R9 bytes: [RSP+64] vs [R8], rejecting backslash (92) to match normalize().
+        // 8-byte SWAR loop + 1-byte tail; preserves R10 = grant_fd(0).
         x64_lea_disp(a, RSI, RSP, 64);
         x64_mov_rr(a, true, RDI, R8);
         x64_mov_rr(a, true, RCX, R9);
+        let cmp8_loop = x64_new_label(a);
+        let cmp1_chk = x64_new_label(a);
+        let cmp_done = x64_new_label(a);
+        x64_cmp_ri(a, true, RCX, 8);
+        x64_jcc(a, CC_B, cmp1_chk);
+        x64_mov_ri64(a, RBX, 0x5c5c5c5c5c5c5c5c);
+        x64_mov_ri64(a, R8, 0x0101010101010101);
+        x64_mov_ri64(a, R9, 0x8080808080808080);
+        x64_bind(a, cmp8_loop);
+        x64_mov_rm(a, true, RAX, RSI, 0);
+        x64_mov_rm(a, true, RDX, RDI, 0);
+        x64_cmp_rr(a, true, RAX, RDX);
+        x64_jcc(a, CC_NE, slow_pop);
+        x64_xor_rr(a, true, RAX, RBX);
+        x64_mov_rr(a, true, RDX, RAX);
+        x64_sub_rr(a, true, RDX, R8);
+        x64_alu_ri(a, true, 6, RAX, -1);     // ~v
+        x64_and_rr(a, true, RDX, RAX);
+        x64_test_rr(a, true, RDX, R9);
+        x64_jcc(a, CC_NE, slow_pop);
+        x64_add_ri(a, true, RSI, 8);
+        x64_add_ri(a, true, RDI, 8);
+        x64_sub_ri(a, true, RCX, 8);
+        x64_cmp_ri(a, true, RCX, 8);
+        x64_jcc(a, CC_AE, cmp8_loop);
+        x64_bind(a, cmp1_chk);
+        x64_test_rr(a, true, RCX, RCX);
+        x64_jcc(a, CC_E, cmp_done);
         x64_bind(a, cmp_loop);
         x64_load_disp8_zx(a, RAX, RSI, 0);
         x64_load_disp8_zx(a, RDX, RDI, 0);
@@ -582,6 +985,7 @@ fn dd_fast_call(a: X64Asm&, name: const u8[:], fail: i64) {
         x64_add_ri(a, true, RDI, 1);
         x64_sub_ri(a, true, RCX, 1);
         x64_jcc(a, CC_NE, cmp_loop);
+        x64_bind(a, cmp_done);
 
         // Exact grant_fd(0) match! openat2(grant_fd(0), ".", {0x90000, 0, 8}, 24)
         x64_mov_ri32(a, RAX, 46);           // ".\0"
@@ -622,10 +1026,134 @@ fn dd_fast_call(a: X64Asm&, name: const u8[:], fail: i64) {
         return;
     }
 
+    if name == "dd_gcm_init" {
+        // CPUID-gated AES-NI key expansion (AES-128 and AES-256) + H = AES_Enc(0^128).
+        // Constant-time hardware instructions; zeroizes all XMM registers before return.
+        // Args: [RSP+48]=key_ptr, [RSP+40]=key_len, [RSP+32]=rk_ptr, [RSP+24]=rk_len,
+        //       [RSP+16]=h_ptr, [RSP+8]=h_len
+        // Returns 1 on success, 0 if CPU lacks AES-NI+PCLMULQDQ+SSSE3 or key_len != 16,32.
+        let fallback = x64_new_label(a);
+        let aes256 = x64_new_label(a);
+        let do_h = x64_new_label(a);
+
+        // Runtime CPUID gate (bit 2: AES-NI + PCLMULQDQ + SSSE3).
+        x64_mov_rm(a, false, RAX, R15, 1008);
+        x64_test_ri(a, false, RAX, 4);
+        x64_jcc(a, CC_E, fallback);
+
+        x64_mov_rm(a, true, RCX, RSP, 40);  // key_len
+        x64_cmp_ri(a, true, RCX, 16);
+        let key_ok = x64_new_label(a);
+        x64_jcc(a, CC_E, key_ok);
+        x64_cmp_ri(a, true, RCX, 32);
+        x64_jcc(a, CC_NE, fallback);
+        x64_bind(a, key_ok);
+
+        x64_mov_rm(a, true, RAX, RSP, 24);  // rk_len
+        x64_cmp_ri(a, true, RAX, 240);
+        x64_jcc(a, CC_NE, fallback);
+        x64_mov_rm(a, true, RAX, RSP, 8);   // h_len
+        x64_cmp_ri(a, true, RAX, 16);
+        x64_jcc(a, CC_NE, fallback);
+
+        x64_mov_rm(a, true, RDI, RSP, 48);  // key_ptr
+        host_range(a, RDI, RCX, fail);
+        x64_add_rr(a, true, RDI, R12);
+
+        x64_mov_rm(a, true, R8, RSP, 32);   // rk_ptr
+        x64_mov_ri32(a, RDX, 240);
+        host_range(a, R8, RDX, fail);
+        x64_add_rr(a, true, R8, R12);
+
+        x64_mov_rm(a, true, R10, RSP, 16);  // h_ptr
+        x64_mov_ri32(a, RDX, 16);
+        host_range(a, R10, RDX, fail);
+        x64_add_rr(a, true, R10, R12);
+
+        x64_cmp_ri(a, true, RCX, 32);
+        x64_jcc(a, CC_E, aes256);
+
+        // AES-128 key schedule (10 rounds, 11 round keys = 176 bytes).
+        x64_movdqu_rm(a, 1, RDI, 0);
+        x64_movdqu_mr(a, R8, 0, 1);
+        let rcon128: u8[10] = [0x01, 0x02, 0x04, 0x08, 0x10, 0x20, 0x40, 0x80, 0x1b, 0x36];
+        for r in 10 {
+            x64_sse3a_op_imm(a, 0xdf, 2, 1, rcon128[r]); // aeskeygenassist xmm2, xmm1, rcon
+            x64_pshufd(a, 2, 2, 0xff);
+            x64_sse_op(a, 0x66, 0x6f, 3, 1);
+            x64_sse_shift_imm(a, 0x73, 7, 3, 4);         // pslldq xmm3, 4
+            x64_sse_op(a, 0x66, 0xef, 1, 3);
+            x64_sse_shift_imm(a, 0x73, 7, 3, 4);
+            x64_sse_op(a, 0x66, 0xef, 1, 3);
+            x64_sse_shift_imm(a, 0x73, 7, 3, 4);
+            x64_sse_op(a, 0x66, 0xef, 1, 3);
+            x64_sse_op(a, 0x66, 0xef, 1, 2);
+            x64_movdqu_mr(a, R8, ((r + 1) as i32) * 16, 1);
+        }
+        x64_mov_ri32(a, R9, 10);
+        x64_jmp(a, do_h);
+
+        // AES-256 key schedule (14 rounds, 15 round keys = 240 bytes).
+        x64_bind(a, aes256);
+        x64_movdqu_rm(a, 1, RDI, 0);
+        x64_movdqu_rm(a, 3, RDI, 16);
+        x64_movdqu_mr(a, R8, 0, 1);
+        x64_movdqu_mr(a, R8, 16, 3);
+        let rcon256: u8[7] = [0x01, 0x02, 0x04, 0x08, 0x10, 0x20, 0x40];
+        for i in 7 {
+            x64_sse3a_op_imm(a, 0xdf, 2, 3, rcon256[i]); // aeskeygenassist xmm2, xmm3, rcon
+            x64_pshufd(a, 2, 2, 0xff);
+            x64_sse_op(a, 0x66, 0x6f, 4, 1);
+            x64_sse_shift_imm(a, 0x73, 7, 4, 4);
+            x64_sse_op(a, 0x66, 0xef, 1, 4);
+            x64_sse_shift_imm(a, 0x73, 7, 4, 4);
+            x64_sse_op(a, 0x66, 0xef, 1, 4);
+            x64_sse_shift_imm(a, 0x73, 7, 4, 4);
+            x64_sse_op(a, 0x66, 0xef, 1, 4);
+            x64_sse_op(a, 0x66, 0xef, 1, 2);
+            x64_movdqu_mr(a, R8, (i as i32) * 32 + 32, 1);
+            if i < 6 {
+                x64_sse3a_op_imm(a, 0xdf, 2, 1, 0x00);   // aeskeygenassist xmm2, xmm1, 0
+                x64_pshufd(a, 2, 2, 0xaa);               // broadcast SubWord(X3)
+                x64_sse_op(a, 0x66, 0x6f, 4, 3);
+                x64_sse_shift_imm(a, 0x73, 7, 4, 4);
+                x64_sse_op(a, 0x66, 0xef, 3, 4);
+                x64_sse_shift_imm(a, 0x73, 7, 4, 4);
+                x64_sse_op(a, 0x66, 0xef, 3, 4);
+                x64_sse_shift_imm(a, 0x73, 7, 4, 4);
+                x64_sse_op(a, 0x66, 0xef, 3, 4);
+                x64_sse_op(a, 0x66, 0xef, 3, 2);
+                x64_movdqu_mr(a, R8, (i as i32) * 32 + 48, 3);
+            }
+        }
+        x64_mov_ri32(a, R9, 14);
+
+        // Compute H = AES_Enc(0^128) into [R10] using R8=rk_ptr, R9=rounds.
+        x64_bind(a, do_h);
+        x64_sse_op(a, 0x66, 0xef, 0, 0);
+        dd_emit_aes_block(a, 0, 5);
+        x64_movdqu_mr(a, R10, 0, 0);
+        // Zeroize all used XMM registers before returning.
+        for r in 6 { x64_sse_op(a, 0x66, 0xef, r as! u8, r as! u8); }
+        x64_mov_ri32(a, RAX, 1);
+        host_return(a, 6, true);
+
+        x64_bind(a, fallback);
+        x64_xor_rr(a, false, RAX, RAX);
+        host_return(a, 6, true);
+        return;
+    }
+
     if name == "dd_gcm_crypt" {
         // CPUID-gated AES-NI + PCLMULQDQ bulk AES-128/192/256-GCM.
-        // Args: [RSP+48]=hdr_ptr, [RSP+40]=hdr_len, [RSP+32]=aad_ptr,
-        //       [RSP+24]=aad_len, [RSP+16]=data_ptr, [RSP+8]=data_len
+        // Zero-copy key schedule, J0, and tag: reads g.aes.rk, g.h_be, j0, tag directly.
+        // Args: [RSP+104]=rk_ptr,   [RSP+96]=rk_len (240),
+        //       [RSP+88]=h_ptr,     [RSP+80]=h_len (16),
+        //       [RSP+72]=j0_ptr,    [RSP+64]=j0_len (16),
+        //       [RSP+56]=tag_ptr,   [RSP+48]=tag_len (1..16, must be 16 for encrypt),
+        //       [RSP+40]=aad_ptr,   [RSP+32]=aad_len,
+        //       [RSP+24]=data_ptr,  [RSP+16]=data_len,
+        //       [RSP+8]=flags ((rounds << 1) | encrypt)
         // Returns: 1 on success, 0 on decrypt auth failure (with data zeroed),
         //          -1 if CPU lacks AES-NI+PCLMULQDQ+SSSE3 (caller runs portable fallback).
         let unavail = x64_new_label(a);
@@ -642,77 +1170,101 @@ fn dd_fast_call(a: X64Asm&, name: const u8[:], fail: i64) {
         x64_test_ri(a, false, RAX, 4);
         x64_jcc(a, CC_E, unavail);
 
-        // Bounds-check all three guest slices before touching host memory.
-        x64_mov_rm(a, true, RDI, RSP, 48);  // hdr_ptr
-        x64_mov_rm(a, true, RCX, RSP, 40);  // hdr_len
-        x64_cmp_ri(a, true, RCX, 304);
-        x64_jcc(a, CC_B, unavail);
-        host_range(a, RDI, RCX, fail);
-        x64_add_rr(a, true, RDI, R12);      // RDI = host hdr_ptr
-
-        x64_mov_rm(a, true, RSI, RSP, 32);  // aad_ptr
-        x64_mov_rm(a, true, RDX, RSP, 24);  // aad_len
-        host_range(a, RSI, RDX, fail);
-        x64_add_rr(a, true, RSI, R12);      // RSI = host aad_ptr
-
-        x64_mov_rm(a, true, R8, RSP, 16);   // data_ptr
-        x64_mov_rm(a, true, R9, RSP, 8);    // data_len
-        host_range(a, R8, R9, fail);
-        x64_add_rr(a, true, R8, R12);       // R8 = host data_ptr
-
-        // Validate rounds in {10, 12, 14} and tag_bytes in [1, 16].
-        x64_load_disp8_zx(a, RAX, RDI, 288);
-        x64_cmp_ri(a, false, RAX, 10);
+        // Validate flags: (rounds << 1) | encrypt, rounds in {10, 12, 14}.
+        x64_mov_rm(a, true, RDX, RSP, 8);   // flags
+        x64_mov_rr(a, true, RAX, RDX);
+        x64_shift_imm(a, true, 5, RAX, 1);  // rounds = flags >> 1
+        x64_cmp_ri(a, true, RAX, 10);
         x64_jcc(a, CC_E, rounds_ok);
-        x64_cmp_ri(a, false, RAX, 12);
+        x64_cmp_ri(a, true, RAX, 12);
         x64_jcc(a, CC_E, rounds_ok);
-        x64_cmp_ri(a, false, RAX, 14);
+        x64_cmp_ri(a, true, RAX, 14);
         x64_jcc(a, CC_NE, unavail);
         x64_bind(a, rounds_ok);
-        x64_load_disp8_zx(a, RCX, RDI, 290); // tag_bytes
-        x64_cmp_ri(a, false, RCX, 1);
+
+        // Validate fixed slice lengths and tag_len (16 on encrypt, 1..16 on decrypt).
+        x64_mov_rm(a, true, RCX, RSP, 96);  // rk_len
+        x64_cmp_ri(a, true, RCX, 240);
+        x64_jcc(a, CC_NE, unavail);
+        x64_mov_rm(a, true, RCX, RSP, 80);  // h_len
+        x64_cmp_ri(a, true, RCX, 16);
+        x64_jcc(a, CC_NE, unavail);
+        x64_mov_rm(a, true, RCX, RSP, 64);  // j0_len
+        x64_cmp_ri(a, true, RCX, 16);
+        x64_jcc(a, CC_NE, unavail);
+        x64_mov_rm(a, true, RCX, RSP, 48);  // tag_len
+        x64_cmp_ri(a, true, RCX, 1);
         x64_jcc(a, CC_B, unavail);
-        x64_cmp_ri(a, false, RCX, 16);
+        x64_cmp_ri(a, true, RCX, 16);
         x64_jcc(a, CC_A, unavail);
+        x64_test_ri(a, false, RDX, 1);
+        let tag_len_ok = x64_new_label(a);
+        x64_jcc(a, CC_E, tag_len_ok);
+        x64_cmp_ri(a, true, RCX, 16);
+        x64_jcc(a, CC_NE, unavail);
+        x64_bind(a, tag_len_ok);
+
+        // Bounds-check all six guest slices before touching host memory.
+        x64_mov_rm(a, true, RDI, RSP, 104); // rk_ptr
+        x64_mov_ri32(a, RCX, 240);
+        host_range(a, RDI, RCX, fail);
+        x64_mov_rm(a, true, RDI, RSP, 88);  // h_ptr
+        x64_mov_ri32(a, RCX, 16);
+        host_range(a, RDI, RCX, fail);
+        x64_mov_rm(a, true, RDI, RSP, 72);  // j0_ptr
+        host_range(a, RDI, RCX, fail);
+        x64_mov_rm(a, true, RDI, RSP, 56);  // tag_ptr
+        x64_mov_rm(a, true, RCX, RSP, 48);  // tag_len
+        host_range(a, RDI, RCX, fail);
+        x64_mov_rm(a, true, RDI, RSP, 40);  // aad_ptr
+        x64_mov_rm(a, true, RCX, RSP, 32);  // aad_len
+        host_range(a, RDI, RCX, fail);
+        x64_mov_rm(a, true, RDI, RSP, 24);  // data_ptr
+        x64_mov_rm(a, true, RCX, RSP, 16);  // data_len
+        host_range(a, RDI, RCX, fail);
 
         let ro_bswap = x64_add_v128_rodata(a, 0x08090a0b0c0d0e0f, 0x0001020304050607);
         let ro_ctr_swap = x64_add_v128_rodata(a, 0x0706050403020100, 0x0c0d0e0f0b0a0908);
         let ro_inc1 = x64_add_v128_rodata(a, 0x0000000000000000, 0x0000000100000000);
         let ro_poly = x64_add_v128_rodata(a, 0x0000000000000001, 0xc200000000000000);
 
-        // Save RBX, RBP and set up 128-byte scratch frame at RBP.
+        // Save RBX, RBP and set up 160-byte scratch frame at RBP (+176 to original RSP).
         x64_push(a, RBX);
         x64_push(a, RBP);
-        x64_sub_ri(a, true, RSP, 128);
+        x64_sub_ri(a, true, RSP, 160);
         x64_mov_rr(a, true, RBP, RSP);
-        x64_mov_mr(a, true, RBP, 80, RSI);  // aad_ptr
-        x64_mov_mr(a, true, RBP, 88, RDX);  // aad_len
-        x64_mov_mr(a, true, RBP, 96, R8);   // data_ptr
-        x64_mov_mr(a, true, RBP, 104, R9);  // data_len
-        x64_mov_mr(a, true, RBP, 112, RDI); // hdr_ptr
-        x64_mov_mr(a, true, RBP, 120, RAX); // rounds
 
-        // Check mode ([hdr+289]): 1=encrypt, 0=decrypt.
-        x64_load_disp8_zx(a, RAX, RDI, 289);
-        x64_test_rr(a, false, RAX, RAX);
+        x64_mov_rm(a, true, RAX, RBP, 216); x64_add_rr(a, true, RAX, R12); x64_mov_mr(a, true, RBP, 80, RAX);  // aad_ptr
+        x64_mov_rm(a, true, RAX, RBP, 208);                                x64_mov_mr(a, true, RBP, 88, RAX);  // aad_len
+        x64_mov_rm(a, true, RAX, RBP, 200); x64_add_rr(a, true, RAX, R12); x64_mov_mr(a, true, RBP, 96, RAX);  // data_ptr
+        x64_mov_rm(a, true, RAX, RBP, 192);                                x64_mov_mr(a, true, RBP, 104, RAX); // data_len
+        x64_mov_rm(a, true, RAX, RBP, 280); x64_add_rr(a, true, RAX, R12); x64_mov_mr(a, true, RBP, 112, RAX); // rk_ptr
+        x64_mov_rm(a, true, RDX, RBP, 184);                                // flags
+        x64_mov_rr(a, true, RAX, RDX);      x64_shift_imm(a, true, 5, RAX, 1); x64_mov_mr(a, true, RBP, 120, RAX); // rounds
+        x64_mov_rm(a, true, RAX, RBP, 264); x64_add_rr(a, true, RAX, R12); x64_mov_mr(a, true, RBP, 128, RAX); // h_ptr
+        x64_mov_rm(a, true, RAX, RBP, 248); x64_add_rr(a, true, RAX, R12); x64_mov_mr(a, true, RBP, 136, RAX); // j0_ptr
+        x64_mov_rm(a, true, RAX, RBP, 232); x64_add_rr(a, true, RAX, R12); x64_mov_mr(a, true, RBP, 144, RAX); // tag_ptr
+        x64_mov_rm(a, true, RAX, RBP, 224);                                x64_mov_mr(a, true, RBP, 152, RAX); // tag_len
+
+        // Check encrypt bit (flags & 1): 1=encrypt, 0=decrypt.
+        x64_test_ri(a, false, RDX, 1);
         x64_jcc(a, CC_E, do_decrypt);
 
-        // ENCRYPT: CTR-encrypt data in place, then compute tag -> [hdr+272].
+        // ENCRYPT: CTR-encrypt data in place, then compute tag directly into [tag_ptr].
         x64_call(a, sub_ctr);
         x64_call(a, sub_tag);
-        x64_mov_rm(a, true, RDI, RBP, 112);
-        x64_movdqu_mr(a, RDI, 272, 0);
+        x64_mov_rm(a, true, RDI, RBP, 144); // tag_ptr
+        x64_movdqu_mr(a, RDI, 0, 0);
         x64_mov_ri32(a, RAX, 1);
         x64_jmp(a, finish_ret);
 
-        // DECRYPT: compute tag first, CT-compare tag_bytes, zero data on fail, else CTR-decrypt.
+        // DECRYPT: compute tag first, CT-compare tag_len bytes, zero data on fail, else CTR-decrypt.
         x64_bind(a, do_decrypt);
         x64_call(a, sub_tag);
         x64_movdqu_mr(a, RBP, 64, 0);       // computed tag at [RBP+64]
-        x64_mov_rm(a, true, RDI, RBP, 112); // hdr_ptr
-        x64_load_disp8_zx(a, RCX, RDI, 290); // tag_bytes
+        x64_mov_rm(a, true, RCX, RBP, 152); // tag_len
         x64_lea_disp(a, RSI, RBP, 64);
-        x64_lea_disp(a, R8, RDI, 272);      // expected tag
+        x64_mov_rm(a, true, R8, RBP, 144);  // expected tag_ptr
         x64_xor_rr(a, false, RAX, RAX);     // diff accumulator
         x64_bind(a, dec_cmp_loop);
         x64_load_disp8_zx(a, RDX, RSI, 0);
@@ -737,20 +1289,22 @@ fn dd_fast_call(a: X64Asm&, name: const u8[:], fail: i64) {
         x64_xor_rr(a, false, RAX, RAX);     // return 0
 
         x64_bind(a, finish_ret);
-        // Zeroize scratch frame (tag + partial-block keystream) and key/state XMM regs
+        // Zeroize scratch frame (tag + partial-block keystream + pointers) and key/state XMM regs
         for r in 16 { x64_sse_op(a, 0x66, 0xef, r as! u8, r as! u8); }
-        for off in 8 { x64_movdqu_mr(a, RBP, (off as i32) * 16, 0); }
-        x64_add_ri(a, true, RSP, 128);
+        for off in 10 { x64_movdqu_mr(a, RBP, (off as i32) * 16, 0); }
+        x64_add_ri(a, true, RSP, 160);
         x64_pop(a, RBP);
         x64_pop(a, RBX);
-        host_return(a, 6, true);
+        host_return(a, 13, true);
 
         x64_bind(a, unavail);
         x64_mov_ri64(a, RAX, 0xffffffffffffffff); // -1 -> portable fallback
-        host_return(a, 6, true);
+        host_return(a, 13, true);
 
-        // --- Subroutine: 4-way pipelined AES-NI CTR over data[0..data_len] ---
+        // --- Subroutine: 8-way + 4-way pipelined AES-NI CTR over data[0..data_len] ---
         x64_bind(a, sub_ctr);
+        let ctr8_loop = x64_new_label(a);
+        let ctr8_rnd = x64_new_label(a);
         let ctr4_loop = x64_new_label(a);
         let ctr4_rnd = x64_new_label(a);
         let ctr1_loop = x64_new_label(a);
@@ -762,22 +1316,65 @@ fn dd_fast_call(a: X64Asm&, name: const u8[:], fail: i64) {
         x64_mov_rm(a, true, RCX, RBP, 104); // data_len
         x64_test_rr(a, true, RCX, RCX);
         x64_jcc(a, CC_E, ctr_done);
-        x64_mov_rm(a, true, R8, RBP, 112);  // hdr_ptr (rk at +0, J0 at +256)
+        x64_mov_rm(a, true, R8, RBP, 112);  // rk_ptr
         x64_mov_rm(a, true, R9, RBP, 120);  // rounds
         x64_movdqu_rip(a, 15, ro_ctr_swap); // xmm15 = ctr_swap
         x64_movdqu_rip(a, 14, ro_inc1);     // xmm14 = inc1
-        x64_movdqu_rm(a, 4, R8, 256);       // xmm4 = J0
-        x64_sse38_op(a, 0x00, 4, 15);       // pshufb -> LE dword[3]
-        x64_sse_op(a, 0x66, 0xfe, 4, 14);   // paddd -> ctr = J0 + 1
+        x64_mov_rm(a, true, RAX, RBP, 136); // meta_ptr (J0 at +0)
+        x64_movdqu_rm(a, 13, RAX, 0);       // xmm13 = J0
+        x64_sse38_op(a, 0x00, 13, 15);      // pshufb -> LE dword[3]
+        x64_sse_op(a, 0x66, 0xfe, 13, 14);  // paddd -> ctr = J0 + 1
+
+        // 8-way loop (128 bytes per iteration, saturates AES-NI pipeline)
+        x64_bind(a, ctr8_loop);
+        x64_cmp_ri(a, true, RCX, 128);
+        x64_jcc(a, CC_B, ctr4_loop);
+        for b in 8 {
+            let r = b as! u8;
+            x64_sse_op(a, 0x66, 0x6f, r, 13);
+            x64_sse_op(a, 0x66, 0xfe, 13, 14);
+        }
+        for b in 8 { x64_sse38_op(a, 0x00, b as! u8, 15); }
+        x64_movdqu_rm(a, 12, R8, 0);
+        for b in 8 { x64_sse_op(a, 0x66, 0xef, b as! u8, 12); }
+        x64_lea_disp(a, RAX, R8, 16);
+        x64_lea_disp(a, RDX, R9, -1);
+        x64_bind(a, ctr8_rnd);
+        x64_movdqu_rm(a, 12, RAX, 0);
+        for b in 8 { x64_sse38_op(a, 0xdc, b as! u8, 12); }
+        x64_add_ri(a, true, RAX, 16);
+        x64_sub_ri(a, true, RDX, 1);
+        x64_jcc(a, CC_NE, ctr8_rnd);
+        x64_movdqu_rm(a, 12, RAX, 0);
+        for b in 8 { x64_sse38_op(a, 0xdd, b as! u8, 12); }
+        for b in 4 {
+            let r = b as! u8;
+            let t = (b + 8) as! u8;
+            let disp = (b as i32) * 16;
+            x64_movdqu_rm(a, t, RSI, disp);
+            x64_sse_op(a, 0x66, 0xef, r, t);
+            x64_movdqu_mr(a, RSI, disp, r);
+        }
+        for b in 4 {
+            let r = (b + 4) as! u8;
+            let t = (b + 8) as! u8;
+            let disp = ((b + 4) as i32) * 16;
+            x64_movdqu_rm(a, t, RSI, disp);
+            x64_sse_op(a, 0x66, 0xef, r, t);
+            x64_movdqu_mr(a, RSI, disp, r);
+        }
+        x64_add_ri(a, true, RSI, 128);
+        x64_sub_ri(a, true, RCX, 128);
+        x64_jmp(a, ctr8_loop);
 
         // 4-way loop (64 bytes per iteration)
         x64_bind(a, ctr4_loop);
         x64_cmp_ri(a, true, RCX, 64);
         x64_jcc(a, CC_B, ctr1_loop);
-        x64_sse_op(a, 0x66, 0x6f, 0, 4); x64_sse_op(a, 0x66, 0xfe, 4, 14);
-        x64_sse_op(a, 0x66, 0x6f, 1, 4); x64_sse_op(a, 0x66, 0xfe, 4, 14);
-        x64_sse_op(a, 0x66, 0x6f, 2, 4); x64_sse_op(a, 0x66, 0xfe, 4, 14);
-        x64_sse_op(a, 0x66, 0x6f, 3, 4); x64_sse_op(a, 0x66, 0xfe, 4, 14);
+        x64_sse_op(a, 0x66, 0x6f, 0, 13); x64_sse_op(a, 0x66, 0xfe, 13, 14);
+        x64_sse_op(a, 0x66, 0x6f, 1, 13); x64_sse_op(a, 0x66, 0xfe, 13, 14);
+        x64_sse_op(a, 0x66, 0x6f, 2, 13); x64_sse_op(a, 0x66, 0xfe, 13, 14);
+        x64_sse_op(a, 0x66, 0x6f, 3, 13); x64_sse_op(a, 0x66, 0xfe, 13, 14);
         x64_sse38_op(a, 0x00, 0, 15);
         x64_sse38_op(a, 0x00, 1, 15);
         x64_sse38_op(a, 0x00, 2, 15);
@@ -815,8 +1412,8 @@ fn dd_fast_call(a: X64Asm&, name: const u8[:], fail: i64) {
         x64_bind(a, ctr1_loop);
         x64_cmp_ri(a, true, RCX, 16);
         x64_jcc(a, CC_B, ctr_tail);
-        x64_sse_op(a, 0x66, 0x6f, 0, 4);
-        x64_sse_op(a, 0x66, 0xfe, 4, 14);
+        x64_sse_op(a, 0x66, 0x6f, 0, 13);
+        x64_sse_op(a, 0x66, 0xfe, 13, 14);
         x64_sse38_op(a, 0x00, 0, 15);
         dd_emit_aes_block(a, 0, 5);
         x64_movdqu_rm(a, 6, RSI, 0);
@@ -830,7 +1427,7 @@ fn dd_fast_call(a: X64Asm&, name: const u8[:], fail: i64) {
         x64_bind(a, ctr_tail);
         x64_test_rr(a, true, RCX, RCX);
         x64_jcc(a, CC_E, ctr_done);
-        x64_sse_op(a, 0x66, 0x6f, 0, 4);
+        x64_sse_op(a, 0x66, 0x6f, 0, 13);
         x64_sse38_op(a, 0x00, 0, 15);
         dd_emit_aes_block(a, 0, 5);
         x64_movdqu_mr(a, RBP, 64, 0);
@@ -852,13 +1449,14 @@ fn dd_fast_call(a: X64Asm&, name: const u8[:], fail: i64) {
         let skip_h4 = x64_new_label(a);
         let data_ghash_done = x64_new_label(a);
 
-        x64_mov_rm(a, true, R8, RBP, 112);  // hdr_ptr
+        x64_mov_rm(a, true, R8, RBP, 112);  // rk_ptr
         x64_mov_rm(a, true, R9, RBP, 120);  // rounds
         x64_movdqu_rip(a, 15, ro_bswap);    // xmm15 = full bswap
         x64_movdqu_rip(a, 14, ro_poly);     // xmm14 = poly
 
         // Pre-shift H1 = bswap(h_be) << 1 mod poly into xmm13
-        x64_movdqu_rm(a, 13, R8, 240);      // h_be
+        x64_mov_rm(a, true, RAX, RBP, 128); // h_ptr
+        x64_movdqu_rm(a, 13, RAX, 0);       // h_be
         x64_sse38_op(a, 0x00, 13, 15);      // bswap(h_be)
         x64_sse_op(a, 0x66, 0x6f, 1, 13);
         x64_sse_shift_imm(a, 0x72, 4, 1, 31); // psrad xmm1, 31
@@ -912,7 +1510,8 @@ fn dd_fast_call(a: X64Asm&, name: const u8[:], fail: i64) {
         // Byte-reverse GHASH result back to standard big-endian, XOR with AES_Enc(J0)
         x64_sse38_op(a, 0x00, 0, 15);
         x64_sse_op(a, 0x66, 0x6f, 8, 0);    // save GHASH in xmm8
-        x64_movdqu_rm(a, 0, R8, 256);       // load J0
+        x64_mov_rm(a, true, RAX, RBP, 136); // meta_ptr (J0 at +0)
+        x64_movdqu_rm(a, 0, RAX, 0);        // load J0
         dd_emit_aes_block(a, 0, 5);         // xmm0 = AES_Enc(J0)
         x64_sse_op(a, 0x66, 0xef, 0, 8);    // xmm0 = tag!
         x64_ret(a);

@@ -18,7 +18,7 @@ from instrument import (FRAME, TIMES, COUNTS, B15_FRAME, B15_COUNTS, B17_FRAME,
                         B18_FRAME, B18_TIMES, PRIOR_TIMES, check_record_paths)
 from instrument import PUBLIC_FRAME, PUBLIC_TIMES, DRIVER, DRIVER_FRAME, TLS_FRAME, TLS_TIMES
 import handshake_costs
-from b17 import B17, B18, B19, B20, BUILDS
+from b17 import B17, B18, B19, B20, B45, BUILDS
 from baseline import baseline
 from hotspots import driver_summary, work_summary
 from native import BUILD, build
@@ -173,7 +173,7 @@ def paired(directory, binary, keep, count, reply, costs, record_size, before, *,
                               historical=name == "before" and not revision,
                               b17=name == "before" and revision == B17,
                               b18=name == "before" and revision in (B18, B19, B20),
-                              host_match=name == "goose" or revision in (B19, B20),
+                              host_match=name == "goose" or revision in (B19, B20, B45),
                               public_verify=name == "goose" and revision == B19,
                               driver_costs=name == "goose" and driver_costs,
                               tls_costs=name == "goose" and tls_costs)
@@ -223,17 +223,17 @@ def paired(directory, binary, keep, count, reply, costs, record_size, before, *,
                     "plain_copy", "app_copy", "body_copy", "framing", "content", "open_aead", "to_reply")
             for name, rows in trace.items():
                 assert len(rows) == count
-                if name == "goose":
+                if name == "goose" or (name == "before" and revision == B45):
                     modes = {r["open_hw"] > 0 for r in rows}
                     assert len(modes) == 1, "mixed fused/split AEAD modes in cell"
                     mode = next(iter(modes))
                     if aead_mode is not None:
-                        if not aead_mode:
-                            aead_mode.append(mode)
+                        if name not in aead_mode:
+                            aead_mode[name] = mode
                         else:
-                            assert aead_mode[0] == mode, "mixed fused/split AEAD modes across report"
-                spans = (keys if name == "before" and revision not in (B18, B19, B20)
-                         else keys + ("open_tag", "open_ctr") if name == "before"
+                            assert aead_mode[name] == mode, "mixed fused/split AEAD modes across report"
+                spans = (keys if name == "before" and revision not in (B18, B19, B20, B45)
+                         else keys + ("open_tag", "open_ctr") if name == "before" and revision != B45
                          else keys + ("open_tag", "open_ctr", "open_hw"))
                 if name == "goose" and driver_costs:
                     print(name, "driver_us", *driver_summary(rows, clocks[name], keep))
@@ -284,11 +284,13 @@ def main():
                           help="evaluate P-256 0.9.5 against be2e630 and independent stock")
     controls.add_argument("--compare-b20", dest="revision", action="store_const", const=B20,
                           help="paired default 85f34d2 and independent stock")
+    controls.add_argument("--compare-b45", dest="revision", action="store_const", const=B45,
+                          help="paired goosew v2026.6-11 / wtime v0.18.4 control e5e40fe and independent stock")
     opts = parser.parse_args()
     if opts.tls_costs and not opts.driver_costs:
         parser.error("--tls-costs requires --driver-costs")
-    if opts.driver_costs and (opts.revision != B20 or not opts.costs or opts.count != 6 or opts.rounds != 3):
-        parser.error("--driver-costs needs --published --compare-b20 --costs --count 6 --rounds 3")
+    if opts.driver_costs and (opts.revision not in (B20, B45) or not opts.costs or opts.count != 6 or opts.rounds != 3):
+        parser.error("--driver-costs needs --published --compare-b20/--compare-b45 --costs --count 6 --rounds 3")
     if opts.revision and (opts.count % 6 or not opts.published or opts.borrow_records):
         parser.error("routed comparison needs --published, a multiple of six samples and no borrow experiment")
     if opts.compare_baseline and (opts.costs or opts.profile != "release" or opts.count % 6):
@@ -330,7 +332,7 @@ def main():
         trust = directory / "trust"
         trust.mkdir()
         (trust / "ca-certificates.crt").write_bytes(package()[2] + (directory / "ca.pem").read_bytes())
-        aead_mode = []
+        aead_mode = {}
         for index in range(opts.rounds):
             print(f"round={index+1} published={opts.published} instrumented={opts.costs} borrow={opts.borrow_records}", flush=True)
             for reply in (FIXED, LARGE):

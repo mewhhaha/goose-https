@@ -176,6 +176,7 @@ fn validate(s: trustsource::Snapshot&, key: u8[>..]&, verified: Verified&,
     // head is the only cache hit. Realm authorization above is never cached.
     if same(verified.head, owner.head) && signer == verified.signer[..] &&
        key[..] == bytes[..] && now >= s.loaded && now <= s.reuse_until {
+        s.checked_at = now;
         return trustsource::current(s, now);
     }
     let pin = bignum::sha256(bytes[..]);
@@ -189,6 +190,7 @@ fn validate(s: trustsource::Snapshot&, key: u8[>..]&, verified: Verified&,
     if !trustsource::parse_bundle(body[pos..], now, next) { return false; }
     let ready = time_ns() / 1000000000;
     if ready < now || !timely(owner.head.sample, ready) || !trustsource::current(next, ready) { return false; }
+    next.checked_at = ready;
     verified.signer.clear();
     verified.signer.append(signer);
     verified.head = owner.head;
