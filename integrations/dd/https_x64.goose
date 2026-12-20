@@ -2260,10 +2260,18 @@ fn dd_fast_call(a: X64Asm&, name: const u8[:], fail: i64) {
         x64_alu_rm(a, true, 0x3b, RSI, RSP, 200); // cmp rsi, rc_end
         x64_jcc(a, CC_B, round_loop);
 
-        // Zeroize stack scratch B[0..24] and spill slots before returning
+        // Zeroize stack scratch B[0..24], spill slots, and volatile working GPRs before returning
         x64_sse_op(a, 0x66, 0xef, 0, 0);
         for off in 14 { x64_movdqu_mr(a, RSP, (off as i32) * 16, 0); }
         x64_add_ri(a, true, RSP, 224);
+        x64_xor_rr(a, false, RCX, RCX);
+        x64_xor_rr(a, false, RDX, RDX);
+        x64_xor_rr(a, false, RSI, RSI);
+        x64_xor_rr(a, false, RDI, RDI);
+        x64_xor_rr(a, false, R8, R8);
+        x64_xor_rr(a, false, R9, R9);
+        x64_xor_rr(a, false, R10, R10);
+        x64_xor_rr(a, false, R11, R11);
         x64_pop(a, R14);
         x64_pop(a, R13);
         x64_pop(a, RBP);

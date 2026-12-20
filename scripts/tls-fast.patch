@@ -1676,7 +1676,7 @@
      var acc: u64 = 0;
      var bits = 0;
      var p = 0;
-@@ -163,33 +205,79 @@
+@@ -163,44 +205,92 @@
  }
  
  // SampleNTT (Algorithm 7): a matrix entry from SHAKE128(rho || j || i).
@@ -1750,6 +1750,14 @@
 -    m.append(s);
 -    m.push(b);
 -    let bytes = shake(256, m, 64 * eta);
+-    for i in 256 {
+-        var x: u32 = 0;
+-        var y: u32 = 0;
+-        for j in eta {
+-            let p = 2 * i * eta + j;
+-            let q = 2 * i * eta + eta + j;
+-            x += (bytes[p / 8] >> (p % 8)) & 1;
+-            y += (bytes[q / 8] >> (q % 8)) & 1;
 +    var st = shake_init(256);
 +    sha3_update(st, s);
 +    let b1: u8[1] = [b];
@@ -1765,12 +1773,26 @@
 +            f[4 * i + 2] = mlkem_csub(((d >> 8) & 3) + MLKEM_Q - ((d >> 10) & 3));
 +            f[4 * i + 3] = mlkem_csub(((d >> 12) & 3) + MLKEM_Q - ((d >> 14) & 3));
 +        }
-+        return;
-+    }
-     for i in 256 {
-         var x: u32 = 0;
-         var y: u32 = 0;
-@@ -319,6 +407,43 @@
++    } else {
++        for i in 256 {
++            var x: u32 = 0;
++            var y: u32 = 0;
++            for j in eta {
++                let p = 2 * i * eta + j;
++                let q = 2 * i * eta + eta + j;
++                x += (bytes[p / 8] >> (p % 8)) & 1;
++                y += (bytes[q / 8] >> (q % 8)) & 1;
++            }
++            f[i] = mlkem_csub(x + MLKEM_Q - y);
+         }
+-        f[i] = mlkem_csub(x + MLKEM_Q - y);
+     }
++    for i in 192 { bytes[i] = 0; }
++    for i in 25 { st.a[i] = 0; }
+ }
+ 
+ // The matrix A (or its transpose) in the NTT domain: k * k polynomials.
+@@ -319,6 +409,43 @@
      return m;
  }
  
@@ -1814,7 +1836,7 @@
  // The keys of a 64-byte seed d || z (ML-KEM.KeyGen_internal, Algorithm
  // 16): the encapsulation key, and the expanded decapsulation key.
  fn mlkem_keys_from_seed(k: i64, seed: const u8[:]) -> u8[>..], u8[>..] {
-@@ -371,7 +496,7 @@
+@@ -371,7 +498,7 @@
  fn mlkem_encaps(k: i64, ek: const u8[:]) -> u8[>..], u8[>..], bool {
      var m: u8[32] = [0; 32];
      entropy::random_bytes(m);
@@ -1823,7 +1845,7 @@
  }
  
  // ML-KEM.Decaps (Algorithm 18) from the expanded key dk: the shared
-@@ -403,8 +528,160 @@
+@@ -403,8 +530,160 @@
      return out, true;
  }
  

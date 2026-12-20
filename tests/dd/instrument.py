@@ -180,6 +180,7 @@ def stage(build, *, reparse, borrow=False, public_verify=False, driver_costs=Fal
                   ("let n, rc = linux::read_at(file,", "trust_io")],
         "worker_http": [("if !ddhost::trust(mode, lease)", "trust_read"),
                         ("var c = https::Client", "init_client"),
+                        ("if !lease.enabled { ddtcp::release(lease, c); https::reset_retired(c); }", "init_client"),
                         ("https::start_pool(", "start"),
                         ("var content = coding::Content", "content_setup")],
         "https": [("tls::client_start(", "hello"),
@@ -363,7 +364,10 @@ def stage(build, *, reparse, borrow=False, public_verify=False, driver_costs=Fal
     text = text.replace(select, "    let readers = clock_ns();\n" + select)
     tcp.write_text(text.replace("return receive(", "costs::reader_setup += clock_ns() - readers; return receive("))
     worker = build / "bench_worker.goose"
-    text = worker.read_text().replace("import std;", "import std;\nimport costs;")
+    text = worker.read_text().replace("import std;", "import std;\nimport os;\nimport costs;")
+    init_line, = (line for line in text.splitlines() if line.strip() == "var c = https::Client {};")
+    text = surround(text, init_line, "    let init_tick = clock_ns();",
+                    "    costs::init_client += clock_ns() - init_tick;")
     line, = (line for line in text.splitlines() if line.strip().startswith("if !sb.sock { flush_stdout(); }"))
     worker.write_text(surround(text, line, "", "costs::report();"))
     if driver_costs:

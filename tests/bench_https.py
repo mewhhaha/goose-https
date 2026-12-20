@@ -235,8 +235,8 @@ def main():
         binary = BUILD / f"bench_worker-tcp-{opts.profile}{suffix}"
     else:
         binary = build(opts.profile, "bench_worker", public_verify=opts.public_verify)
-    g_sha = sha256(binary.read_bytes()).hexdigest()[:12]
-    s_sha = sha256(stock_bin.read_bytes()).hexdigest()[:12]
+    g_sha = sha256(binary.read_bytes()).hexdigest()
+    s_sha = sha256(stock_bin.read_bytes()).hexdigest()
     with tempfile.TemporaryDirectory() as tmp:
         directory = Path(tmp)
         certificates(directory)

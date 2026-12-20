@@ -137,15 +137,23 @@ def summarize(path, *, require_work=False, require_driver=False, require_tls=Fal
                 assert f" records={1 if size == '3B' else 5} " in line
         for arm in ("before", "goose"):
             counts = [line for line in group if line.startswith(arm+" counts ")]
-            for line, (size, mode) in zip(counts, CELLS, strict=True):
-                count = {k:float(v) for k,v in (field.split("=") for field in line.split()[2:])}
+            entries = [line for line in group if line.startswith(arm+" median_us ")]
+            for cline, mline, cell in zip(counts, entries, CELLS, strict=True):
+                size, mode = cell
+                count = {k:float(v) for k,v in (field.split("=") for field in cline.split()[2:])}
+                row = {k:float(v) for k,v in (field.split("=") for field in mline.split()[2:])}
                 assert count["ca_checks"] == count["cv_checks"] == int(mode == "fresh")
-                assert count["cert_parses"] in (2 * int(mode == "fresh"), 5 * int(mode == "fresh"))
+                # Bind expected certificate-parse count and AEAD record schema strictly
+                # to the arm and revision: historical B17-B20 controls and archived
+                # reports use 5*fresh parses + split open_tag/open_ctr; current
+                # candidates with the open_hw schema use 2*fresh parses + fused open_hw.
+                current_schema = (arm == "goose" and "open_hw" in row)
+                if arm == "before":
+                    assert "open_hw" not in row
+                expected_parses = (2 if current_schema else 5) * int(mode == "fresh")
+                assert count["cert_parses"] == expected_parses
                 assert count["app_records"] == (1 if size == "3B" else 5)
                 assert count["body_bytes"] == (3 if size == "3B" else 65536)
-            entries = [line for line in group if line.startswith(arm+" median_us ")]
-            for line, cell in zip(entries, CELLS, strict=True):
-                row = {k:float(v) for k,v in (field.split("=") for field in line.split()[2:])}
                 assert all(math.isfinite(v) and v >= 0 for v in row.values())
                 assert row["trust_read"] > 0 and row["open_aead"] > 0
                 assert (row["chain_sig"] > 0) == (row["cert_verify"] > 0) == (cell[1] == "fresh")
@@ -161,10 +169,9 @@ def summarize(path, *, require_work=False, require_driver=False, require_tls=Fal
                     for phase in ("ca", "cv"):
                         for suffix in suffixes:
                             assert (row[phase+"_"+suffix] > 0) == (cell[1] == "fresh")
-                if "open_hw" in row:
-                    fused = 0 < row["open_hw"] <= row["open_aead"] and row["open_tag"] == 0 and row["open_ctr"] == 0
-                    split = row["open_hw"] == 0 and 0 < row["open_tag"] <= row["open_aead"] and 0 < row["open_ctr"] <= row["open_aead"]
-                    assert fused or split
+                if current_schema:
+                    assert 0 < row["open_hw"] <= row["open_aead"]
+                    assert row["open_tag"] == 0 and row["open_ctr"] == 0
                 elif arm == "goose" or commit in (B18, B19, B20):
                     # Component medians need not sum to the median total.
                     assert 0 < row["open_tag"] <= row["open_aead"]
