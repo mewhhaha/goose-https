@@ -31,17 +31,20 @@ root struct Client {
     persistent: bool = false,
     peer_deadline: i64 = 0,
     port: i64 = 0,
+    roots_gen: i64 = 0,
     upload_left: i64 = 0,
     response: http1::Decoder = http1::Decoder {},
     capture_head: bool = false,
     wire_head: u8[>..] = [],
     pending: u8[>..] = [],
+    app_buf: u8[>..] = [],
     cfg: tls::ClientConfig = tls::client_config("", ""),
     conn: tls::Conn = tls::new_conn(false, 0),
 }
 
 fn finish(c: Client&, state: i64, out: u8[>..]&) -> i64 {
     c.pending.clear();
+    c.app_buf.clear();
     if state < 0 { c.response.body.clear(); }
     tls::close(c.conn, out);
     if !c.conn.wiped { tls::wipe(c.conn); }
@@ -86,14 +89,15 @@ fn begin(c: Client&, host: const u8[:], roots_der: const u8[:], method: const u8
 // and still verifies the peer and path on every handshake.
 fn start_pool(c: Client&, host: const u8[:], port: i64, roots: const x509::CertPool&,
               method: const u8[:], target: const u8[:], fields: const u8[:], body: const u8[:],
-              out: u8[>..]&, advertise_codings: bool = false, persistent: bool = false) -> i64 {
+              out: u8[>..]&, advertise_codings: bool = false, persistent: bool = false,
+              roots_gen: i64 = 0) -> i64 {
     if c.state != NEW { return c.state; }
     if !http1::encode(method, host, port, target, fields, body, c.pending, advertise_codings, persistent) {
         return finish(c, BAD_REQUEST, out);
     }
     c.port = port;
     c.persistent = persistent;
-    return begin_pool(c, host, roots, method, out);
+    return begin_pool(c, host, roots, method, out, roots_gen);
 }
 
 // The host must independently check the route, owner, trust generation,
@@ -140,10 +144,11 @@ fn retire(c: Client&, alert: u8[>..]&) {
 fn reset_retired(c: Client&) {
     if c.state == NEW { return; }
     assert(c.conn.wiped && !c.streaming);
-    c.conn = tls::new_conn(false, 0);
+    tls::reset_client_conn(c.conn, 0);
     c.wire_head.clear();
-    c.response = http1::Decoder {};
+    http1::reset(c.response);
     c.pending.clear();
+    c.app_buf.clear();
     c.state = NEW;
 }
 
@@ -154,7 +159,7 @@ fn again(c: Client&, host: const u8[:], port: i64, method: const u8[:], target: 
         return finish(c, BAD_REQUEST, out);
     }
     c.wire_head.clear();
-    c.response = http1::Decoder {};
+    http1::reset(c.response);
     c.response.head = method == "HEAD";
     if !tls::send(c.conn, c.pending[..], out) { return finish(c, TLS_ERROR, out); }
     c.pending.clear();
@@ -163,10 +168,11 @@ fn again(c: Client&, host: const u8[:], port: i64, method: const u8[:], target: 
 }
 
 fn begin_pool(c: Client&, host: const u8[:], roots: const x509::CertPool&, method: const u8[:],
-              out: u8[>..]&) -> i64 {
+              out: u8[>..]&, roots_gen: i64 = 0) -> i64 {
     if x509::pool_len(roots) == 0 { return finish(c, BAD_ROOTS, out); }
-    c.cfg = tls::client_config_pool(host, roots);
-    c.cfg.min_version = tls::VERSION_TLS13;
+    let need_copy = roots_gen <= 0 || roots_gen != c.roots_gen || x509::pool_len(c.cfg.roots) == 0;
+    tls::client_config_reuse(c.cfg, host, roots, need_copy);
+    if need_copy { c.roots_gen = if roots_gen > 0 { roots_gen } else { 0 }; }
     tls::add_alpn(c.cfg.alpn, "http/1.1");
     c.response.head = method == "HEAD";
     tls::client_start(c.conn, c.cfg, out);
@@ -202,10 +208,10 @@ fn feed(c: Client&, input: const u8[:], out: u8[>..]&) -> i64 {
     if c.streaming && (input.len > MAX_BATCH || c.response.body.len > 0) {
         return finish(c, STREAM_ERROR, out);
     }
-    var app: u8[>..] = [];
-    if tls::client_feed(c.conn, c.cfg, input, out, app) != 0 { return finish(c, TLS_ERROR, out); }
+    c.app_buf.clear();
+    if tls::client_feed(c.conn, c.cfg, input, out, c.app_buf) != 0 { return finish(c, TLS_ERROR, out); }
     if c.state == HANDSHAKE {
-        if app.len != 0 { return finish(c, BAD_RESPONSE, out); }
+        if c.app_buf.len != 0 { return finish(c, BAD_RESPONSE, out); }
         if tls::connected(c.conn) {
             if !tls::peer_verified(c.conn) || (c.conn.alpn.len > 0 && c.conn.alpn[..] != "http/1.1") ||
                !tls::send(c.conn, c.pending[..], out) { return finish(c, TLS_ERROR, out); }
@@ -214,7 +220,7 @@ fn feed(c: Client&, input: const u8[:], out: u8[>..]&) -> i64 {
             c.state = if c.upload_left > 0 { UPLOADING } else { READING };
         }
     } else {
-        let phase = http1::feed_capture(c.response, app[..], c.wire_head, c.capture_head);
+        let phase = http1::feed_capture(c.response, c.app_buf[..], c.wire_head, c.capture_head);
         if c.state == UPLOADING && c.response.status >= 200 { c.state = READING; }
         if phase == http1::FAILED { return finish(c, BAD_RESPONSE, out); }
         if phase == http1::DONE {

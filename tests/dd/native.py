@@ -20,11 +20,22 @@ def install_file_equal(tree):
     # Register only in the trusted worker linker, beside the Linux bindings.
     backend = tree / "src/aot/x64_process.goose"
     runner = tree / "src/aot/support/runner.goose"
+    codegen = tree / "src/aot/x64_codegen.goose"
     source = backend.read_text()
     marker = 'name == "wt_ctl" ||'
     if source.count(marker) != 1 or "dd_file_equal" in source:
         raise ValueError("review private DD file ABI")
-    backend.write_text(source.replace(marker, marker+' name == "dd_file_equal" ||'))
+    fast_marker = "    if slices == 0 { gl_fast_call(a, name, fail); }"
+    if source.count(fast_marker) != 1:
+        raise ValueError("review private DD fast-call hook")
+    source = source.replace(marker, marker + ' name == "dd_file_equal" || name == "dd_gcm_crypt" || name == "dd_p256_mul" || name == "dd_p256_shamir" || name == "dd_sha256_blocks" || name == "dd_sha512_blocks" || name == "dd_x25519" ||')
+    source = source.replace(fast_marker, fast_marker + "\n    if slices == 0 { dd_fast_call(a, name, fail); }")
+    backend.write_text(source + "\n" + (ROOT / "integrations/dd/https_x64.goose").read_text())
+    cg_text = codegen.read_text()
+    probe_marker = "    gl_probe_fma(a);"
+    if cg_text.count(probe_marker) != 1:
+        raise ValueError("review private DD CPUID probe hook")
+    codegen.write_text(cg_text.replace(probe_marker, probe_marker + "\n    dd_probe_crypto(a);"))
     with runner.open("ab") as stream:
         stream.write((ROOT / "integrations/dd/file_equal.inc").read_bytes())
 
@@ -40,6 +51,63 @@ def enable_file_equal(path):
     }""") + '\nextern fn file_equal(data: const u8[:], fd: i64) -> i64 = "dd_file_equal";\n')
 
 
+def enable_gcm_hw(path):
+    text = path.read_text()
+    marker = "    // OPTIONAL_GCM_HW"
+    if text.count(marker) != 1:
+        raise ValueError("review gcm hw stage")
+    path.write_text(text.replace(marker, """    var hdr: u8[304] = [0; 304];
+    hdr[..240].move_from(g.aes.rk);
+    hdr[240..256].move_from(g.h_be);
+    hdr[256..272].move_from(j0);
+    if !encrypt { hdr[272..272 + tag.len].move_from(tag); }
+    hdr[288] = g.aes.rounds as! u8;
+    hdr[289] = if encrypt { 1 } else { 0 };
+    hdr[290] = tag.len as! u8;
+    let rc = dd_gcm_crypt(hdr, aad, data);
+    if rc == 1 && encrypt { tag[..16].move_from(hdr[272..288]); }
+    return rc;""") + '\nextern fn dd_gcm_crypt(hdr: u8[:], aad: const u8[:], data: u8[:]) -> i64 = "dd_gcm_crypt";\n')
+
+
+def enable_p256_mul(path):
+    text = path.read_text()
+    marker = "    // OPTIONAL_P256_MUL"
+    smarker = "    // OPTIONAL_P256_SHAMIR"
+    if text.count(marker) != 1 or text.count(smarker) != 1:
+        raise ValueError("review p256 mul stage")
+    text = text.replace(marker, """    return dd_p256_mul(a.w, b.w, out.w) == 1;""")
+    text = text.replace(smarker, """    return dd_p256_shamir(wnaf, g_tbl, q_pt, out_xz) == 1;""")
+    path.write_text(text +
+                    '\nextern fn dd_p256_mul(a: const u64[:], b: const u64[:], out: u64[:]) -> i64 = "dd_p256_mul";\n'
+                    'extern fn dd_p256_shamir(wnaf: const i8[:], g_tbl: const u64[:], q_pt: const u64[:], out_xz: u64[:]) -> i64 = "dd_p256_shamir";\n')
+
+
+def enable_sha_hw(build_dir):
+    p256 = build_dir / "sha256.goose"
+    t256 = p256.read_text()
+    m256 = "    // OPTIONAL_SHA256_HW"
+    if t256.count(m256) != 1:
+        raise ValueError("review sha256 hw stage")
+    p256.write_text(t256.replace(m256, """    return dd_sha256_blocks(s.h, data, SHA256_K) == 1;""") +
+                    '\nextern fn dd_sha256_blocks(h: u32[:], data: const u8[:], k: const u32[:]) -> i64 = "dd_sha256_blocks";\n')
+    p512 = build_dir / "sha512.goose"
+    t512 = p512.read_text()
+    m512 = "    // OPTIONAL_SHA512_HW"
+    if t512.count(m512) != 1:
+        raise ValueError("review sha512 hw stage")
+    p512.write_text(t512.replace(m512, """    return dd_sha512_blocks(s.h, data, SHA512_K) == 1;""") +
+                    '\nextern fn dd_sha512_blocks(h: u64[:], data: const u8[:], k: const u64[:]) -> i64 = "dd_sha512_blocks";\n')
+
+
+def enable_x25519_hw(path):
+    text = path.read_text()
+    marker = "    // OPTIONAL_X25519_HW"
+    if text.count(marker) != 1:
+        raise ValueError("review x25519 hw stage")
+    path.write_text(text.replace(marker, """    return dd_x25519(scalar, point, out) == 1;""") +
+                    '\nextern fn dd_x25519(scalar: const u8[:], point: const u8[:], out: u8[:]) -> i64 = "dd_x25519";\n')
+
+
 def linker(stage, opt, *, probe=False, bindings=None, large=False):
     # Use the same support build as goose-linux. The release wtime-aot
     # bootstraps this private linker but cannot resolve wt_socket itself.
@@ -52,7 +120,12 @@ def linker(stage, opt, *, probe=False, bindings=None, large=False):
         runner = stage / "src/aot/support/runner.goose"
         source = runner.read_text()
         marker = 'export fn wt_socket(op: i64, fd: i64, arg: i64, ptr: i64, size: i64) -> i64 {\n'
-        if source.count(marker) != 1 or "op == 16" in source.split(marker)[1].split("export fn")[0]:
+        # 0.18.4 reserves 16 for a resolver. Keep it unreachable from the
+        # private TCP_NODELAY probe. Do not mask an ABI change.
+        if source.count(marker) != 1:
+            raise ValueError("review socket entry")
+        socket = source.split(marker)[1].split("export fn")[0]
+        if "op == 16" not in socket or any(f"op == {op}" in socket for op in (18, 19)):
             raise ValueError("wt_socket ABI changed, review the private probe")
         bridge = (ROOT / "tests/dd/nodelay_runner.inc").read_text()
         runner.write_text(source.replace(marker, marker + bridge))
@@ -93,6 +166,10 @@ def build(profile, name="worker", *, costs=False, control=None, cuts=False, publ
     stage_worker(session=name in ("dd_serial", "dd_managed"),
                  managed=name == "dd_managed", pool=name == "dd_pool", original_json=original_json)
     enable_file_equal(BUILD / "trust.goose")
+    enable_gcm_hw(BUILD / "gcm.goose")
+    enable_p256_mul(BUILD / "p256_verify.goose")
+    enable_sha_hw(BUILD)
+    enable_x25519_hw(BUILD / "x25519.goose")
     for package in ("goose-linux", "goose-codecs"):
         vendor = ROOT / "vendor" / package
         subprocess.run(["sha256sum", "-c", "SHA256SUMS"], cwd=vendor, check=True)
@@ -110,11 +187,11 @@ def build(profile, name="worker", *, costs=False, control=None, cuts=False, publ
         shutil.copyfile(ROOT / "tests/dd/nodelay.goose", BUILD / "nodelay.goose")
         tcp = BUILD / "worker_tcp.goose"
         text = tcp.read_text()
-        marker = '    var buf: u8[18437]'
+        marker = '    let want_rx: i64 ='
         if text.count(marker) != 1:
             raise ValueError("missing benchmark socket hook")
         tcp.write_text(text.replace("import std;", "import std;\nimport nodelay;")
-                       .replace(marker, "    probe::check(fd);\n" + marker))
+                       .replace(marker, "    if !reused { probe::check(fd); }\n" + marker))
     source = BUILD / (name + ".goose")
     shutil.copyfile(ROOT / "tests/dd" / source.name, source)
     binary = BUILD / f"{name}-tcp-{profile}"
@@ -163,15 +240,14 @@ def build(profile, name="worker", *, costs=False, control=None, cuts=False, publ
     opt = "-O0" if profile == "fast" else "-O2"
     native = ["--baseline"] if profile == "fast" else []
     start = perf_counter()
-    subprocess.run([GOOSEW, source, "--wasm-outline", "--target", "wasm-direct", "--no-daemon",
+    subprocess.run([GOOSEW, source, "--target", "wasm-direct", "--no-daemon",
                     "--wasm-memory64", "--wasm-max-pages", "65535", opt, "-o", module],
                    cwd=BUILD, check=True)
     middle = perf_counter()
     with tempfile.TemporaryDirectory(dir=BUILD) as tmp:
         def bindings(tree):
-            if name in ("dd_pool", "dd_managed"):
-                import affinity
-                affinity.install(tree)
+            import affinity
+            affinity.install(tree)
             install_file_equal(tree)
         driver = linker(Path(tmp), opt, probe=probe, bindings=bindings)
         linked = perf_counter()

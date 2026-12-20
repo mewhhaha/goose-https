@@ -37,3 +37,29 @@ fn cancel(pid: i64) -> i64 {
 // Use only in a standalone command that exits after shutdown. The runner
 // blocks SIGINT/SIGTERM for this thread. Closing the fd does not undo that.
 extern fn shutdown_fd() -> i64 = "wt_shutdown_fd";
+
+// Only for a dedicated single-threaded process which owns its complete
+// child tree, has no SIGCHLD children of its own and does not exec.
+// Install before spawning. After joining a dead supervisor, wait for
+// its adopted descendants to exit via PR_SET_PDEATHSIG. A live adopted
+// child yields zero. -ECHILD proves the adopted set is empty.
+extern fn adopt_descendants() -> i64 = "gl_adopt";
+extern fn reap_adopted() -> i64 = "gl_reap_adopted";
+
+// Call adopt_descendants before creating any launcher. Only one
+// unreceived supply may exist in the whole family at a time.
+// Private SOCK_SEQPACKET from fork_worker only. The clean launcher
+// supplies a sibling to its parent. It returns -1 in the launcher and
+// the new endpoint in the sibling. Only the parent may receive and join.
+// One request and one receive per supply. Never share the control fd.
+// Only after joining a lost launcher and closing its control socket.
+// Join the returned PID once if positive. Zero means no transfer.
+extern fn abandoned_worker() -> i64 = "gl_abandoned";
+extern fn supply_worker(fd: i64) -> i64 = "gl_supply";
+extern fn receive_channel(fd: i64) -> i64 = "gl_receive";
+
+fn receive_worker(fd: i64) -> i64, i64 {
+    let result = receive_channel(fd);
+    if result < 0 { return result,-1; }
+    return result >> 32, result & 0xffffffff;
+}

@@ -6,7 +6,16 @@ import os;
 import binary;
 import worker_host;
 
-fn mode(out: u8[>..]&) { arg(7, out); }
+var cached_mode: u8[>..] = [];
+var cached_mode_ok: bool = false;
+
+fn mode(out: u8[>..]&) {
+    if !cached_mode_ok {
+        arg(7, cached_mode);
+        cached_mode_ok = true;
+    }
+    out.append(cached_mode[..]);
+}
 
 fn exact(dst: u8[>..]&, n: i64) -> bool {
     if n == 0 { return true; }

@@ -169,7 +169,7 @@ def main():
     source = BUILD/"verify_provider.goose"
     shutil.copyfile(Path(__file__).with_suffix(".goose"), source)
     module = source.with_suffix(".wasm")
-    subprocess.run([GOOSEW, source, "--wasm-outline", "--target", "wasm-direct", "--no-daemon",
+    subprocess.run([GOOSEW, source, "--target", "wasm-direct", "--no-daemon",
                     "--wasm-memory64", "--wasm-max-pages", "65535", opt, "-o", module], check=True)
     with tempfile.TemporaryDirectory(dir=BUILD) as tmp:
         work = Path(tmp)

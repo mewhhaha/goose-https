@@ -257,6 +257,24 @@ struct Decoder {
     body: u8[>..] = [],
 }
 
+fn reset(d: Decoder&) {
+    d.status = 0;
+    d.headers.clear();
+    d.head = false;
+    d.cleartext = false;
+    d.http10 = false;
+    d.phase = STATUS;
+    d.line.clear();
+    d.cr = false;
+    d.meta = 0;
+    d.remaining = -1;
+    d.chunked = false;
+    d.retire = false;
+    d.received = 0;
+    d.limit = MAX_BODY;
+    d.body.clear();
+}
+
 fn trim_ows(s: const u8[:]) -> const u8[:] {
     var a: i64 = 0;
     var b = s.len;
@@ -361,6 +379,38 @@ fn feed_capture(d: Decoder&, data: const u8[:], wire: u8[>..]&, capture: bool) -
             if d.remaining == 0 { d.phase = if d.phase == FIXED { DONE } else { CHUNK_END }; }
             continue;
         }
+        if d.cr {
+            let c = data[i];
+            i += 1;
+            d.meta += 1;
+            if d.meta > MAX_META { d.phase = FAILED; break; }
+            if capture && (d.phase == STATUS || d.phase == FIELDS) {
+                if wire.len >= MAX_META { d.phase = FAILED; break; }
+                wire.push(c);
+            }
+            d.cr = false;
+            if c != '\n' || !parse_line(d, d.line[..]) { d.phase = FAILED; break; }
+            d.line.clear();
+            continue;
+        }
+        // Scan ahead to the next CR or LF while honoring MAX_META and MAX_LINE.
+        let start = i;
+        var cap = min(data.len - start, MAX_META - d.meta);
+        let line_room = MAX_LINE - d.line.len;
+        if cap > line_room + 1 { cap = line_room + 1; }
+        let limit = start + cap;
+        while i < limit && data[i] != '\r' && data[i] != '\n' { i += 1; }
+        let span = i - start;
+        if span > 0 {
+            if d.line.len + span > MAX_LINE { d.phase = FAILED; break; }
+            d.meta += span;
+            if capture && (d.phase == STATUS || d.phase == FIELDS) {
+                if wire.len + span > MAX_META { d.phase = FAILED; break; }
+                wire.append(data[start..i]);
+            }
+            d.line.append(data[start..i]);
+        }
+        if i >= data.len { break; }
         let c = data[i];
         i += 1;
         d.meta += 1;
@@ -369,11 +419,7 @@ fn feed_capture(d: Decoder&, data: const u8[:], wire: u8[>..]&, capture: bool) -
             if wire.len >= MAX_META { d.phase = FAILED; break; }
             wire.push(c);
         }
-        if d.cr {
-            d.cr = false;
-            if c != '\n' || !parse_line(d, d.line[..]) { d.phase = FAILED; break; }
-            d.line.clear();
-        } else if c == '\r' { d.cr = true; }
+        if c == '\r' { d.cr = true; }
         else if c == '\n' || d.line.len == MAX_LINE { d.phase = FAILED; break; }
         else { d.line.push(c); }
     }

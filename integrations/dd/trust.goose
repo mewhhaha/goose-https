@@ -189,22 +189,25 @@ fn select_source(directory: u8[>..]&, leaf: u8[>..]&, installed: bool,
     return true;
 }
 
+var scratch_dir: u8[>..] = [];
+var scratch_leaf: u8[>..] = [];
+
 fn acquire(s: Snapshot&, key: u8[>..]&, explicit_dir: const u8[:], installed: bool,
            layout: const u8[:], etc: const u8[:]) -> bool {
-    var directory: u8[>..] = [];
-    var leaf: u8[>..] = [];
+    scratch_dir.clear();
+    scratch_leaf.clear();
     var pem: u8[>..] = [];
     if explicit_dir.len > 4095 || etc.len > 4095 ||
-       !select_source(directory, leaf, installed, explicit_dir, layout, etc) ||
-       directory.len > 4095 { return false; }
-    let path_len = directory.len;
+       !select_source(scratch_dir, scratch_leaf, installed, explicit_dir, layout, etc) ||
+       scratch_dir.len > 4095 { return false; }
+    let path_len = scratch_dir.len;
     // Paths contain no NUL. Delimit the exact source before its bytes.
-    directory.push(0);
-    directory.append(leaf[..]);
-    directory.push(0);
-    let split = directory.len;
-    let candidate = s.installed == installed && key.len > split && key[..split] == directory[..];
-    if !read_source(directory[..path_len], leaf[..], pem, if candidate { key[split..] } else { "" }) {
+    scratch_dir.push(0);
+    scratch_dir.append(scratch_leaf[..]);
+    scratch_dir.push(0);
+    let split = scratch_dir.len;
+    let candidate = s.installed == installed && key.len > split && key[..split] == scratch_dir[..];
+    if !read_source(scratch_dir[..path_len], scratch_leaf[..], pem, if candidate { key[split..] } else { "" }) {
         return false;
     }
     let now = time_ns() / 1000000000;
@@ -220,7 +223,7 @@ fn acquire(s: Snapshot&, key: u8[>..]&, explicit_dir: const u8[:], installed: bo
     if !parse_bundle(pem[..], now, next) || !current(next, time_ns() / 1000000000) { return false; }
     // One serial owner. No call out to consumers until publication.
     key.clear();
-    key.append(directory[..]);
+    key.append(scratch_dir[..]);
     key.append(pem[..]);
     s = copy(next);
     return true;

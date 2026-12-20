@@ -26,3 +26,27 @@ export fn dd_file_equal(src: i64, size: i64, fd: i64) -> i64 {
     if eof < 0 { return eof; }
     return if eof == 0 { 1 } else { 0 };
 }
+
+export fn dd_gcm_crypt(hp: i64, hl: i64, ap: i64, al: i64, dp: i64, dl: i64) -> i64 {
+    return -1;
+}
+
+export fn dd_p256_mul(ap: i64, al: i64, bp: i64, bl: i64, op: i64, ol: i64) -> i64 {
+    return 0;
+}
+
+export fn dd_p256_shamir(wp: i64, wl: i64, gp: i64, gl: i64, qp: i64, ql: i64, op: i64, ol: i64) -> i64 {
+    return 0;
+}
+
+export fn dd_sha256_blocks(hp: i64, hl: i64, dp: i64, dl: i64, kp: i64, kl: i64) -> i64 {
+    return 0;
+}
+
+export fn dd_sha512_blocks(hp: i64, hl: i64, dp: i64, dl: i64, kp: i64, kl: i64) -> i64 {
+    return 0;
+}
+
+export fn dd_x25519(sp: i64, sl: i64, pp: i64, pl: i64, op: i64, ol: i64) -> i64 {
+    return 0;
+}

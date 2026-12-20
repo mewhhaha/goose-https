@@ -51,7 +51,7 @@ def prepare():
     # Reuse public bytes within one hybrid ClientHello. Keep the verification
     # patch separate so the benchmark can compare the upstream share builder.
     for patch in ("explicit-roots.patch", "share-public.patch", "x25519-return.patch",
-                  "verification-inputs.patch", "gcm-tag-size.patch"):
+                  "verification-inputs.patch", "gcm-tag-size.patch", "gcm-hw.patch", "tls-fast.patch"):
         subprocess.run(["patch", "--batch", "--forward", "--fuzz=0", "-p1", "-i",
                         ROOT / "scripts" / patch], cwd=BUILD, check=True)
 

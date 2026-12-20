@@ -264,8 +264,8 @@ def stage(build, *, reparse, borrow=False, public_verify=False, driver_costs=Fal
         path.write_text(text)
     for name, begin, end, metric in [
         ("worker_tcp", "    var set = linux::PollSet", "\n    loop {", "poll_setup"),
-        ("worker_tcp", "    var buf: u8[18437]", "\n    loop {", "socket_setup"),
-        ("https", "    c.response = http1::Decoder {};\n    c.response.head", "\n    if !tls::send(", "http_reset"),
+        ("worker_tcp", "    if lease.rx_buf.len != 18437", "\n    loop {", "socket_setup"),
+        ("https", "    http1::reset(c.response);\n    c.response.head", "\n    if !tls::send(", "http_reset"),
         ("worker_tcp", "        if c.state >= 0 && !coding::consume", "\n        let ok, received =", "content"),
         ("worker_http", "    res.status = c.response.status;", "\n    return true;", "to_reply"),
     ]:
@@ -284,7 +284,7 @@ def stage(build, *, reparse, borrow=False, public_verify=False, driver_costs=Fal
     tcp.write_text(text.replace("return receive(", "costs::reader_setup += clock_ns() - readers; return receive("))
     worker = build / "bench_worker.goose"
     text = worker.read_text().replace("import std;", "import std;\nimport costs;")
-    line, = (line for line in text.splitlines() if line.strip().startswith("write_stdout(res.body"))
+    line, = (line for line in text.splitlines() if line.strip().startswith("flush_stdout();"))
     worker.write_text(surround(text, line, "", "costs::report();"))
     if driver_costs:
         driver(build)

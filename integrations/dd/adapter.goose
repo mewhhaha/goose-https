@@ -21,7 +21,7 @@ fn authority(url: const u8[:], dst: u8[:]) -> i64 {
     out.push(':');
     format_int(out, port);
     if out.len > dst.len { return -1; }
-    copy_from(dst[..out.len], out[..]);
+    dst[..out.len].move_from(out[..]);
     return out.len;
 }
 
@@ -49,9 +49,16 @@ fn send(req: const Request&, method: const u8[:], url: const u8[:], body: const 
     return dispatch(req, method, url, body, res, c, lease);
 }
 
+var scratch_fields: u8[>..] = [];
+var scratch_mode: u8[>..] = [];
+var scratch_out: u8[>..] = [];
+
 fn dispatch(req: const Request&, method: const u8[:], url: const u8[:], body: const u8[:],
             res: Response&, c: https::Client&, lease: ddtcp::Lease&) -> bool {
     let ok = attempt(req, method, url, body, res, c, lease);
+    scratch_fields.clear();
+    scratch_mode.clear();
+    scratch_out.clear();
     if !ok {
         res.body.clear();
         ddtcp::release(lease, c);
@@ -62,19 +69,20 @@ fn dispatch(req: const Request&, method: const u8[:], url: const u8[:], body: co
 fn attempt(req: const Request&, method: const u8[:], url: const u8[:], body: const u8[:],
            res: Response&, c: https::Client&, lease: ddtcp::Lease&) -> bool {
     let host, port, target = endpoint(url);
-    var fields: u8[>..] = [];
-    if req.follow || !req.valid || port == 0 || !request_fields(req, fields) {
+    scratch_fields.clear();
+    if req.follow || !req.valid || port == 0 || !request_fields(req, scratch_fields) {
         res.error.append("unsupported HTTPS request");
         return false;
     }
     // The trusted host decides before TLS starts. Never switch after an
     // attempted transfer, including on certificate and content errors.
-    var mode: u8[>..] = [];
-    ddhost::mode(mode);
-    if lease.enabled && mode[..] != "goose-installed" && mode[..] != "goose-managed" { res.error.append("invalid lease policy"); return false; }
-    if mode[..] == "deny-trust" { res.error.append("unsupported trust policy"); return false; }
-    if mode[..] == "curl" || mode[..] == "decode" || mode[..] == "system" {
-        if !http1::valid_fields(fields[..]) || body.len > http1::MAX_BODY ||
+    scratch_mode.clear();
+    ddhost::mode(scratch_mode);
+    let mode = scratch_mode[..];
+    if lease.enabled && mode != "goose-installed" && mode != "goose-managed" { res.error.append("invalid lease policy"); return false; }
+    if mode == "deny-trust" { res.error.append("unsupported trust policy"); return false; }
+    if mode == "curl" || mode == "decode" || mode == "system" {
+        if !http1::valid_fields(scratch_fields[..]) || body.len > http1::MAX_BODY ||
            (method != "GET" && method != "POST" && method != "HEAD") ||
            (method != "POST" && body.len != 0) {
             res.error.append("unsupported HTTPS request");
@@ -82,23 +90,25 @@ fn attempt(req: const Request&, method: const u8[:], url: const u8[:], body: con
         }
         return legacy_send(req, method, url, body, res);
     }
-    let advertise = mode[..] == "goose-coded";
-    let bundle = mode[..] == "goose-managed" || mode[..] == "goose-bundle" || mode[..] == "goose-installed" ||
-                   mode[..] == "goose-debian" || mode[..] == "goose-rhel";
-    if mode[..] != "goose" && !advertise && !bundle { res.error.append("unknown transport"); return false; }
-    if !ddhost::trust(mode[..], lease) { res.error.append("missing trust roots"); return false; }
-    var out: u8[>..] = [];
+    let advertise = mode == "goose-coded";
+    let bundle = mode == "goose-managed" || mode == "goose-bundle" || mode == "goose-installed" ||
+                   mode == "goose-debian" || mode == "goose-rhel";
+    if mode != "goose" && !advertise && !bundle { res.error.append("unknown transport"); return false; }
+    if !ddhost::trust(mode, lease) { res.error.append("missing trust roots"); return false; }
+    scratch_out.clear();
     if lease.enabled && ddtcp::prepare(lease, c, host, port, target, ddhost::option(4, 65535),
                                        ddhost::snapshot.generation, ddhost::snapshot.reuse_until) {
-        https::again(c, host, port, method, target, fields[..], body, out);
+        https::again(c, host, port, method, target, scratch_fields[..], body, scratch_out);
     } else {
-        https::start_pool(c, host, port, ddhost::snapshot.pool, method, target, fields[..], body, out, advertise, lease.enabled);
+        if !lease.enabled { ddtcp::release(lease, c); https::reset_retired(c); }
+        https::start_pool(c, host, port, ddhost::snapshot.pool, method, target, scratch_fields[..], body, scratch_out,
+                          advertise, lease.enabled, ddhost::snapshot.generation);
     }
     // DD owns a private result until dispatch returns. Keep the borrow
     // local to this exchange, including on persistent connections.
     assert(res.body.len == 0);
     var content = coding::Content { plain:res.body, .. };
-    if !ddhost::drive(lease, content, c, out, req.timeout_ms, req.cancel_slot, res.error) { return false; }
+    if !ddhost::drive(lease, content, c, scratch_out, req.timeout_ms, req.cancel_slot, res.error) { return false; }
     if c.state != https::COMPLETE {
         if c.state == https::TLS_ERROR { res.error.append("TLS verification or handshake failed"); }
         else if c.state == https::TRUNCATED { res.error.append("incomplete response"); }

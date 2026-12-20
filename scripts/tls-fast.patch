@@ -1,0 +1,2279 @@
+--- a/sha256.goose
++++ b/sha256.goose
+@@ -20,7 +20,14 @@
+     0x748f82ee, 0x78a5636f, 0x84c87814, 0x8cc70208, 0x90befffa, 0xa4506ceb, 0xbef9a3f7, 0xc67178f2,
+ ];
+ 
+-fn rotr32(x: u32, n: u32) -> u32 { (x >> n) | (x << (32 - n)) }
++var sha256_force_portable: bool = false;
++
++fn sha256_hw_blocks(s: Sha256&, data: const u8[:]) -> bool {
++    // OPTIONAL_SHA256_HW
++    return false;
++}
++
++inline fn rotr32(x: u32, n: u32) -> u32 { (x >> n) | (x << (32 - n)) }
+ 
+ fn sha256_init() -> Sha256 {
+     Sha256 {
+@@ -30,6 +37,7 @@
+ }
+ 
+ fn sha256_block(s: Sha256&, p: const u8[:]) {
++    if !sha256_force_portable && sha256_hw_blocks(s, p[..64]) { return; }
+     var w: u32[64] = [0; 64];
+     for i in 16 {
+         let b0: u32 = p[4 * i];
+@@ -66,25 +74,56 @@
+         sha256_block(s, blk);
+         s.used = 0;
+     }
+-    while data.len - i >= 64 {
+-        sha256_block(s, data[i..i + 64]);
+-        i += 64;
++    let rem_blks = (data.len - i) & ~63;
++    if rem_blks > 0 {
++        if !sha256_force_portable && sha256_hw_blocks(s, data[i..i + rem_blks]) {
++            i += rem_blks;
++        } else {
++            while data.len - i >= 64 {
++                sha256_block(s, data[i..i + 64]);
++                i += 64;
++            }
++        }
+     }
+     for k in data.len - i { s.buf[k] = data[i + k]; }
+     s.used = data.len - i;
+ }
+ 
+-fn sha256_final(s: Sha256&) -> u8[32] {
++fn sha256_final_into(s: Sha256&, out: u8[:]) {
+     let bits = s.total * 8;
+-    var tail: u8[72] = [0; 72];
+-    tail[0] = 0x80;
+-    let padlen = if s.used < 56 { 56 - s.used } else { 120 - s.used };
+-    for k in 8 { tail[padlen + k] = (bits >> (56 - 8 * k)) as! u8; }
+-    sha256_update(s, tail[..padlen + 8]);
+-    var out: u8[32] = [0; 32];
++    var u = s.used;
++    s.buf[u] = 0x80;
++    u++;
++    if u > 56 {
++        for k in u..64 { s.buf[k] = 0; }
++        let blk = s.buf;
++        sha256_block(s, blk);
++        u = 0;
++    }
++    for k in u..56 { s.buf[k] = 0; }
++    s.buf[56] = (bits >> 56) as! u8;
++    s.buf[57] = (bits >> 48) as! u8;
++    s.buf[58] = (bits >> 40) as! u8;
++    s.buf[59] = (bits >> 32) as! u8;
++    s.buf[60] = (bits >> 24) as! u8;
++    s.buf[61] = (bits >> 16) as! u8;
++    s.buf[62] = (bits >> 8) as! u8;
++    s.buf[63] = bits as! u8;
++    let blk2 = s.buf;
++    sha256_block(s, blk2);
++    s.used = 0;
+     for i in 8 {
+-        for k in 4 { out[4 * i + k] = (s.h[i] >> (24 - 8 * k)) as! u8; }
++        let h = s.h[i];
++        out[4 * i] = (h >> 24) as! u8;
++        out[4 * i + 1] = (h >> 16) as! u8;
++        out[4 * i + 2] = (h >> 8) as! u8;
++        out[4 * i + 3] = h as! u8;
+     }
++}
++
++fn sha256_final(s: Sha256&) -> u8[32] {
++    var out: u8[32] = [0; 32];
++    sha256_final_into(s, out);
+     return out;
+ }
+ 
+--- a/sha512.goose
++++ b/sha512.goose
+@@ -54,7 +54,14 @@
+     0x96283ee2a88effe3, 0xbe5e1e2553863992, 0x2b0199fc2c85b8aa, 0x0eb72ddc81c52ca2
+ ];
+ 
+-fn rotr64(x: u64, n: u64) -> u64 { (x >> n) | (x << (64 - n)) }
++var sha512_force_portable: bool = false;
++
++fn sha512_hw_blocks(s: Sha512&, data: const u8[:]) -> bool {
++    // OPTIONAL_SHA512_HW
++    return false;
++}
++
++inline fn rotr64(x: u64, n: u64) -> u64 { (x >> n) | (x << (64 - n)) }
+ 
+ fn sha512_init() -> Sha512 {
+     Sha512 { h: SHA512_IV, buf: [0; 128], used: 0, total: 0, outlen: 64 }
+@@ -73,11 +80,12 @@
+ }
+ 
+ fn sha512_block(s: Sha512&, p: const u8[:]) {
++    if !sha512_force_portable && sha512_hw_blocks(s, p[..128]) { return; }
+     var w: u64[80] = [0; 80];
+     for i in 16 {
+-        var x: u64 = 0;
+-        for k in 8 { x = (x << 8) | p[8 * i + k]; }
+-        w[i] = x;
++        let o = 8 * i;
++        w[i] = ((p[o] as u64) << 56) | ((p[o + 1] as u64) << 48) | ((p[o + 2] as u64) << 40) | ((p[o + 3] as u64) << 32)
++             | ((p[o + 4] as u64) << 24) | ((p[o + 5] as u64) << 16) | ((p[o + 6] as u64) << 8) | (p[o + 7] as u64);
+     }
+     for i in 16..80 {
+         let s0 = rotr64(w[i - 15], 1) ^ rotr64(w[i - 15], 8) ^ (w[i - 15] >> 7);
+@@ -110,37 +118,75 @@
+         sha512_block(s, blk);
+         s.used = 0;
+     }
+-    while data.len - i >= 128 {
+-        sha512_block(s, data[i..i + 128]);
+-        i += 128;
++    let rem_blks = (data.len - i) & ~127;
++    if rem_blks > 0 {
++        if !sha512_force_portable && sha512_hw_blocks(s, data[i..i + rem_blks]) {
++            i += rem_blks;
++        } else {
++            while data.len - i >= 128 {
++                sha512_block(s, data[i..i + 128]);
++                i += 128;
++            }
++        }
+     }
+     for k in data.len - i { s.buf[k] = data[i + k]; }
+     s.used = data.len - i;
+ }
+ 
++fn sha512_final_into(s: Sha512&, out: u8[:]) {
++    let bits = s.total * 8;
++    var u = s.used;
++    s.buf[u] = 0x80;
++    u++;
++    if u > 112 {
++        for k in u..128 { s.buf[k] = 0; }
++        let blk = s.buf;
++        sha512_block(s, blk);
++        u = 0;
++    }
++    // The length takes 16 bytes; messages stay below 2^61 bytes, so the top 8 are zero.
++    for k in u..120 { s.buf[k] = 0; }
++    s.buf[120] = (bits >> 56) as! u8;
++    s.buf[121] = (bits >> 48) as! u8;
++    s.buf[122] = (bits >> 40) as! u8;
++    s.buf[123] = (bits >> 32) as! u8;
++    s.buf[124] = (bits >> 24) as! u8;
++    s.buf[125] = (bits >> 16) as! u8;
++    s.buf[126] = (bits >> 8) as! u8;
++    s.buf[127] = bits as! u8;
++    let blk2 = s.buf;
++    sha512_block(s, blk2);
++    s.used = 0;
++    let full = s.outlen >> 3;
++    for i in full {
++        let h = s.h[i];
++        let o = 8 * i;
++        out[o] = (h >> 56) as! u8; out[o + 1] = (h >> 48) as! u8;
++        out[o + 2] = (h >> 40) as! u8; out[o + 3] = (h >> 32) as! u8;
++        out[o + 4] = (h >> 24) as! u8; out[o + 5] = (h >> 16) as! u8;
++        out[o + 6] = (h >> 8) as! u8; out[o + 7] = h as! u8;
++    }
++    for i in (full << 3)..s.outlen { out[i] = (s.h[i >> 3] >> (56 - 8 * (i & 7))) as! u8; }
++}
++
+ // The digest: 64 bytes, or 48 for a context from sha384_init.
+ fn sha512_final(s: Sha512&) -> u8[>..] {
+-    let bits = s.total * 8;
+-    var tail: u8[144] = [0; 144];
+-    tail[0] = 0x80;
+-    // The length takes 16 bytes; messages stay below 2^61 bytes, so the top
+-    // 8 are zero.
+-    let padlen = if s.used < 112 { 112 - s.used } else { 240 - s.used };
+-    for k in 8 { tail[padlen + 8 + k] = (bits >> (56 - 8 * k)) as! u8; }
+-    sha512_update(s, tail[..padlen + 16]);
+     var out: u8[>..] = [];
+-    for i in s.outlen { out.push((s.h[i / 8] >> (56 - 8 * (i % 8))) as! u8); }
++    out.resize(s.outlen, 0);
++    sha512_final_into(s, out);
+     return out;
+ }
+ 
+ fn sha512(data: const u8[:]) -> u8[>..] {
+     var s = sha512_init();
+     sha512_update(s, data);
+-    return sha512_final(s);
++    let r = sha512_final(s);
++    return r;
+ }
+ 
+ fn sha384(data: const u8[:]) -> u8[>..] {
+     var s = sha384_init();
+     sha512_update(s, data);
+-    return sha512_final(s);
++    let r = sha512_final(s);
++    return r;
+ }
+--- a/hmac.goose
++++ b/hmac.goose
+@@ -96,23 +96,67 @@
+     return out;
+ }
+ 
+-fn hash_bits(bits: i64, data: const u8[:]) -> u8[>..] { hash2(bits, data, "") }
++fn hash2_into(bits: i64, a: const u8[:], b: const u8[:], out: u8[:]) -> i64 {
++    if bits == 256 {
++        var s = sha256_init();
++        sha256_update(s, a);
++        sha256_update(s, b);
++        sha256_final_into(s, out[..32]);
++        return 32;
++    }
++    if bits == 384 {
++        var s = sha384_init();
++        sha512_update(s, a);
++        sha512_update(s, b);
++        sha512_final_into(s, out[..48]);
++        return 48;
++    }
++    if bits == 512 {
++        var s = sha512_init();
++        sha512_update(s, a);
++        sha512_update(s, b);
++        sha512_final_into(s, out[..64]);
++        return 64;
++    }
++    let d = hash2(bits, a, b);
++    out[..d.len].move_from(d);
++    return d.len;
++}
++
++fn hash_bits(bits: i64, data: const u8[:]) -> u8[>..] {
++    if bits == 256 || bits == 384 || bits == 512 {
++        var out: u8[>..] = [];
++        out.resize(bits / 8, 0);
++        let _ = hash2_into(bits, data, "", out);
++        return out;
++    }
++    let r = hash2(bits, data, "");
++    return r;
++}
+ 
+-// HMAC-SHA-`bits`(key, msg).
+-fn hmac(bits: i64, key: const u8[:], msg: const u8[:]) -> u8[>..] {
++fn hmac_into(bits: i64, key: const u8[:], msg: const u8[:], out: u8[:]) -> i64 {
+     let bl = hash_block(bits);
+     var k: u8[144] = [0; 144];
+     if key.len > bl {
+-        let hk = hash_bits(bits, key);
+-        for i in hk.len { k[i] = hk[i]; }
++        let _ = hash2_into(bits, key, "", k);
+     } else {
+-        for i in key.len { k[i] = key[i]; }
++        k[..key.len].move_from(key);
+     }
+     var kpad: u8[144] = [0; 144];
+     for i in bl { kpad[i] = k[i] ^ 0x36; }
+-    let inner = hash2(bits, kpad[..bl], msg);
++    var inner: u8[64] = [0; 64];
++    let n = hash2_into(bits, kpad[..bl], msg, inner);
+     for i in bl { kpad[i] = k[i] ^ 0x5c; }
+-    return hash2(bits, kpad[..bl], inner);
++    return hash2_into(bits, kpad[..bl], inner[..n], out);
++}
++
++// HMAC-SHA-`bits`(key, msg).
++fn hmac(bits: i64, key: const u8[:], msg: const u8[:]) -> u8[>..] {
++    var out: u8[>..] = [];
++    let hl = hash_len(bits);
++    out.resize(hl, 0);
++    let _ = hmac_into(bits, key, msg, out);
++    return out;
+ }
+ 
+ // The largest input hmac_prefix_ct takes, prefix and data together: its
+@@ -188,44 +232,94 @@
+     return hash2(bits, kpad, inner);
+ }
+ 
+-fn hmac_sha256(key: const u8[:], msg: const u8[:]) -> u8[>..] { hmac(256, key, msg) }
+-fn hmac_sha384(key: const u8[:], msg: const u8[:]) -> u8[>..] { hmac(384, key, msg) }
+-fn hmac_sha512(key: const u8[:], msg: const u8[:]) -> u8[>..] { hmac(512, key, msg) }
++fn hmac_sha256(key: const u8[:], msg: const u8[:]) -> u8[>..] {
++    var out: u8[>..] = []; out.resize(32, 0);
++    let _ = hmac_into(256, key, msg, out);
++    return out;
++}
++fn hmac_sha384(key: const u8[:], msg: const u8[:]) -> u8[>..] {
++    var out: u8[>..] = []; out.resize(48, 0);
++    let _ = hmac_into(384, key, msg, out);
++    return out;
++}
++fn hmac_sha512(key: const u8[:], msg: const u8[:]) -> u8[>..] {
++    var out: u8[>..] = []; out.resize(64, 0);
++    let _ = hmac_into(512, key, msg, out);
++    return out;
++}
+ 
+-// HKDF-Extract: PRK = HMAC(salt, ikm); an empty salt means hash-length zeros.
+-fn hkdf_extract(bits: i64, salt: const u8[:], ikm: const u8[:]) -> u8[>..] {
++fn hkdf_extract_into(bits: i64, salt: const u8[:], ikm: const u8[:], out: u8[:]) -> i64 {
+     if salt.len == 0 {
+         var z: u8[64] = [0; 64];
+-        return hmac(bits, z[..hash_len(bits)], ikm);
++        return hmac_into(bits, z[..hash_len(bits)], ikm, out);
+     }
+-    return hmac(bits, salt, ikm);
++    return hmac_into(bits, salt, ikm, out);
+ }
+ 
+-// HKDF-Expand: `len` bytes (at most 255 hash lengths) from prk and info.
+-fn hkdf_expand(bits: i64, prk: const u8[:], info: const u8[:], len: i64) -> u8[>..] {
+-    let hl = hash_len(bits);
+-    assert(len >= 0 && len <= 255 * hl);
++// HKDF-Extract: PRK = HMAC(salt, ikm); an empty salt means hash-length zeros.
++fn hkdf_extract(bits: i64, salt: const u8[:], ikm: const u8[:]) -> u8[>..] {
+     var out: u8[>..] = [];
+-    var t: u8[>..] = [];
++    out.resize(hash_len(bits), 0);
++    let _ = hkdf_extract_into(bits, salt, ikm, out);
++    return out;
++}
++
++fn hkdf_expand_into(bits: i64, prk: const u8[:], info: const u8[:], out: u8[:]) {
++    let hl = hash_len(bits);
++    assert(out.len >= 0 && out.len <= 255 * hl);
++    if out.len == 0 { return; }
++    if out.len <= hl && info.len <= 111 {
++        var msg: u8[112] = [0; 112];
++        msg[..info.len].move_from(info);
++        msg[info.len] = 1;
++        var t: u8[64] = [0; 64];
++        let _ = hmac_into(bits, prk, msg[..info.len + 1], t);
++        out.move_from(t[..out.len]);
++        return;
++    }
++    if out.len <= hl && info.len <= 320 {
++        var msg: u8[321] = [0; 321];
++        msg[..info.len].move_from(info);
++        msg[info.len] = 1;
++        var t: u8[64] = [0; 64];
++        let _ = hmac_into(bits, prk, msg[..info.len + 1], t);
++        out.move_from(t[..out.len]);
++        return;
++    }
++    var pos = 0;
++    var tlen = 0;
++    var t: u8[64] = [0; 64];
+     var msg: u8[>..] = [];
+     var counter = 1;
+-    while out.len < len {
++    while pos < out.len {
+         msg.clear();
+-        msg.append(t);
++        if tlen > 0 { msg.append(t[..tlen]); }
+         msg.append(info);
+         msg.push(counter as! u8);
+-        t = hmac(bits, prk, msg);
+-        let n = ::min(hl, len - out.len);
+-        out.append(t[..n]);
++        tlen = hmac_into(bits, prk, msg, t);
++        let n = ::min(hl, out.len - pos);
++        out[pos..pos + n].move_from(t[..n]);
++        pos += n;
+         counter++;
+     }
++}
++
++// HKDF-Expand: `len` bytes (at most 255 hash lengths) from prk and info.
++fn hkdf_expand(bits: i64, prk: const u8[:], info: const u8[:], len: i64) -> u8[>..] {
++    var out: u8[>..] = [];
++    out.resize(len, 0);
++    hkdf_expand_into(bits, prk, info, out);
+     return out;
+ }
+ 
+ // Extract then expand.
+ fn hkdf(bits: i64, salt: const u8[:], ikm: const u8[:], info: const u8[:], len: i64) -> u8[>..] {
+-    let prk = hkdf_extract(bits, salt, ikm);
+-    return hkdf_expand(bits, prk, info, len);
++    var prk: u8[64] = [0; 64];
++    let n = hkdf_extract_into(bits, salt, ikm, prk);
++    var out: u8[>..] = [];
++    out.resize(len, 0);
++    hkdf_expand_into(bits, prk[..n], info, out);
++    return out;
+ }
+ 
+ // out ^= MGF1 with SHA-`bits` (RFC 8017 §B.2.1), over out's whole length.
+--- a/schedule.goose
++++ b/schedule.goose
+@@ -14,29 +14,76 @@
+ import sha256;
+ import sha512;
+ 
++const EMPTY_SHA256: u8[32] = [
++    0xe3, 0xb0, 0xc4, 0x42, 0x98, 0xfc, 0x1c, 0x14, 0x9a, 0xfb, 0xf4, 0xc8, 0x99, 0x6f, 0xb9, 0x24,
++    0x27, 0xae, 0x41, 0xe4, 0x64, 0x9b, 0x93, 0x4c, 0xa4, 0x95, 0x99, 0x1b, 0x78, 0x52, 0xb8, 0x55,
++];
++const EMPTY_SHA384: u8[48] = [
++    0x38, 0xb0, 0x60, 0xa7, 0x51, 0xac, 0x96, 0x38, 0x4c, 0xd9, 0x32, 0x7e, 0xb1, 0xb1, 0xe3, 0x6a,
++    0x21, 0xfd, 0xb7, 0x11, 0x14, 0xbe, 0x07, 0x43, 0x4c, 0x0c, 0xc7, 0xbf, 0x63, 0xf6, 0xe1, 0xda,
++    0x27, 0x4e, 0xde, 0xbf, 0xe7, 0x6f, 0x65, 0xfb, 0xd5, 0x1a, 0xd2, 0xf1, 0x48, 0x98, 0xb9, 0x5b,
++];
++
++fn hkdf_expand_label_into(hash: i64, secret: const u8[:], label: const u8[:], context: const u8[:],
++                          out: u8[:]) {
++    let len = out.len;
++    assert(len >= 0 && len < 65536 && label.len + 6 <= 255 && context.len <= 255);
++    let total = 10 + label.len + context.len;
++    if total <= 96 {
++        var info: u8[96] = [0; 96];
++        info[0] = (len >> 8) as! u8;
++        info[1] = len as! u8;
++        info[2] = (label.len + 6) as! u8;
++        info[3] = 't'; info[4] = 'l'; info[5] = 's'; info[6] = '1'; info[7] = '3'; info[8] = ' ';
++        info[9..9 + label.len].move_from(label);
++        let p = 9 + label.len;
++        info[p] = context.len as! u8;
++        if context.len > 0 { info[p + 1..p + 1 + context.len].move_from(context); }
++        bignum::hkdf_expand_into(hash, secret, info[..total], out);
++        return;
++    }
++    var info: u8[520] = [0; 520];
++    info[0] = (len >> 8) as! u8;
++    info[1] = len as! u8;
++    info[2] = (label.len + 6) as! u8;
++    info[3] = 't'; info[4] = 'l'; info[5] = 's'; info[6] = '1'; info[7] = '3'; info[8] = ' ';
++    info[9..9 + label.len].move_from(label);
++    let p = 9 + label.len;
++    info[p] = context.len as! u8;
++    if context.len > 0 { info[p + 1..p + 1 + context.len].move_from(context); }
++    bignum::hkdf_expand_into(hash, secret, info[..total], out);
++}
++
+ // HKDF-Expand-Label(secret, label, context, len), with the "tls13 " prefix
+ // added here: struct { u16 length; opaque label<7..255>; opaque context<0..255> }.
+ fn hkdf_expand_label(hash: i64, secret: const u8[:], label: const u8[:], context: const u8[:],
+                      len: i64) -> u8[>..] {
+-    assert(len >= 0 && len < 65536 && label.len + 6 <= 255 && context.len <= 255);
+-    var info: u8[>..] = [];
+-    info.push((len >> 8) as! u8);
+-    info.push(len as! u8);
+-    info.push((label.len + 6) as! u8);
+-    info.append("tls13 ");
+-    info.append(label);
+-    info.push(context.len as! u8);
+-    info.append(context);
+-    return bignum::hkdf_expand(hash, secret, info, len);
++    var out: u8[>..] = [];
++    out.resize(len, 0);
++    hkdf_expand_label_into(hash, secret, label, context, out);
++    return out;
++}
++
++fn derive_secret_into(hash: i64, secret: const u8[:], label: const u8[:], th: const u8[:], out: u8[:]) {
++    hkdf_expand_label_into(hash, secret, label, th, out[..hash / 8]);
+ }
+ 
+ // Derive-Secret(secret, label, transcript hash).
+ fn derive_secret(hash: i64, secret: const u8[:], label: const u8[:], th: const u8[:]) -> u8[>..] {
+-    hkdf_expand_label(hash, secret, label, th, hash / 8)
++    var out: u8[>..] = [];
++    out.resize(hash / 8, 0);
++    hkdf_expand_label_into(hash, secret, label, th, out);
++    return out;
+ }
+ 
+ // The hash of the empty string, the transcript of "derived".
+-fn empty_hash(hash: i64) -> u8[>..] { bignum::hash_bits(hash, "") }
++fn empty_hash(hash: i64) -> u8[>..] {
++    var out: u8[>..] = [];
++    if hash == 256 { out.append(EMPTY_SHA256); return out; }
++    if hash == 384 { out.append(EMPTY_SHA384); return out; }
++    let r = bignum::hash_bits(hash, "");
++    return r;
++}
+ 
+ // The running transcript hash over the handshake messages (§4.4.1).
+ struct Transcript { hash: i64, s256: bignum::Sha256, s512: bignum::Sha512 }
+@@ -51,16 +98,22 @@
+     if t.hash == 256 { bignum::sha256_update(t.s256, msg); } else { bignum::sha512_update(t.s512, msg); }
+ }
+ 
+-// The hash so far; the transcript goes on.
+-fn transcript_hash(t: const Transcript&) -> u8[>..] {
+-    var out: u8[>..] = [];
++fn transcript_hash_into(t: const Transcript&, out: u8[:]) -> i64 {
+     if t.hash == 256 {
+         var c = t.s256;
+-        out.append(bignum::sha256_final(c));
+-    } else {
+-        var c = t.s512;
+-        out = bignum::sha512_final(c);
++        bignum::sha256_final_into(c, out[..32]);
++        return 32;
+     }
++    var c = t.s512;
++    bignum::sha512_final_into(c, out[..48]);
++    return 48;
++}
++
++// The hash so far; the transcript goes on.
++fn transcript_hash(t: const Transcript&) -> u8[>..] {
++    var out: u8[>..] = [];
++    out.resize(t.hash / 8, 0);
++    let _ = transcript_hash_into(t, out);
+     return out;
+ }
+ 
+@@ -116,80 +169,130 @@
+ 
+ // Starts the schedule: the early secret from a PSK, or from zeros without
+ // one (an empty psk).
+-fn schedule(hash: i64, psk: const u8[:]) -> Schedule {
+-    var s = Schedule {
++fn empty_schedule(hash: i64) -> Schedule {
++    return Schedule {
+         hash: hash, early: [], handshake: [], master: [], c_hs: [], s_hs: [],
+         c_ap: [], s_ap: [], exporter: [], resumption: [],
+     };
++}
++
++fn schedule(hash: i64, psk: const u8[:]) -> Schedule {
++    var s = empty_schedule(hash);
++    let hl = hash / 8;
+     var zeros: u8[48] = [0; 48];
+-    let ikm = if psk.len == 0 { zeros[..hash / 8] } else { psk };
+-    set48(s.early, bignum::hkdf_extract(hash, zeros[..hash / 8], ikm));
++    var tmp: u8[64] = [0; 64];
++    let ikm = if psk.len == 0 { zeros[..hl] } else { psk };
++    let _ = bignum::hkdf_extract_into(hash, zeros[..hl], ikm, tmp);
++    set48(s.early, tmp[..hl]);
+     return s;
+ }
+ 
+ // The binder key for a resumption PSK (§4.2.11), from the early secret.
+ fn binder_key(s: const Schedule&, external: bool) -> u8[>..] {
+-    derive_secret(s.hash, s.early, if external { "ext binder" } else { "res binder" }, empty_hash(s.hash))
++    let eh: const u8[:] = if s.hash == 256 { EMPTY_SHA256[..] } else { EMPTY_SHA384[..] };
++    let r = derive_secret(s.hash, s.early, if external { "ext binder" } else { "res binder" }, eh);
++    return r;
+ }
+ 
+ // The handshake secret from the (EC)DHE shared secret, and the handshake
+ // traffic secrets for the transcript through ServerHello.
+ fn schedule_handshake(s: Schedule&, shared: const u8[:], th_hello: const u8[:]) {
+-    let salt = derive_secret(s.hash, s.early, "derived", empty_hash(s.hash));
+-    set48(s.handshake, bignum::hkdf_extract(s.hash, salt, shared));
+-    set48(s.c_hs, derive_secret(s.hash, s.handshake, "c hs traffic", th_hello));
+-    set48(s.s_hs, derive_secret(s.hash, s.handshake, "s hs traffic", th_hello));
++    let hl = s.hash / 8;
++    let eh: const u8[:] = if s.hash == 256 { EMPTY_SHA256[..] } else { EMPTY_SHA384[..] };
++    var salt: u8[48] = [0; 48];
++    var tmp: u8[64] = [0; 64];
++    derive_secret_into(s.hash, s.early, "derived", eh, salt);
++    let _ = bignum::hkdf_extract_into(s.hash, salt[..hl], shared, tmp);
++    set48(s.handshake, tmp[..hl]);
++    derive_secret_into(s.hash, s.handshake, "c hs traffic", th_hello, tmp);
++    set48(s.c_hs, tmp[..hl]);
++    derive_secret_into(s.hash, s.handshake, "s hs traffic", th_hello, tmp);
++    set48(s.s_hs, tmp[..hl]);
+ }
+ 
+ // The master secret, and the application traffic and exporter secrets for
+ // the transcript through the server's Finished.
+ fn schedule_master(s: Schedule&, th_server_finished: const u8[:]) {
+-    let salt = derive_secret(s.hash, s.handshake, "derived", empty_hash(s.hash));
++    let hl = s.hash / 8;
++    let eh: const u8[:] = if s.hash == 256 { EMPTY_SHA256[..] } else { EMPTY_SHA384[..] };
++    var salt: u8[48] = [0; 48];
+     var zeros: u8[48] = [0; 48];
+-    set48(s.master, bignum::hkdf_extract(s.hash, salt, zeros[..s.hash / 8]));
+-    set48(s.c_ap, derive_secret(s.hash, s.master, "c ap traffic", th_server_finished));
+-    set48(s.s_ap, derive_secret(s.hash, s.master, "s ap traffic", th_server_finished));
+-    set48(s.exporter, derive_secret(s.hash, s.master, "exp master", th_server_finished));
++    var tmp: u8[64] = [0; 64];
++    derive_secret_into(s.hash, s.handshake, "derived", eh, salt);
++    let _ = bignum::hkdf_extract_into(s.hash, salt[..hl], zeros[..hl], tmp);
++    set48(s.master, tmp[..hl]);
++    derive_secret_into(s.hash, s.master, "c ap traffic", th_server_finished, tmp);
++    set48(s.c_ap, tmp[..hl]);
++    derive_secret_into(s.hash, s.master, "s ap traffic", th_server_finished, tmp);
++    set48(s.s_ap, tmp[..hl]);
++    derive_secret_into(s.hash, s.master, "exp master", th_server_finished, tmp);
++    set48(s.exporter, tmp[..hl]);
+ }
+ 
+ // The resumption master secret, for the transcript through the client's
+ // Finished.
+ fn schedule_resumption(s: Schedule&, th_client_finished: const u8[:]) {
+-    set48(s.resumption, derive_secret(s.hash, s.master, "res master", th_client_finished));
++    let hl = s.hash / 8;
++    var tmp: u8[48] = [0; 48];
++    derive_secret_into(s.hash, s.master, "res master", th_client_finished, tmp);
++    set48(s.resumption, tmp[..hl]);
+ }
+ 
+ // The PSK that a NewSessionTicket with this nonce offers (§4.6.1).
+ fn resumption_psk(hash: i64, resumption: const u8[:], nonce: const u8[:]) -> u8[>..] {
+-    hkdf_expand_label(hash, resumption, "resumption", nonce, hash / 8)
++    let r = hkdf_expand_label(hash, resumption, "resumption", nonce, hash / 8);
++    return r;
+ }
+ 
+ // The write key and IV of a traffic secret (§7.3).
+-fn traffic_key(s: Suite, secret: const u8[:]) -> u8[>..] { hkdf_expand_label(s.hash, secret, "key", "", s.key_len) }
+-fn traffic_iv(s: Suite, secret: const u8[:]) -> u8[>..] { hkdf_expand_label(s.hash, secret, "iv", "", 12) }
++fn traffic_key(s: Suite, secret: const u8[:]) -> u8[>..] {
++    let r = hkdf_expand_label(s.hash, secret, "key", "", s.key_len);
++    return r;
++}
++fn traffic_iv(s: Suite, secret: const u8[:]) -> u8[>..] {
++    let r = hkdf_expand_label(s.hash, secret, "iv", "", 12);
++    return r;
++}
+ 
+ // The next generation of a traffic secret, after a KeyUpdate (§7.2).
+ fn next_traffic_secret(hash: i64, secret: const u8[:]) -> u8[>..] {
+-    hkdf_expand_label(hash, secret, "traffic upd", "", hash / 8)
++    let r = hkdf_expand_label(hash, secret, "traffic upd", "", hash / 8);
++    return r;
++}
++
++fn finished_data_into(hash: i64, base: const u8[:], th: const u8[:], out: u8[:]) -> i64 {
++    let hl = hash / 8;
++    var key: u8[48] = [0; 48];
++    hkdf_expand_label_into(hash, base, "finished", "", key[..hl]);
++    return bignum::hmac_into(hash, key[..hl], th, out);
+ }
+ 
+ // Finished.verify_data for a handshake traffic secret and the transcript
+ // so far (§4.4.4).
+ fn finished_data(hash: i64, base: const u8[:], th: const u8[:]) -> u8[>..] {
+-    let key = hkdf_expand_label(hash, base, "finished", "", hash / 8);
+-    return bignum::hmac(hash, key, th);
++    var out: u8[>..] = [];
++    out.resize(hash / 8, 0);
++    let _ = finished_data_into(hash, base, th, out);
++    return out;
+ }
+ 
+ // Compares received verify_data in constant time.
+ fn finished_ok(hash: i64, base: const u8[:], th: const u8[:], got: const u8[:]) -> bool {
+-    let want = finished_data(hash, base, th);
+-    return got.len == want.len && bignum::ct_eq_bytes(want, got) == 1;
++    var want: u8[64] = [0; 64];
++    let n = finished_data_into(hash, base, th, want);
++    return got.len == n && bignum::ct_eq_bytes(want[..n], got) == 1;
+ }
+ 
+ // TLS-Exporter(label, context, len) from the exporter master secret (§7.5).
+ fn export_keying_material(hash: i64, exporter: const u8[:], label: const u8[:], context: const u8[:],
+                           len: i64) -> u8[>..] {
+-    let s = derive_secret(hash, exporter, label, empty_hash(hash));
+-    return hkdf_expand_label(hash, s, "exporter", bignum::hash_bits(hash, context), len);
++    let eh: const u8[:] = if hash == 256 { EMPTY_SHA256[..] } else { EMPTY_SHA384[..] };
++    var s: u8[48] = [0; 48];
++    derive_secret_into(hash, exporter, label, eh, s);
++    var ch: u8[64] = [0; 64];
++    let n = bignum::hash2_into(hash, context, "", ch);
++    let r = hkdf_expand_label(hash, s[..hash / 8], "exporter", ch[..n], len);
++    return r;
+ }
+ 
+ // --- TLS 1.2 (RFC 5246 §5, §8, RFC 7627) -----------------------------------------
+@@ -218,11 +321,11 @@
+ // else over the two randoms.
+ fn master_secret12(hash: i64, premaster: const u8[:], ems: bool, session_hash: const u8[:],
+                    client_random: const u8[:], server_random: const u8[:]) -> u8[>..] {
+-    if ems { return prf12(hash, premaster, "extended master secret", session_hash, 48); }
++    if ems { let r = prf12(hash, premaster, "extended master secret", session_hash, 48); return r; }
+     var seed: u8[>..] = [];
+     seed.append(client_random);
+     seed.append(server_random);
+-    return prf12(hash, premaster, "master secret", seed, 48);
++    let r = prf12(hash, premaster, "master secret", seed, 48); return r;
+ }
+ 
+ // The key block (§6.3): the MAC keys, the write keys and the IVs (fixed
+@@ -234,12 +337,12 @@
+     seed.append(client_random);
+     let mac_len = s.mac / 8;
+     let iv_len = if s.aead == AEAD_AES_GCM { 4 } else if s.aead == AEAD_CHACHA20_POLY1305 { 12 } else { 0 };
+-    return prf12(s.hash, master, "key expansion", seed, 2 * (mac_len + s.key_len + iv_len));
++    let r = prf12(s.hash, master, "key expansion", seed, 2 * (mac_len + s.key_len + iv_len)); return r;
+ }
+ 
+ // Finished.verify_data (§7.4.9): 12 bytes over the transcript hash.
+ fn finished12(hash: i64, master: const u8[:], client: bool, th: const u8[:]) -> u8[>..] {
+-    prf12(hash, master, if client { "client finished" } else { "server finished" }, th, 12)
++    let r = prf12(hash, master, if client { "client finished" } else { "server finished" }, th, 12); return r;
+ }
+ 
+ fn finished12_ok(hash: i64, master: const u8[:], client: bool, th: const u8[:], got: const u8[:]) -> bool {
+@@ -259,5 +362,5 @@
+         seed.push(context.len as! u8);
+         seed.append(context);
+     }
+-    return prf12(hash, master, label, seed, len);
++    let r = prf12(hash, master, label, seed, len); return r;
+ }
+--- a/record.goose
++++ b/record.goose
+@@ -32,13 +32,25 @@
+ // and CBC has a MAC key (the cipher's key is gcm.aes).
+ struct RecordKeys { suite: Suite, key: u8[..32], iv: u8[12], seq: u64, gcm: bignum::AesGcm, v12: bool, mac_key: u8[..32] }
+ 
++fn empty_record_keys(s: Suite) -> RecordKeys {
++    return RecordKeys {
++        suite: s, key: [], iv: [0; 12], seq: 0,
++        gcm: bignum::AesGcm { aes: bignum::Aes { rounds: 0, sk: [0; 120], rk: [0; 240] }, h1: 0, h0: 0, h_be: [0; 16] },
++        v12: false, mac_key: [],
++    };
++}
++
+ // The keys for a traffic secret, at sequence number 0.
+ fn record_keys(s: Suite, secret: const u8[:]) -> RecordKeys {
+-    let key = traffic_key(s, secret);
+-    let iv = traffic_iv(s, secret);
+-    var k = RecordKeys { suite: s, key: [], iv: [0; 12], seq: 0, gcm: bignum::gcm_init(key), v12: false, mac_key: [] };
+-    k.key.append(key);
+-    for i in 12 { k.iv[i] = iv[i]; }
++    var key: u8[32] = [0; 32];
++    var iv: u8[12] = [0; 12];
++    hkdf_expand_label_into(s.hash, secret, "key", "", key[..s.key_len]);
++    hkdf_expand_label_into(s.hash, secret, "iv", "", iv);
++    var k = RecordKeys {
++        suite: s, key: [], iv: iv, seq: 0,
++        gcm: bignum::gcm_init(key[..s.key_len]), v12: false, mac_key: [],
++    };
++    k.key.append(key[..s.key_len]);
+     return k;
+ }
+ 
+@@ -68,7 +80,7 @@
+     var m: u8[>..] = [];
+     m.append(aad12(k, ctype, data.len));
+     m.append(data);
+-    return bignum::hmac(k.suite.mac, k.mac_key, m);
++    let r = bignum::hmac(k.suite.mac, k.mac_key, m); return r;
+ }
+ 
+ // A TLS 1.2 protected record of type ctype. AES-GCM's explicit nonce is
+@@ -240,7 +252,7 @@
+ // `padding` zero bytes are encrypted under an outer type of
+ // application_data, with the record header as additional data.
+ fn seal_record(k: RecordKeys&, ctype: u8, payload: const u8[:], padding: i64 = 0) -> u8[>..] {
+-    if k.v12 { return seal_record12(k, ctype, payload); }
++    if k.v12 { let r = seal_record12(k, ctype, payload); return r; }
+     assert(k.seq != 0xffffffffffffffff);                  // the keys must be updated first
+     let inner_len = payload.len + 1 + padding;
+     assert(payload.len <= MAX_FRAGMENT && inner_len <= MAX_FRAGMENT + 1 && padding >= 0);
+@@ -262,19 +274,97 @@
+     return out;
+ }
+ 
+-// Seals data of any length as records of at most MAX_FRAGMENT bytes.
+-fn seal_records(k: RecordKeys&, ctype: u8, data: const u8[:]) -> u8[>..] {
+-    var out: u8[>..] = [];
++// Seals one TLS 1.3 protected record directly onto the end of `dst` without
++// intermediate allocation or copying.
++fn seal_record_into(k: RecordKeys&, ctype: u8, payload: const u8[:], dst: u8[>..]&, padding: i64 = 0) {
++    if k.v12 { dst.append(seal_record12(k, ctype, payload)); return; }
++    assert(k.seq != 0xffffffffffffffff);
++    let inner_len = payload.len + 1 + padding;
++    assert(payload.len <= MAX_FRAGMENT && inner_len <= MAX_FRAGMENT + 1 && padding >= 0);
++    let base = dst.len;
++    let total = inner_len + 16;
++    dst.resize(base + 5 + total, 0);
++    dst[base] = CT_APPLICATION_DATA;
++    dst[base + 1] = 3;
++    dst[base + 2] = 3;
++    dst[base + 3] = (total >> 8) as! u8;
++    dst[base + 4] = total as! u8;
++    if payload.len > 0 { dst[base + 5..base + 5 + payload.len].move_from(payload); }
++    dst[base + 5 + payload.len] = ctype;
++    let nonce = record_nonce(k);
++    let aad = dst[base..base + 5];
++    let body = dst[base + 5..base + 5 + inner_len];
++    let tag = if k.suite.aead == AEAD_AES_GCM {
++        bignum::gcm_encrypt(k.gcm, nonce, aad, body)
++    } else {
++        bignum::chacha20_poly1305_encrypt(k.key, nonce, aad, body)
++    };
++    dst[base + 5 + inner_len..base + 5 + total].move_from(tag);
++    k.seq++;
++}
++
++fn seal_records_into(k: RecordKeys&, ctype: u8, data: const u8[:], dst: u8[>..]&) {
+     var off = 0;
+     loop {
+         let n = ::min(MAX_FRAGMENT, data.len - off);
+-        out.append(seal_record(k, ctype, data[off..off + n]));
++        seal_record_into(k, ctype, data[off..off + n], dst);
+         off += n;
+         if off >= data.len { break; }
+     }
++}
++
++// Seals data of any length as records of at most MAX_FRAGMENT bytes.
++fn seal_records(k: RecordKeys&, ctype: u8, data: const u8[:]) -> u8[>..] {
++    var out: u8[>..] = [];
++    seal_records_into(k, ctype, data, out);
+     return out;
+ }
+ 
++// Opens one TLS 1.3 protected record directly onto the end of `dst` without
++// intermediate allocation or copying. Restores dst.len (and zeroes failed
++// bytes) on any error.
++fn open_record_into(k: RecordKeys&, rec: const u8[:], dst: u8[>..]&) -> u8, u8 {
++    if rec.len < 5 || rec[0] != CT_APPLICATION_DATA || rec[1] != 3 || rec[2] != 3 {
++        return 0, ALERT_UNEXPECTED_MESSAGE;
++    }
++    let n = (rec[3] as i64) << 8 | rec[4];
++    if n != rec.len - 5 { return 0, ALERT_DECODE_ERROR; }
++    if n > MAX_CIPHERTEXT { return 0, ALERT_RECORD_OVERFLOW; }
++    if n < 17 { return 0, ALERT_BAD_RECORD_MAC; }
++    let base = dst.len;
++    dst.append(rec[5..rec.len - 16]);
++    let nonce = record_nonce(k);
++    let tag = rec[rec.len - 16..];
++    let ok = if k.suite.aead == AEAD_AES_GCM {
++        bignum::gcm_decrypt(k.gcm, nonce, rec[..5], dst[base..], tag)
++    } else {
++        bignum::chacha20_poly1305_decrypt(k.key, nonce, rec[..5], dst[base..], tag)
++    };
++    if !ok {
++        for i in base..dst.len { dst[i] = 0; }
++        dst.resize(base);
++        return 0, ALERT_BAD_RECORD_MAC;
++    }
++    k.seq++;
++    if dst.len - base > MAX_FRAGMENT + 1 {
++        dst.resize(base);
++        return 0, ALERT_RECORD_OVERFLOW;
++    }
++    var end = dst.len;
++    while end > base && dst[end - 1] == 0 { end--; }
++    if end == base {
++        dst.resize(base);
++        return 0, ALERT_UNEXPECTED_MESSAGE;
++    }
++    let ctype = dst[end - 1];
++    dst.resize(end - 1);
++    if dst.len - base > MAX_FRAGMENT {
++        dst.resize(base);
++        return 0, ALERT_RECORD_OVERFLOW;
++    }
++    return ctype, 0;
++}
++
+ // Opens one protected record: the inner content type, the plaintext, and
+ // the alert to send when it fails (0 for none). The sequence number moves
+ // on only for a record that opened.
+--- a/handshake.goose
++++ b/handshake.goose
+@@ -37,6 +37,7 @@
+ import record;
+ import bignum;
+ import x25519;
++import x25519_comb;
+ import ec;
+ import ed25519;
+ import rsa;
+@@ -218,6 +219,32 @@
+     return c;
+ }
+ 
++// Reset an existing ClientConfig in place without re-zeroing empty cert_chain/ech buffers.
++fn client_config_reuse(c: ClientConfig&, server_name: const u8[:], roots: const x509::CertPool&, copy_roots: bool) {
++    c.server_name.clear();
++    c.server_name.append(server_name);
++    c.verify = true;
++    c.now = 0;
++    c.min_version = VERSION_TLS13;
++    c.max_version = VERSION_TLS13;
++    c.groups.clear();
++    c.groups.append([GROUP_X25519MLKEM768, GROUP_SECP256R1MLKEM768, GROUP_SECP384R1MLKEM1024, GROUP_X25519,
++                     GROUP_SECP256R1, GROUP_SECP384R1, GROUP_SECP521R1, GROUP_X448, GROUP_BRAINPOOLP256R1TLS13,
++                     GROUP_BRAINPOOLP384R1TLS13, GROUP_BRAINPOOLP512R1TLS13]);
++    c.suites.clear();
++    c.suites.append([TLS_AES_128_GCM_SHA256, TLS_AES_256_GCM_SHA384, TLS_CHACHA20_POLY1305_SHA256]);
++    c.suites12.clear();
++    c.suites12.append(DEFAULT_SUITES12);
++    c.alpn.clear();
++    c.seed = 0;
++    c.session.ticket.clear();
++    c.session.psk.clear();
++    c.cert_chain.clear();
++    c.ech_config_list.clear();
++    c.system_roots = false;
++    if copy_roots { c.roots = copy(roots); }
++}
++
+ // The certificate the client sends when asked for one: a chain
+ // (concatenated DER, the leaf first) and its private key in DER, as
+ // server_config takes them. It is sent when the server accepts a scheme
+@@ -399,17 +426,19 @@
+     inbuf: u8[..18437],               // one record in arrival
+     hs: u8[..65540],                  // handshake messages being reassembled: MAX_HANDSHAKE and a header
+     chain: u8[..65536],               // the peer's certificates, DER concatenated, leaf first
++    peer_leaf_ready: bool,
++    peer_leaf: x509::Cert,
+ }
+ 
+ fn suite_none() -> Suite { let s, ok = suite(TLS_AES_128_GCM_SHA256); return s; }
+ 
+ fn new_conn(is_server: bool, seed: u64) -> Conn {
+     let s = suite_none();
+-    var zero: u8[32] = [0; 32];
++    let empty_rk = empty_record_keys(s);
+     var c = Conn {
+         is_server: is_server, state: if is_server { ST_WAIT_CH } else { ST_START }, version: 0, alert: 0, error: 0,
+-        suite: s, sch: schedule(256, ""), th: transcript(256),
+-        read: record_keys(s, zero), write: record_keys(s, zero), read_protected: false, write_protected: false,
++        suite: s, sch: empty_schedule(256), th: transcript(256),
++        read: empty_rk, write: empty_rk, read_protected: false, write_protected: false,
+         drbg_k: [0; 32], drbg_v: [1; 32], random: [0; 32], session_id: [],
+         group: 0, group2: 0, x25519_sk: [0; 32], ec_sk: [], mlkem_seed: [0; 64], hrr: false, ccs_sent: false, cert_requested: false,
+         ccs_seen: false, wiped: false, useless: 0, skip_early: false, early_skipped: 0, ch1_digest: [0; 32], client_version: 0,
+@@ -422,6 +451,7 @@
+         secure_reneg: false, ticket12: false, peer_share: [], log: log12(),
+         quic: false, rlevel: 0, wlevel: 0, quic_local: [], quic_peer: [], has_quic_peer: false,
+         ch_inner: [], ch: [], inbuf: [], hs: [], chain: [],
++        peer_leaf_ready: false, peer_leaf: x509::empty_cert(),
+     };
+     var seed_bytes: u8[32] = [0; 32];
+     if seed == 0 {
+@@ -433,29 +463,90 @@
+     return c;
+ }
+ 
++// Reset an already-wiped client Conn in place without zeroing 200+ KiB of empty u8[..N] buffers.
++fn reset_client_conn(c: Conn&, seed: u64) {
++    let s = suite_none();
++    let empty_rk = empty_record_keys(s);
++    c.is_server = false;
++    c.state = ST_START;
++    c.version = 0;
++    c.alert = 0;
++    c.error = 0;
++    c.suite = s;
++    c.sch = empty_schedule(256);
++    c.th = transcript(256);
++    c.read = empty_rk;
++    c.write = empty_rk;
++    c.read_protected = false;
++    c.write_protected = false;
++    for i in 32 { c.drbg_k[i] = 0; c.drbg_v[i] = 1; c.random[i] = 0; c.x25519_sk[i] = 0; c.ch1_digest[i] = 0; c.outer_random[i] = 0; c.peer_random[i] = 0; }
++    for i in 64 { c.mlkem_seed[i] = 0; }
++    c.session_id.clear();
++    c.group = 0; c.group2 = 0;
++    c.ec_sk.clear();
++    c.hrr = false; c.ccs_sent = false; c.cert_requested = false;
++    c.cr_context.clear();
++    c.ccs_seen = false; c.wiped = false; c.useless = 0;
++    c.skip_early = false; c.early_skipped = 0; c.client_version = 0;
++    c.cert_scheme = 0; c.peer_verified = false;
++    c.peer_schemes.clear(); c.alpn.clear(); c.sni.clear();
++    c.tickets = 0; c.key_updates = 0; c.renegotiations = 0; c.session_created = 0;
++    c.psk_offered = false; c.resumed = false; c.psk_dhe = false;
++    c.peer_not_after = 0; c.has_session = false;
++    c.session.ticket.clear(); c.session.psk.clear(); c.session.chain.clear();
++    c.ech_offered = false; c.ech_seen = false; c.ech_confirm = false; c.ech_accepted = false; c.ech_backend = false;
++    c.ech_kdf = 0; c.ech_aead = 0; c.ech_config_id = 0; c.ech_max_name = 0;
++    c.ech_public_name.clear(); c.ech_enc.clear(); c.ech_retry.clear(); c.ech_retry_ok = false;
++    c.offer12 = false; c.offer13 = false; c.session12_offered = false;
++    c.master.clear(); c.ems = false; c.secure_reneg = false; c.ticket12 = false;
++    c.peer_share.clear();
++    c.quic = false; c.rlevel = 0; c.wlevel = 0;
++    c.quic_local.clear(); c.quic_peer.clear(); c.has_quic_peer = false;
++    c.ch_inner.clear(); c.ch.clear(); c.inbuf.clear(); c.hs.clear(); c.chain.clear();
++    c.peer_leaf_ready = false; c.peer_leaf.der.clear();
++    var seed_bytes: u8[32] = [0; 32];
++    if seed == 0 {
++        entropy::random_bytes(seed_bytes);
++    } else {
++        for i in 8 { seed_bytes[i] = (seed >> (8 * i)) as! u8; }
++    }
++    drbg_update(c, seed_bytes);
++}
++
+ // HMAC-DRBG with SHA-256 (SP 800-90A), for every random value a
+ // connection needs.
+ fn drbg_update(c: Conn&, data: const u8[:]) {
++    var k: u8[32] = [0; 32];
++    var v: u8[32] = [0; 32];
++    var m: u8[128] = [0; 128];
+     for round in 2 {
+-        var m: u8[>..] = [];
+-        m.append(c.drbg_v);
+-        m.push(round as! u8);
+-        m.append(data);
+-        let k = bignum::hmac_sha256(c.drbg_k, m);
+-        for i in 32 { c.drbg_k[i] = k[i]; }
+-        let v = bignum::hmac_sha256(c.drbg_k, c.drbg_v);
+-        for i in 32 { c.drbg_v[i] = v[i]; }
++        m[..32].move_from(c.drbg_v);
++        m[32] = round as! u8;
++        if data.len <= 95 {
++            if data.len > 0 { m[33..33 + data.len].move_from(data); }
++            let _ = bignum::hmac_into(256, c.drbg_k, m[..33 + data.len], k);
++        } else {
++            var big: u8[>..] = [];
++            big.append(c.drbg_v);
++            big.push(round as! u8);
++            big.append(data);
++            let _ = bignum::hmac_into(256, c.drbg_k, big, k);
++        }
++        c.drbg_k = k;
++        let _ = bignum::hmac_into(256, c.drbg_k, c.drbg_v, v);
++        c.drbg_v = v;
+         if data.len == 0 { break; }
+     }
+ }
+ 
+ fn drbg_fill(c: Conn&, out: u8[:]) {
++    var v: u8[32] = [0; 32];
+     var off = 0;
+     while off < out.len {
+-        let v = bignum::hmac_sha256(c.drbg_k, c.drbg_v);
+-        for i in 32 { c.drbg_v[i] = v[i]; }
++        let _ = bignum::hmac_into(256, c.drbg_k, c.drbg_v, v);
++        c.drbg_v = v;
+         let n = ::min(32, out.len - off);
+-        for i in n { out[off + i] = v[i]; }
++        out[off..off + n].move_from(v[..n]);
+         off += n;
+     }
+     drbg_update(c, "");
+@@ -591,7 +682,7 @@
+     if c.quic {
+         quic_chunk(out, c.wlevel, msg);
+     } else if c.write_protected {
+-        out.append(seal_records(c.write, CT_HANDSHAKE, msg));
++        seal_records_into(c.write, CT_HANDSHAKE, msg, out);
+     } else {
+         // 0x0301 only on the first ClientHello (§5.1), which does not come
+         // here; a second one after a HelloRetryRequest has 0x0303, as Go
+@@ -618,8 +709,7 @@
+ // The read keys, forgotten: the peer sent close_notify (the
+ // close_notify back still needs the write keys).
+ fn wipe_read(c: Conn&) {
+-    var zs: u8[32] = [0; 32];
+-    c.read = record_keys(c.suite, zs);
++    c.read = empty_record_keys(c.suite);
+ }
+ 
+ // Every secret the connection holds, forgotten once it can neither send
+@@ -630,10 +720,12 @@
+     zero(c.sch.early); zero(c.sch.handshake); zero(c.sch.master); zero(c.sch.c_hs); zero(c.sch.s_hs);
+     zero(c.sch.c_ap); zero(c.sch.s_ap); zero(c.sch.exporter); zero(c.sch.resumption);
+     zero(c.x25519_sk); zero(c.ec_sk); zero(c.mlkem_seed); zero(c.master); zero(c.drbg_k); zero(c.drbg_v);
+-    var zs: u8[32] = [0; 32];
+-    c.read = record_keys(c.suite, zs);
+-    c.write = record_keys(c.suite, zs);
++    let empty_rk = empty_record_keys(c.suite);
++    c.read = empty_rk;
++    c.write = empty_rk;
+     c.ech_ctx = bignum::hpke_empty_context();
++    c.peer_leaf_ready = false;
++    c.peer_leaf.der.clear();
+     c.wiped = true;
+ }
+ 
+@@ -654,7 +746,7 @@
+ // Application data, as records.
+ fn send(c: Conn&, data: const u8[:], out: u8[>..]&) -> bool {
+     if c.state != ST_CONNECTED || c.quic { return false; }
+-    out.append(seal_records(c.write, CT_APPLICATION_DATA, data));
++    seal_records_into(c.write, CT_APPLICATION_DATA, data, out);
+     return true;
+ }
+ 
+@@ -735,7 +827,7 @@
+ fn make_ecdh(c: Conn&, g: u16) -> u8[>..] {
+     if g == GROUP_X25519 {
+         drbg_fill(c, c.x25519_sk);
+-        let point = bignum::x25519_base(c.x25519_sk);
++        let point = bignum::x25519_base_comb(c.x25519_sk);
+         return point;
+     }
+     if g == GROUP_X448 {
+@@ -743,7 +835,7 @@
+         drbg_fill(c, k);
+         c.ec_sk.clear();
+         c.ec_sk.append(k);
+-        return bignum::x448_base(k);
++        let r = bignum::x448_base(k); return r;
+     }
+     let curve = curve_of(g);
+     var sk: u8[>..] = [];
+@@ -755,14 +847,14 @@
+     }
+     c.ec_sk.clear();
+     c.ec_sk.append(sk);
+-    return bignum::ec_public_key(curve, sk);
++    let r = bignum::ec_public_key(curve, sk); return r;
+ }
+ 
+ fn ecdh_public(c: const Conn&, g: u16) -> u8[>..] {
+-    if g == GROUP_X25519 { return bignum::x25519_base(c.x25519_sk); }
+-    if g == GROUP_X448 { return bignum::x448_base(c.ec_sk); }
++    if g == GROUP_X25519 { let r = bignum::x25519_base_comb(c.x25519_sk); return r; }
++    if g == GROUP_X448 { let r = bignum::x448_base(c.ec_sk); return r; }
+     let curve = curve_of(g);
+-    return bignum::ec_public_key(curve, c.ec_sk);
++    let r = bignum::ec_public_key(curve, c.ec_sk); return r;
+ }
+ 
+ fn ecdh_secret(c: const Conn&, g: u16, peer: const u8[:]) -> u8[>..], bool {
+@@ -807,13 +899,13 @@
+ fn make_share(c: Conn&, group: u16) -> u8[>..] {
+     c.group = group;
+     let k = mlkem_k(group);
+-    if k == 0 { return make_ecdh(c, group); }
++    if k == 0 { let r = make_ecdh(c, group); return r; }
+     drbg_fill(c, c.mlkem_seed);
+-    let ek, dk = bignum::mlkem_keys_from_seed(k, c.mlkem_seed);
++    let ek = bignum::mlkem_ek_from_seed(k, c.mlkem_seed);
+     let g = ecdh_part(group);
+     var e: u8[>..] = [];
+     if g != 0 { e = make_ecdh(c, g); }
+-    return hybrid_join(group, ek, e);
++    let r = hybrid_join(group, ek, e); return r;
+ }
+ 
+ // The shared secret from the peer's share, and false for a bad share. A
+@@ -832,7 +924,7 @@
+     let s1, ok1 = bignum::mlkem_decaps(k, c.mlkem_seed, ct);
+     if g == 0 { out.append(s1); return out, ok1; }
+     let s2, ok2 = ecdh_secret(c, g, pe);
+-    return hybrid_join(c.group, s1, s2), ok1 && ok2;
++    let r = hybrid_join(c.group, s1, s2); return r, ok1 && ok2;
+ }
+ 
+ fn known_group(g: i64) -> bool { group13(g) || group12(g) }
+@@ -991,12 +1083,12 @@
+ // (make_share), again: ML-KEM's key from its seed, ECDH's from its key.
+ fn share_public(c: const Conn&, group: u16) -> u8[>..] {
+     let k = mlkem_k(group);
+-    if k == 0 { return ecdh_public(c, group); }
+-    let ek, dk = bignum::mlkem_keys_from_seed(k, c.mlkem_seed);
++    if k == 0 { let r = ecdh_public(c, group); return r; }
++    let ek = bignum::mlkem_ek_from_seed(k, c.mlkem_seed);
+     let g = ecdh_part(group);
+     var e: u8[>..] = [];
+     if g != 0 { e = ecdh_public(c, g); }
+-    return hybrid_join(group, ek, e);
++    let r = hybrid_join(group, ek, e); return r;
+ }
+ 
+ // The client's key_share list: a share for `share_group`, and beside a
+@@ -1183,7 +1275,7 @@
+         patch_len(b, pk, 2);
+     }
+     patch_len(b, exts, 2);
+-    return handshake_message(HS_CLIENT_HELLO, b);
++    let r = handshake_message(HS_CLIENT_HELLO, b); return r;
+ }
+ 
+ // The binder of a ClientHello that offers the session: over the
+@@ -1487,7 +1579,9 @@
+         resume_peer(c, cfg);
+     }
+     c.sch = schedule(s.hash, if c.resumed { cfg.session.psk[..] } else { "" });
+-    schedule_handshake(c.sch, shared, transcript_hash(c.th));
++    var th_buf: u8[48] = [0; 48];
++    let th_n = transcript_hash_into(c.th, th_buf);
++    schedule_handshake(c.sch, shared, th_buf[..th_n]);
+     c.read = record_keys(s, c.sch.s_hs);
+     c.read_protected = true;
+     c.rlevel = QUIC_HANDSHAKE;
+@@ -1568,6 +1662,8 @@
+     var list = get_vec(b, m, 3);
+     if !done(b) || m[ctx.pos..ctx.end] != context { return fail(c, ALERT_DECODE_ERROR, out); }
+     c.chain.clear();
++    c.peer_leaf_ready = false;
++    c.peer_leaf.der.clear();
+     var count = 0;
+     while list.pos < list.end {
+         let cert = get_vec(list, m, 3);
+@@ -1597,6 +1693,16 @@
+     return server_chain_error(cfg, chain, name, ignored);
+ }
+ 
++fn server_chain_error_leaf(cfg: const ClientConfig&, chain: const u8[:], name: const u8[:], expiry: i64&, leaf_out: x509::Cert&) -> i64 {
++    let ct, okt = asn1::read(chain, 0, chain.len);
++    if !okt { return x509::ERR_MALFORMED; }
++    let now = if cfg.now != 0 { cfg.now } else { time_ns() / 1000000000 };
++    if cfg.system_roots {
++        return x509::ERR_UNKNOWN_ISSUER;
++    }
++    return x509::verify_with_roots_leaf(chain[..ct.end], chain[ct.end..], cfg.roots, now, name, expiry, leaf_out);
++}
++
+ fn server_chain_error(cfg: const ClientConfig&, chain: const u8[:], name: const u8[:], expiry: i64&) -> i64 {
+     let ct, okt = asn1::read(chain, 0, chain.len);
+     if !okt { return x509::ERR_MALFORMED; }
+@@ -1634,6 +1740,8 @@
+     c.peer_not_after = cfg.session.not_after;
+     c.peer_verified = cfg.verify && cfg.session.verified;
+     c.chain.clear();
++    c.peer_leaf_ready = false;
++    c.peer_leaf.der.clear();
+     c.chain.append(cfg.session.chain);
+ }
+ 
+@@ -1649,12 +1757,14 @@
+         name.append(if c.ech_offered && !c.ech_accepted { c.ech_public_name[..] } else { cfg.server_name[..] });
+         if name.len == 0 { return fail(c, ALERT_INTERNAL_ERROR, out); }
+         var expiry = 0;
+-        let e = server_chain_error(cfg, c.chain, name, expiry);
++        let e = server_chain_error_leaf(cfg, c.chain, name, expiry, c.peer_leaf);
+         if e != x509::OK {
++            c.peer_leaf_ready = false;
+             c.error = e;
+             return fail(c, cert_alert(e), out);
+         }
+         // Use the exact leaf from the successful path check.
++        c.peer_leaf_ready = true;
+         c.peer_not_after = expiry;
+         c.peer_verified = true;
+     }
+@@ -1679,6 +1789,24 @@
+     if !done(b) { return fail(c, ALERT_DECODE_ERROR, out); }
+     if !offered_scheme(SIG_SCHEMES, scheme as! u16) { return fail(c, ALERT_ILLEGAL_PARAMETER, out); }
+     let ct, okt = asn1::read(c.chain, 0, c.chain.len);
++    var cv_buf: u8[146] = [0x20; 146];
++    let lbl: const u8[:] = if !c.is_server { "TLS 1.3, server CertificateVerify" } else { "TLS 1.3, client CertificateVerify" };
++    cv_buf[64..97].move_from(lbl);
++    cv_buf[97] = 0;
++    let th_n = transcript_hash_into(c.th, cv_buf[98..146]);
++    let content = cv_buf[..98 + th_n];
++    if c.peer_leaf_ready && c.peer_leaf.der.len == ct.end && c.peer_leaf.der[..] == c.chain[..ct.end] {
++        if !usage_signs(c.peer_leaf) {
++            c.error = x509::ERR_KEY_USAGE;
++            return fail(c, ALERT_BAD_CERTIFICATE, out);
++        }
++        if !scheme_fits13(c.peer_leaf.key_type, scheme as! u16) { return fail(c, ALERT_ILLEGAL_PARAMETER, out); }
++        if x509::verify_scheme(c.peer_leaf, scheme as! u16, content, m[sig.pos..sig.end]) != x509::OK {
++            return fail(c, ALERT_DECRYPT_ERROR, out);
++        }
++        transcript_add(c.th, m);
++        return 0;
++    }
+     let leaf, e = x509::parse(c.chain[..ct.end]);
+     if e != x509::OK { return fail(c, ALERT_BAD_CERTIFICATE, out); }
+     if !usage_signs(leaf) {
+@@ -1686,7 +1814,6 @@
+         return fail(c, ALERT_BAD_CERTIFICATE, out);
+     }
+     if !scheme_fits13(leaf.key_type, scheme as! u16) { return fail(c, ALERT_ILLEGAL_PARAMETER, out); }
+-    let content = cv_content(!c.is_server, transcript_hash(c.th));
+     if x509::verify_scheme(leaf, scheme as! u16, content, m[sig.pos..sig.end]) != x509::OK {
+         return fail(c, ALERT_DECRYPT_ERROR, out);
+     }
+@@ -1809,12 +1936,15 @@
+ 
+ fn client_finished<F>(c: Conn&, cfg: const ClientConfig&, m: const u8[:], out: u8[>..]&) -> i64 {
+     if m.len - 4 != c.suite.hash / 8 { return fail(c, ALERT_DECODE_ERROR, out); }
+-    if !finished_ok(c.suite.hash, c.sch.s_hs, transcript_hash(c.th), m[4..]) {
++    var th_buf: u8[48] = [0; 48];
++    let th_n1 = transcript_hash_into(c.th, th_buf);
++    if !finished_ok(c.suite.hash, c.sch.s_hs, th_buf[..th_n1], m[4..]) {
+         return fail(c, ALERT_DECRYPT_ERROR, out);
+     }
+     if c.hs.len != 0 { return fail(c, ALERT_UNEXPECTED_MESSAGE, out); }   // the key change ends a record
+     transcript_add(c.th, m);
+-    schedule_master(c.sch, transcript_hash(c.th));
++    let th_n2 = transcript_hash_into(c.th, th_buf);
++    schedule_master(c.sch, th_buf[..th_n2]);
+     // The client's flight: change_cipher_spec; if a certificate was asked
+     // for, Certificate (empty without a suitable one) and CertificateVerify;
+     // Finished.
+@@ -1833,9 +1963,12 @@
+         if !okv { return fail(c, ALERT_INTERNAL_ERROR, out); }
+         send_hs(c, cv, out);
+     }
+-    let fin = finished_data(c.suite.hash, c.sch.c_hs, transcript_hash(c.th));
+-    send_hs(c, handshake_message(HS_FINISHED, fin), out);
+-    schedule_resumption(c.sch, transcript_hash(c.th));
++    let th_n3 = transcript_hash_into(c.th, th_buf);
++    var fin: u8[48] = [0; 48];
++    let fin_n = finished_data_into(c.suite.hash, c.sch.c_hs, th_buf[..th_n3], fin);
++    send_hs(c, handshake_message(HS_FINISHED, fin[..fin_n]), out);
++    let th_n4 = transcript_hash_into(c.th, th_buf);
++    schedule_resumption(c.sch, th_buf[..th_n4]);
+     c.write = record_keys(c.suite, c.sch.c_ap);
+     c.read = record_keys(c.suite, c.sch.s_ap);
+     c.wlevel = QUIC_APPLICATION;
+@@ -2308,7 +2441,7 @@
+     }
+     var none: u8[>..] = [];
+     if configs.len == 0 { return none; }
+-    return ech_config_list(configs);
++    let r = ech_config_list(configs); return r;
+ }
+ 
+ fn server_client_hello<F>(c: Conn&, cfg: const ServerConfig&, m: const u8[:], out: u8[>..]&) -> i64 {
+@@ -2784,7 +2917,30 @@
+         wipe(c);
+         return -1;
+     }
+-    if c.read_protected {
++    if c.read_protected && !c.read.v12 && outer == CT_APPLICATION_DATA && c.state == ST_CONNECTED && c.hs.len == 0 {
++        let base = app.len;
++        let t, a = open_record_into(c.read, rec, app);
++        if a != 0 {
++            if c.skip_early && a == ALERT_BAD_RECORD_MAC {
++                c.early_skipped += rec.len - 5;
++                if c.early_skipped <= MAX_EARLY_SKIP { return 0; }
++            }
++            return fail(c, a, out);
++        }
++        c.skip_early = false;
++        if t == CT_APPLICATION_DATA {
++            if app.len == base {
++                c.useless++;
++                if c.useless > MAX_USELESS_RECORDS { return fail(c, ALERT_UNEXPECTED_MESSAGE, out); }
++            } else {
++                c.useless = 0;
++            }
++            return 0;
++        }
++        ctype = t;
++        payload.append(app[base..]);
++        app.resize(base);
++    } else if c.read_protected {
+         // TLS 1.2 protects every type as itself; TLS 1.3 hides it.
+         if outer != CT_APPLICATION_DATA && c.version != VERSION_TLS12 { return fail(c, ALERT_UNEXPECTED_MESSAGE, out); }
+         let t, p, a = open_record(c.read, rec);
+@@ -2858,9 +3014,9 @@
+         if n == 0 { break; }
+         var msg: u8[>..] = [];
+         msg.append(c.hs[..n]);
+-        var rest: u8[..65540] = [];
+-        rest.append(c.hs[n..]);
+-        c.hs = rest;
++        let rem = c.hs.len - n;
++        if rem > 0 { c.hs[..rem].move_from(c.hs[n..]); }
++        c.hs.resize(rem);
+         let r = role_message(c, cfg, msg, out, F);
+         if r != 0 { return r; }
+         // A change of read keys (after ServerHello) must fall at a record boundary.
+@@ -2891,6 +3047,17 @@
+     while off < input.len {
+         if c.state == ST_FAILED { return -1; }
+         if c.state == ST_CLOSED { return 0; }
++        // Fast path: when inbuf is empty and a whole record is ready in input, borrow directly.
++        if c.inbuf.len == 0 && input.len - off >= 5 {
++            let dn = record_length(input[off..], c.version == VERSION_TLS12);
++            if dn < 0 { return fail(c, record_alert(input[off..], c.version == VERSION_TLS12), out); }
++            if dn > 0 {
++                let r = handle_record(c, cfg, input[off..off + dn], out, app, F);
++                off += dn;
++                if r != 0 { return r; }
++                continue;
++            }
++        }
+         // Collect the header, then the rest of one record.
+         var need = 5 - c.inbuf.len;
+         if c.inbuf.len >= 5 {
+--- a/sha3.goose
++++ b/sha3.goose
+@@ -25,29 +25,92 @@
+ // The rotation of lane x + 5y.
+ let KECCAK_RHO: u32[25] = [0, 1, 62, 28, 27, 36, 44, 6, 55, 20, 3, 10, 43, 25, 39, 41, 45, 15, 21, 8, 18, 2, 61, 56, 14];
+ 
+-fn rotl64(x: u64, n: u32) -> u64 { if n == 0 { x } else { (x << n) | (x >> (64 - n)) } }
++inline fn rotl64(x: u64, n: u64) -> u64 { (x << n) | (x >> (64 - n)) }
+ 
+ fn keccak_f(a: u64[:]) {
+-    var c: u64[5] = [0; 5];
+-    var b: u64[25] = [0; 25];
++    var a00 = a[0];  var a01 = a[1];  var a02 = a[2];  var a03 = a[3];  var a04 = a[4];
++    var a05 = a[5];  var a06 = a[6];  var a07 = a[7];  var a08 = a[8];  var a09 = a[9];
++    var a10 = a[10]; var a11 = a[11]; var a12 = a[12]; var a13 = a[13]; var a14 = a[14];
++    var a15 = a[15]; var a16 = a[16]; var a17 = a[17]; var a18 = a[18]; var a19 = a[19];
++    var a20 = a[20]; var a21 = a[21]; var a22 = a[22]; var a23 = a[23]; var a24 = a[24];
+     for round in 24 {
+-        // theta
+-        for x in 5 { c[x] = a[x] ^ a[x + 5] ^ a[x + 10] ^ a[x + 15] ^ a[x + 20]; }
+-        for x in 5 {
+-            let d = c[(x + 4) % 5] ^ rotl64(c[(x + 1) % 5], 1);
+-            for y in 5 { a[x + 5 * y] ^= d; }
+-        }
+-        // rho and pi: B[y, 2x + 3y] = rot(A[x, y])
+-        for x in 5 {
+-            for y in 5 { b[y + 5 * ((2 * x + 3 * y) % 5)] = rotl64(a[x + 5 * y], KECCAK_RHO[x + 5 * y]); }
+-        }
+-        // chi
+-        for y in 5 {
+-            for x in 5 { a[x + 5 * y] = b[x + 5 * y] ^ (~b[(x + 1) % 5 + 5 * y] & b[(x + 2) % 5 + 5 * y]); }
+-        }
+-        // iota
+-        a[0] ^= KECCAK_RC[round];
++        let c0 = a00 ^ a05 ^ a10 ^ a15 ^ a20;
++        let c1 = a01 ^ a06 ^ a11 ^ a16 ^ a21;
++        let c2 = a02 ^ a07 ^ a12 ^ a17 ^ a22;
++        let c3 = a03 ^ a08 ^ a13 ^ a18 ^ a23;
++        let c4 = a04 ^ a09 ^ a14 ^ a19 ^ a24;
++
++        let d0 = c4 ^ rotl64(c1, 1);
++        let d1 = c0 ^ rotl64(c2, 1);
++        let d2 = c1 ^ rotl64(c3, 1);
++        let d3 = c2 ^ rotl64(c4, 1);
++        let d4 = c3 ^ rotl64(c0, 1);
++
++        let b00 = a00 ^ d0;
++        let b10 = rotl64(a01 ^ d1, 1);
++        let b20 = rotl64(a02 ^ d2, 62);
++        let b05 = rotl64(a03 ^ d3, 28);
++        let b15 = rotl64(a04 ^ d4, 27);
++
++        let b16 = rotl64(a05 ^ d0, 36);
++        let b01 = rotl64(a06 ^ d1, 44);
++        let b11 = rotl64(a07 ^ d2, 6);
++        let b21 = rotl64(a08 ^ d3, 55);
++        let b06 = rotl64(a09 ^ d4, 20);
++
++        let b07 = rotl64(a10 ^ d0, 3);
++        let b17 = rotl64(a11 ^ d1, 10);
++        let b02 = rotl64(a12 ^ d2, 43);
++        let b12 = rotl64(a13 ^ d3, 25);
++        let b22 = rotl64(a14 ^ d4, 39);
++
++        let b23 = rotl64(a15 ^ d0, 41);
++        let b08 = rotl64(a16 ^ d1, 45);
++        let b18 = rotl64(a17 ^ d2, 15);
++        let b03 = rotl64(a18 ^ d3, 21);
++        let b13 = rotl64(a19 ^ d4, 8);
++
++        let b14 = rotl64(a20 ^ d0, 18);
++        let b24 = rotl64(a21 ^ d1, 2);
++        let b09 = rotl64(a22 ^ d2, 61);
++        let b19 = rotl64(a23 ^ d3, 56);
++        let b04 = rotl64(a24 ^ d4, 14);
++
++        a00 = (b00 ^ (~b01 & b02)) ^ KECCAK_RC[round];
++        a01 = b01 ^ (~b02 & b03);
++        a02 = b02 ^ (~b03 & b04);
++        a03 = b03 ^ (~b04 & b00);
++        a04 = b04 ^ (~b00 & b01);
++
++        a05 = b05 ^ (~b06 & b07);
++        a06 = b06 ^ (~b07 & b08);
++        a07 = b07 ^ (~b08 & b09);
++        a08 = b08 ^ (~b09 & b05);
++        a09 = b09 ^ (~b05 & b06);
++
++        a10 = b10 ^ (~b11 & b12);
++        a11 = b11 ^ (~b12 & b13);
++        a12 = b12 ^ (~b13 & b14);
++        a13 = b13 ^ (~b14 & b10);
++        a14 = b14 ^ (~b10 & b11);
++
++        a15 = b15 ^ (~b16 & b17);
++        a16 = b16 ^ (~b17 & b18);
++        a17 = b17 ^ (~b18 & b19);
++        a18 = b18 ^ (~b19 & b15);
++        a19 = b19 ^ (~b15 & b16);
++
++        a20 = b20 ^ (~b21 & b22);
++        a21 = b21 ^ (~b22 & b23);
++        a22 = b22 ^ (~b23 & b24);
++        a23 = b23 ^ (~b24 & b20);
++        a24 = b24 ^ (~b20 & b21);
+     }
++    a[0] = a00;  a[1] = a01;  a[2] = a02;  a[3] = a03;  a[4] = a04;
++    a[5] = a05;  a[6] = a06;  a[7] = a07;  a[8] = a08;  a[9] = a09;
++    a[10] = a10; a[11] = a11; a[12] = a12; a[13] = a13; a[14] = a14;
++    a[15] = a15; a[16] = a16; a[17] = a17; a[18] = a18; a[19] = a19;
++    a[20] = a20; a[21] = a21; a[22] = a22; a[23] = a23; a[24] = a24;
+ }
+ 
+ fn sha3_init(bits: i64) -> Keccak {
+@@ -88,13 +151,29 @@
+ // The next out.len bytes of a SHAKE stream.
+ fn shake_read(s: Keccak&, out: u8[:]) {
+     if !s.squeezing { keccak_pad(s); }
+-    for i in out.len {
++    var i: i64 = 0;
++    while i < out.len {
+         if s.pos == s.rate {
+             keccak_f(s.a);
+             s.pos = 0;
+         }
+-        out[i] = (s.a[s.pos / 8] >> (8 * (s.pos % 8))) as! u8;
+-        s.pos++;
++        if (s.pos & 7) == 0 && s.pos + 8 <= s.rate && i + 8 <= out.len {
++            let v = s.a[s.pos >> 3];
++            out[i] = v as! u8;
++            out[i + 1] = (v >> 8) as! u8;
++            out[i + 2] = (v >> 16) as! u8;
++            out[i + 3] = (v >> 24) as! u8;
++            out[i + 4] = (v >> 32) as! u8;
++            out[i + 5] = (v >> 40) as! u8;
++            out[i + 6] = (v >> 48) as! u8;
++            out[i + 7] = (v >> 56) as! u8;
++            s.pos += 8;
++            i += 8;
++        } else {
++            out[i] = (s.a[s.pos >> 3] >> (8 * (s.pos & 7))) as! u8;
++            s.pos += 1;
++            i += 1;
++        }
+     }
+ }
+ 
+@@ -109,7 +188,8 @@
+ fn sha3(bits: i64, data: const u8[:]) -> u8[>..] {
+     var s = sha3_init(bits);
+     sha3_update(s, data);
+-    return sha3_final(s);
++    let r = sha3_final(s);
++    return r;
+ }
+ 
+ fn shake(bits: i64, data: const u8[:], n: i64) -> u8[>..] {
+--- a/mlkem.goose
++++ b/mlkem.goose
+@@ -49,18 +49,17 @@
+ 
+ // x mod q for any u32, by Barrett: floor(2^32 / q) = 1290167 leaves at most
+ // one q too many.
+-fn mlkem_reduce(x: u32) -> u32 {
+-    let t: u32 = ((x as u64 * 1290167) >> 32) as! u32;
+-    return mlkem_csub(x - t * MLKEM_Q);
+-}
+-
+-// r - q if r >= q, for r < 2q.
+-fn mlkem_csub(r: u32) -> u32 {
++inline fn mlkem_csub(r: u32) -> u32 {
+     let t = r - MLKEM_Q;
+     return t + ((0 - (t >> 31)) & MLKEM_Q);
+ }
+ 
+-fn mlkem_mul(a: u32, b: u32) -> u32 { mlkem_reduce(a * b) }
++inline fn mlkem_reduce(x: u32) -> u32 {
++    let t: u32 = ((x as u64 * 1290167) >> 32) as! u32;
++    return mlkem_csub(x - t * MLKEM_Q);
++}
++
++inline fn mlkem_mul(a: u32, b: u32) -> u32 { mlkem_reduce(a * b) }
+ 
+ fn mlkem_ntt(f: u32[:]) {
+     var i = 1;
+@@ -116,6 +115,19 @@
+ // ByteEncode_d / ByteDecode_d (Algorithms 5 and 6): d bits a coefficient,
+ // little-endian. Decoding with d = 12 does not reduce; the caller checks.
+ fn mlkem_encode(out: u8[>..]&, f: const u32[:], d: i64) {
++    if d == 12 {
++        let pairs = f.len / 2;
++        let base = out.len;
++        out.resize(base + pairs * 3, 0);
++        for i in pairs {
++            let a = f[2 * i];
++            let b = f[2 * i + 1];
++            out[base + 3 * i] = a as! u8;
++            out[base + 3 * i + 1] = ((a >> 8) | (b << 4)) as! u8;
++            out[base + 3 * i + 2] = (b >> 4) as! u8;
++        }
++        return;
++    }
+     var acc: u64 = 0;
+     var bits = 0;
+     for x in f {
+@@ -163,33 +175,79 @@
+ }
+ 
+ // SampleNTT (Algorithm 7): a matrix entry from SHAKE128(rho || j || i).
++// Reads 24-byte triples directly from Keccak.a 64-bit lanes (rate=168B = 7 x 3 lanes).
+ fn mlkem_sample_ntt(f: u32[:], rho: const u8[:], j: u8, i: u8) {
+     var s = shake_init(128);
+     sha3_update(s, rho);
+     let ji: u8[2] = [j, i];
+     sha3_update(s, ji);
+-    var buf: u8[168] = [0; 168];
++    keccak_pad(s);
+     var n = 0;
++    var first = true;
+     while n < 256 {
+-        shake_read(s, buf);
+-        var p = 0;
+-        while p + 3 <= 168 && n < 256 {
+-            let b0: u32 = buf[p]; let b1: u32 = buf[p + 1]; let b2: u32 = buf[p + 2];
+-            let d1 = b0 | (b1 & 15) << 8;
+-            let d2 = b1 >> 4 | b2 << 4;
+-            if d1 < MLKEM_Q { f[n] = d1; n++; }
+-            if d2 < MLKEM_Q && n < 256 { f[n] = d2; n++; }
+-            p += 3;
++        if !first { keccak_f(s.a); }
++        first = false;
++        var g = 0;
++        while g < 21 && n < 256 {
++            let w0 = s.a[g];
++            let w1 = s.a[g + 1];
++            let w2 = s.a[g + 2];
++            let c0: u32 = (w0 & 0xfff) as! u32;
++            let c1: u32 = ((w0 >> 12) & 0xfff) as! u32;
++            let c2: u32 = ((w0 >> 24) & 0xfff) as! u32;
++            let c3: u32 = ((w0 >> 36) & 0xfff) as! u32;
++            let c4: u32 = ((w0 >> 48) & 0xfff) as! u32;
++            let c5: u32 = (((w0 >> 60) | (w1 << 4)) & 0xfff) as! u32;
++            let c6: u32 = ((w1 >> 8) & 0xfff) as! u32;
++            let c7: u32 = ((w1 >> 20) & 0xfff) as! u32;
++            let c8: u32 = ((w1 >> 32) & 0xfff) as! u32;
++            let c9: u32 = ((w1 >> 44) & 0xfff) as! u32;
++            let c10: u32 = (((w1 >> 56) | (w2 << 8)) & 0xfff) as! u32;
++            let c11: u32 = ((w2 >> 4) & 0xfff) as! u32;
++            let c12: u32 = ((w2 >> 16) & 0xfff) as! u32;
++            let c13: u32 = ((w2 >> 28) & 0xfff) as! u32;
++            let c14: u32 = ((w2 >> 40) & 0xfff) as! u32;
++            let c15: u32 = ((w2 >> 52) & 0xfff) as! u32;
++            if c0 < MLKEM_Q { f[n] = c0; n++; if n == 256 { break; } }
++            if c1 < MLKEM_Q { f[n] = c1; n++; if n == 256 { break; } }
++            if c2 < MLKEM_Q { f[n] = c2; n++; if n == 256 { break; } }
++            if c3 < MLKEM_Q { f[n] = c3; n++; if n == 256 { break; } }
++            if c4 < MLKEM_Q { f[n] = c4; n++; if n == 256 { break; } }
++            if c5 < MLKEM_Q { f[n] = c5; n++; if n == 256 { break; } }
++            if c6 < MLKEM_Q { f[n] = c6; n++; if n == 256 { break; } }
++            if c7 < MLKEM_Q { f[n] = c7; n++; if n == 256 { break; } }
++            if c8 < MLKEM_Q { f[n] = c8; n++; if n == 256 { break; } }
++            if c9 < MLKEM_Q { f[n] = c9; n++; if n == 256 { break; } }
++            if c10 < MLKEM_Q { f[n] = c10; n++; if n == 256 { break; } }
++            if c11 < MLKEM_Q { f[n] = c11; n++; if n == 256 { break; } }
++            if c12 < MLKEM_Q { f[n] = c12; n++; if n == 256 { break; } }
++            if c13 < MLKEM_Q { f[n] = c13; n++; if n == 256 { break; } }
++            if c14 < MLKEM_Q { f[n] = c14; n++; if n == 256 { break; } }
++            if c15 < MLKEM_Q { f[n] = c15; n++; if n == 256 { break; } }
++            g += 3;
+         }
+     }
+ }
+ 
+ // SamplePolyCBD_eta (Algorithm 8) of PRF_eta(s, b) = SHAKE256(s || b).
+ fn mlkem_cbd(f: u32[:], s: const u8[:], b: u8, eta: i64) {
+-    var m: u8[>..] = [];
+-    m.append(s);
+-    m.push(b);
+-    let bytes = shake(256, m, 64 * eta);
++    var st = shake_init(256);
++    sha3_update(st, s);
++    let b1: u8[1] = [b];
++    sha3_update(st, b1);
++    var bytes: u8[192] = [0; 192];
++    shake_read(st, bytes[..64 * eta]);
++    if eta == 2 {
++        for i in 64 {
++            let t: u32 = (bytes[2 * i] as u32) | ((bytes[2 * i + 1] as u32) << 8);
++            let d = (t & 0x5555) + ((t >> 1) & 0x5555);
++            f[4 * i]     = mlkem_csub((d & 3) + MLKEM_Q - ((d >> 2) & 3));
++            f[4 * i + 1] = mlkem_csub(((d >> 4) & 3) + MLKEM_Q - ((d >> 6) & 3));
++            f[4 * i + 2] = mlkem_csub(((d >> 8) & 3) + MLKEM_Q - ((d >> 10) & 3));
++            f[4 * i + 3] = mlkem_csub(((d >> 12) & 3) + MLKEM_Q - ((d >> 14) & 3));
++        }
++        return;
++    }
+     for i in 256 {
+         var x: u32 = 0;
+         var y: u32 = 0;
+@@ -319,6 +377,43 @@
+     return m;
+ }
+ 
++// Streaming public encapsulation key only from a 64-byte seed (skips dk encoding & H(ek)).
++fn mlkem_ek_from_seed(k: i64, seed: const u8[:]) -> u8[>..] {
++    assert((k == 2 || k == 3 || k == 4) && seed.len == 64);
++    var m: u8[33] = [0; 33];
++    m[..32].move_from(seed[..32]);
++    m[32] = k as! u8;
++    var g_st = sha3_init(512);
++    sha3_update(g_st, m);
++    var g: u8[64] = [0; 64];
++    shake_read(g_st, g);
++    let rho = g[..32];
++    let sigma = g[32..];
++    let eta = mlkem_eta1(k);
++    var s: u32[1024] = [0; 1024];
++    var nonce: u8 = 0;
++    for i in k {
++        mlkem_cbd(s[i * 256..(i + 1) * 256], sigma, nonce, eta);
++        mlkem_ntt(s[i * 256..(i + 1) * 256]);
++        nonce++;
++    }
++    var ek: u8[>..] = [];
++    var t: u32[256] = [0; 256];
++    var a_ij: u32[256] = [0; 256];
++    for i in k {
++        mlkem_cbd(t, sigma, nonce, eta);
++        mlkem_ntt(t);
++        nonce++;
++        for j in k {
++            mlkem_sample_ntt(a_ij, rho, j as! u8, i as! u8);
++            mlkem_mul_acc(t, a_ij, s[j * 256..(j + 1) * 256]);
++        }
++        mlkem_encode(ek, t, 12);
++    }
++    ek.append(rho);
++    return ek;
++}
++
+ // The keys of a 64-byte seed d || z (ML-KEM.KeyGen_internal, Algorithm
+ // 16): the encapsulation key, and the expanded decapsulation key.
+ fn mlkem_keys_from_seed(k: i64, seed: const u8[:]) -> u8[>..], u8[>..] {
+@@ -371,7 +466,7 @@
+ fn mlkem_encaps(k: i64, ek: const u8[:]) -> u8[>..], u8[>..], bool {
+     var m: u8[32] = [0; 32];
+     entropy::random_bytes(m);
+-    return mlkem_encaps_with(k, ek, m);
++    let key, ct, ok = mlkem_encaps_with(k, ek, m); return key, ct, ok;
+ }
+ 
+ // ML-KEM.Decaps (Algorithm 18) from the expanded key dk: the shared
+@@ -406,5 +501,5 @@
+ // Decapsulation from the 64-byte seed, as the private key.
+ fn mlkem_decaps(k: i64, seed: const u8[:], c: const u8[:]) -> u8[>..], bool {
+     let ek, dk = mlkem_keys_from_seed(k, seed);
+-    return mlkem_decaps_dk(k, dk, c);
++    let ss, ok = mlkem_decaps_dk(k, dk, c); return ss, ok;
+ }
+--- a/x25519.goose
++++ b/x25519.goose
+@@ -114,10 +114,143 @@
+     return h;
+ }
+ 
++fn fe_add_to(r: Fe&, f: const Fe&, g: const Fe&) {
++    r.v[0] = f.v[0] + g.v[0]; r.v[1] = f.v[1] + g.v[1];
++    r.v[2] = f.v[2] + g.v[2]; r.v[3] = f.v[3] + g.v[3];
++    r.v[4] = f.v[4] + g.v[4]; r.v[5] = f.v[5] + g.v[5];
++    r.v[6] = f.v[6] + g.v[6]; r.v[7] = f.v[7] + g.v[7];
++    r.v[8] = f.v[8] + g.v[8]; r.v[9] = f.v[9] + g.v[9];
++}
++
++fn fe_sub_to(r: Fe&, f: const Fe&, g: const Fe&) {
++    r.v[0] = f.v[0] - g.v[0]; r.v[1] = f.v[1] - g.v[1];
++    r.v[2] = f.v[2] - g.v[2]; r.v[3] = f.v[3] - g.v[3];
++    r.v[4] = f.v[4] - g.v[4]; r.v[5] = f.v[5] - g.v[5];
++    r.v[6] = f.v[6] - g.v[6]; r.v[7] = f.v[7] - g.v[7];
++    r.v[8] = f.v[8] - g.v[8]; r.v[9] = f.v[9] - g.v[9];
++}
++
++inline fn fe_carry_unrolled(h: Fe&) {
++    let c0 = (h.v[0] + (1 << 25)) >> 26; h.v[1] += c0; h.v[0] -= c0 << 26;
++    let c1 = (h.v[1] + (1 << 24)) >> 25; h.v[2] += c1; h.v[1] -= c1 << 25;
++    let c2 = (h.v[2] + (1 << 25)) >> 26; h.v[3] += c2; h.v[2] -= c2 << 26;
++    let c3 = (h.v[3] + (1 << 24)) >> 25; h.v[4] += c3; h.v[3] -= c3 << 25;
++    let c4 = (h.v[4] + (1 << 25)) >> 26; h.v[5] += c4; h.v[4] -= c4 << 26;
++    let c5 = (h.v[5] + (1 << 24)) >> 25; h.v[6] += c5; h.v[5] -= c5 << 25;
++    let c6 = (h.v[6] + (1 << 25)) >> 26; h.v[7] += c6; h.v[6] -= c6 << 26;
++    let c7 = (h.v[7] + (1 << 24)) >> 25; h.v[8] += c7; h.v[7] -= c7 << 25;
++    let c8 = (h.v[8] + (1 << 25)) >> 26; h.v[9] += c8; h.v[8] -= c8 << 26;
++    let c9 = (h.v[9] + (1 << 24)) >> 25; h.v[0] += c9 * 19; h.v[9] -= c9 << 25;
++    let c0b = (h.v[0] + (1 << 25)) >> 26; h.v[1] += c0b; h.v[0] -= c0b << 26;
++}
++
++fn fe_mul_to(h: Fe&, f: const Fe&, g: const Fe&) {
++    let f0 = f.v[0]; let f1 = f.v[1]; let f2 = f.v[2]; let f3 = f.v[3]; let f4 = f.v[4];
++    let f5 = f.v[5]; let f6 = f.v[6]; let f7 = f.v[7]; let f8 = f.v[8]; let f9 = f.v[9];
++    let f1_2 = f1 + f1; let f3_2 = f3 + f3; let f5_2 = f5 + f5; let f7_2 = f7 + f7; let f9_2 = f9 + f9;
++    var h0 = f0 * g.v[0] + 19 * (f1_2 * g.v[9] + f2 * g.v[8] + f3_2 * g.v[7] + f4 * g.v[6]
++           + f5_2 * g.v[5] + f6 * g.v[4] + f7_2 * g.v[3] + f8 * g.v[2] + f9_2 * g.v[1]);
++    var h1 = f0 * g.v[1] + f1 * g.v[0] + 19 * (f2 * g.v[9] + f3 * g.v[8] + f4 * g.v[7]
++           + f5 * g.v[6] + f6 * g.v[5] + f7 * g.v[4] + f8 * g.v[3] + f9 * g.v[2]);
++    var h2 = f0 * g.v[2] + f1_2 * g.v[1] + f2 * g.v[0] + 19 * (f3_2 * g.v[9] + f4 * g.v[8]
++           + f5_2 * g.v[7] + f6 * g.v[6] + f7_2 * g.v[5] + f8 * g.v[4] + f9_2 * g.v[3]);
++    var h3 = f0 * g.v[3] + f1 * g.v[2] + f2 * g.v[1] + f3 * g.v[0] + 19 * (f4 * g.v[9]
++           + f5 * g.v[8] + f6 * g.v[7] + f7 * g.v[6] + f8 * g.v[5] + f9 * g.v[4]);
++    var h4 = f0 * g.v[4] + f1_2 * g.v[3] + f2 * g.v[2] + f3_2 * g.v[1] + f4 * g.v[0]
++           + 19 * (f5_2 * g.v[9] + f6 * g.v[8] + f7_2 * g.v[7] + f8 * g.v[6] + f9_2 * g.v[5]);
++    var h5 = f0 * g.v[5] + f1 * g.v[4] + f2 * g.v[3] + f3 * g.v[2] + f4 * g.v[1]
++           + f5 * g.v[0] + 19 * (f6 * g.v[9] + f7 * g.v[8] + f8 * g.v[7] + f9 * g.v[6]);
++    var h6 = f0 * g.v[6] + f1_2 * g.v[5] + f2 * g.v[4] + f3_2 * g.v[3] + f4 * g.v[2]
++           + f5_2 * g.v[1] + f6 * g.v[0] + 19 * (f7_2 * g.v[9] + f8 * g.v[8] + f9_2 * g.v[7]);
++    var h7 = f0 * g.v[7] + f1 * g.v[6] + f2 * g.v[5] + f3 * g.v[4] + f4 * g.v[3]
++           + f5 * g.v[2] + f6 * g.v[1] + f7 * g.v[0] + 19 * (f8 * g.v[9] + f9 * g.v[8]);
++    var h8 = f0 * g.v[8] + f1_2 * g.v[7] + f2 * g.v[6] + f3_2 * g.v[5] + f4 * g.v[4]
++           + f5_2 * g.v[3] + f6 * g.v[2] + f7_2 * g.v[1] + f8 * g.v[0] + 19 * (f9_2 * g.v[9]);
++    var h9 = f0 * g.v[9] + f1 * g.v[8] + f2 * g.v[7] + f3 * g.v[6] + f4 * g.v[5]
++           + f5 * g.v[4] + f6 * g.v[3] + f7 * g.v[2] + f8 * g.v[1] + f9 * g.v[0];
++    let c0 = (h0 + (1 << 25)) >> 26; h1 += c0; h0 -= c0 << 26;
++    let c1 = (h1 + (1 << 24)) >> 25; h2 += c1; h1 -= c1 << 25;
++    let c2 = (h2 + (1 << 25)) >> 26; h3 += c2; h2 -= c2 << 26;
++    let c3 = (h3 + (1 << 24)) >> 25; h4 += c3; h3 -= c3 << 25;
++    let c4 = (h4 + (1 << 25)) >> 26; h5 += c4; h4 -= c4 << 26;
++    let c5 = (h5 + (1 << 24)) >> 25; h6 += c5; h5 -= c5 << 25;
++    let c6 = (h6 + (1 << 25)) >> 26; h7 += c6; h6 -= c6 << 26;
++    let c7 = (h7 + (1 << 24)) >> 25; h8 += c7; h7 -= c7 << 25;
++    let c8 = (h8 + (1 << 25)) >> 26; h9 += c8; h8 -= c8 << 26;
++    let c9 = (h9 + (1 << 24)) >> 25; h0 += c9 * 19; h9 -= c9 << 25;
++    let c0b = (h0 + (1 << 25)) >> 26; h1 += c0b; h0 -= c0b << 26;
++    h.v[0] = h0; h.v[1] = h1; h.v[2] = h2; h.v[3] = h3; h.v[4] = h4;
++    h.v[5] = h5; h.v[6] = h6; h.v[7] = h7; h.v[8] = h8; h.v[9] = h9;
++}
++
++fn fe_sq_to(h: Fe&, f: const Fe&) {
++    let f0 = f.v[0]; let f1 = f.v[1]; let f2 = f.v[2]; let f3 = f.v[3]; let f4 = f.v[4];
++    let f5 = f.v[5]; let f6 = f.v[6]; let f7 = f.v[7]; let f8 = f.v[8]; let f9 = f.v[9];
++    var h0 = f0 * f0 + 38 * ((f1 + f1) * f9 + f2 * f8 + (f3 + f3) * f7 + f4 * f6 + f5 * f5);
++    var h1 = (f0 + f0) * f1 + 38 * (f2 * f9 + f3 * f8 + f4 * f7 + f5 * f6);
++    var h2 = 2 * (f0 * f2 + f1 * f1) + 19 * (4 * f3 * f9 + 2 * f4 * f8 + 4 * f5 * f7 + f6 * f6);
++    var h3 = 2 * (f0 * f3 + f1 * f2) + 38 * (f4 * f9 + f5 * f8 + f6 * f7);
++    var h4 = 2 * (f0 * f4 + (f1 + f1) * f3) + f2 * f2 + 38 * ((f5 + f5) * f9 + f6 * f8 + f7 * f7);
++    var h5 = 2 * (f0 * f5 + f1 * f4 + f2 * f3) + 38 * (f6 * f9 + f7 * f8);
++    var h6 = 2 * (f0 * f6 + (f1 + f1) * f5 + f2 * f4 + f3 * f3) + 19 * (4 * f7 * f9 + f8 * f8);
++    var h7 = 2 * (f0 * f7 + f1 * f6 + f2 * f5 + f3 * f4) + 38 * (f8 * f9);
++    var h8 = 2 * (f0 * f8 + (f1 + f1) * f7 + f2 * f6 + (f3 + f3) * f5) + f4 * f4 + 38 * (f9 * f9);
++    var h9 = 2 * (f0 * f9 + f1 * f8 + f2 * f7 + f3 * f6 + f4 * f5);
++    let c0 = (h0 + (1 << 25)) >> 26; h1 += c0; h0 -= c0 << 26;
++    let c1 = (h1 + (1 << 24)) >> 25; h2 += c1; h1 -= c1 << 25;
++    let c2 = (h2 + (1 << 25)) >> 26; h3 += c2; h2 -= c2 << 26;
++    let c3 = (h3 + (1 << 24)) >> 25; h4 += c3; h3 -= c3 << 25;
++    let c4 = (h4 + (1 << 25)) >> 26; h5 += c4; h4 -= c4 << 26;
++    let c5 = (h5 + (1 << 24)) >> 25; h6 += c5; h5 -= c5 << 25;
++    let c6 = (h6 + (1 << 25)) >> 26; h7 += c6; h6 -= c6 << 26;
++    let c7 = (h7 + (1 << 24)) >> 25; h8 += c7; h7 -= c7 << 25;
++    let c8 = (h8 + (1 << 25)) >> 26; h9 += c8; h8 -= c8 << 26;
++    let c9 = (h9 + (1 << 24)) >> 25; h0 += c9 * 19; h9 -= c9 << 25;
++    let c0b = (h0 + (1 << 25)) >> 26; h1 += c0b; h0 -= c0b << 26;
++    h.v[0] = h0; h.v[1] = h1; h.v[2] = h2; h.v[3] = h3; h.v[4] = h4;
++    h.v[5] = h5; h.v[6] = h6; h.v[7] = h7; h.v[8] = h8; h.v[9] = h9;
++}
++
++fn fe_mul_a24_to(h: Fe&, f: const Fe&) {
++    var h0 = f.v[0] * 121665; var h1 = f.v[1] * 121665;
++    var h2 = f.v[2] * 121665; var h3 = f.v[3] * 121665;
++    var h4 = f.v[4] * 121665; var h5 = f.v[5] * 121665;
++    var h6 = f.v[6] * 121665; var h7 = f.v[7] * 121665;
++    var h8 = f.v[8] * 121665; var h9 = f.v[9] * 121665;
++    let c0 = (h0 + (1 << 25)) >> 26; h1 += c0; h0 -= c0 << 26;
++    let c1 = (h1 + (1 << 24)) >> 25; h2 += c1; h1 -= c1 << 25;
++    let c2 = (h2 + (1 << 25)) >> 26; h3 += c2; h2 -= c2 << 26;
++    let c3 = (h3 + (1 << 24)) >> 25; h4 += c3; h3 -= c3 << 25;
++    let c4 = (h4 + (1 << 25)) >> 26; h5 += c4; h4 -= c4 << 26;
++    let c5 = (h5 + (1 << 24)) >> 25; h6 += c5; h5 -= c5 << 25;
++    let c6 = (h6 + (1 << 25)) >> 26; h7 += c6; h6 -= c6 << 26;
++    let c7 = (h7 + (1 << 24)) >> 25; h8 += c7; h7 -= c7 << 25;
++    let c8 = (h8 + (1 << 25)) >> 26; h9 += c8; h8 -= c8 << 26;
++    let c9 = (h9 + (1 << 24)) >> 25; h0 += c9 * 19; h9 -= c9 << 25;
++    let c0b = (h0 + (1 << 25)) >> 26; h1 += c0b; h0 -= c0b << 26;
++    h.v[0] = h0; h.v[1] = h1; h.v[2] = h2; h.v[3] = h3; h.v[4] = h4;
++    h.v[5] = h5; h.v[6] = h6; h.v[7] = h7; h.v[8] = h8; h.v[9] = h9;
++}
++
++fn fe_sqn_to(r: Fe&, f: const Fe&, n: i64) {
++    var tmp = fe_zero();
++    fe_sq_to(r, f);
++    var left = n - 1;
++    while left >= 2 {
++        fe_sq_to(tmp, r);
++        fe_sq_to(r, tmp);
++        left -= 2;
++    }
++    if left == 1 {
++        tmp = r;
++        fe_sq_to(r, tmp);
++    }
++}
++
+ // f^(2^n)
+ fn fe_sqn(f: Fe, n: i64) -> Fe {
+-    var r = f;
+-    for i in n { r = fe_sq(r); }
++    var r = fe_zero();
++    fe_sqn_to(r, f, n);
+     return r;
+ }
+ 
+@@ -130,29 +263,43 @@
+ }
+ 
+ // f^(p - 2) == 1/f (and 0 for 0), by the ref10 addition chain.
++fn fe_invert_to(out: Fe&, z: const Fe&) {
++    var z2 = fe_zero(); var t = fe_zero(); var z9 = fe_zero(); var z11 = fe_zero();
++    var z_5 = fe_zero(); var z_10 = fe_zero(); var z_20 = fe_zero(); var z_40 = fe_zero();
++    var z_50 = fe_zero(); var z_100 = fe_zero(); var z_200 = fe_zero(); var z_250 = fe_zero();
++    fe_sq_to(z2, z);
++    fe_sqn_to(t, z2, 2); fe_mul_to(z9, z, t);
++    fe_mul_to(z11, z2, z9);
++    fe_sq_to(t, z11); fe_mul_to(z_5, z9, t);
++    fe_sqn_to(t, z_5, 5); fe_mul_to(z_10, t, z_5);
++    fe_sqn_to(t, z_10, 10); fe_mul_to(z_20, t, z_10);
++    fe_sqn_to(t, z_20, 20); fe_mul_to(z_40, t, z_20);
++    fe_sqn_to(t, z_40, 10); fe_mul_to(z_50, t, z_10);
++    fe_sqn_to(t, z_50, 50); fe_mul_to(z_100, t, z_50);
++    fe_sqn_to(t, z_100, 100); fe_mul_to(z_200, t, z_100);
++    fe_sqn_to(t, z_200, 50); fe_mul_to(z_250, t, z_50);
++    fe_sqn_to(t, z_250, 5); fe_mul_to(out, t, z11);
++}
++
+ fn fe_invert(z: Fe) -> Fe {
+-    let z2 = fe_sq(z);                                   // 2
+-    let z9 = fe_mul(z, fe_sqn(z2, 2));                   // 9
+-    let z11 = fe_mul(z2, z9);                            // 11
+-    let z_5 = fe_mul(z9, fe_sq(z11));                    // 2^5 - 1
+-    let z_10 = fe_mul(fe_sqn(z_5, 5), z_5);              // 2^10 - 1
+-    let z_20 = fe_mul(fe_sqn(z_10, 10), z_10);           // 2^20 - 1
+-    let z_40 = fe_mul(fe_sqn(z_20, 20), z_20);           // 2^40 - 1
+-    let z_50 = fe_mul(fe_sqn(z_40, 10), z_10);           // 2^50 - 1
+-    let z_100 = fe_mul(fe_sqn(z_50, 50), z_50);          // 2^100 - 1
+-    let z_200 = fe_mul(fe_sqn(z_100, 100), z_100);       // 2^200 - 1
+-    let z_250 = fe_mul(fe_sqn(z_200, 50), z_50);         // 2^250 - 1
+-    return fe_mul(fe_sqn(z_250, 5), z11);                // 2^255 - 21 == p - 2
++    var out = fe_zero();
++    fe_invert_to(out, z);
++    return out;
+ }
+ 
+ // Swaps f and g when bit is 1.
+-fn fe_cswap(f: Fe&, g: Fe&, bit: i64) {
++inline fn fe_cswap(f: Fe&, g: Fe&, bit: i64) {
+     let mask = 0 - bit;
+-    for i in 10 {
+-        let t = mask & (f.v[i] ^ g.v[i]);
+-        f.v[i] ^= t;
+-        g.v[i] ^= t;
+-    }
++    let t0 = mask & (f.v[0] ^ g.v[0]); f.v[0] ^= t0; g.v[0] ^= t0;
++    let t1 = mask & (f.v[1] ^ g.v[1]); f.v[1] ^= t1; g.v[1] ^= t1;
++    let t2 = mask & (f.v[2] ^ g.v[2]); f.v[2] ^= t2; g.v[2] ^= t2;
++    let t3 = mask & (f.v[3] ^ g.v[3]); f.v[3] ^= t3; g.v[3] ^= t3;
++    let t4 = mask & (f.v[4] ^ g.v[4]); f.v[4] ^= t4; g.v[4] ^= t4;
++    let t5 = mask & (f.v[5] ^ g.v[5]); f.v[5] ^= t5; g.v[5] ^= t5;
++    let t6 = mask & (f.v[6] ^ g.v[6]); f.v[6] ^= t6; g.v[6] ^= t6;
++    let t7 = mask & (f.v[7] ^ g.v[7]); f.v[7] ^= t7; g.v[7] ^= t7;
++    let t8 = mask & (f.v[8] ^ g.v[8]); f.v[8] ^= t8; g.v[8] ^= t8;
++    let t9 = mask & (f.v[9] ^ g.v[9]); f.v[9] ^= t9; g.v[9] ^= t9;
+ }
+ 
+ // 32 little-endian bytes, the top bit ignored (RFC 7748 §5).
+@@ -204,9 +351,20 @@
+     return out;
+ }
+ 
++var x25519_force_portable: bool = false;
++
++fn x25519_hw(scalar: const u8[:], point: const u8[:], out: u8[:]) -> bool {
++    // OPTIONAL_X25519_HW
++    return false;
++}
++
+ // The X25519 function: scalar times the point with u-coordinate u.
+ fn x25519(scalar: const u8[:], u: const u8[:]) -> u8[32] {
+     assert(scalar.len == 32 && u.len == 32);
++    if !x25519_force_portable {
++        var out: u8[32] = [0; 32];
++        if x25519_hw(scalar, u, out) { return out; }
++    }
+     var k: u8[32] = [0; 32];
+     for i in 32 { k[i] = scalar[i]; }
+     k[0] = k[0] & 248;
+@@ -219,30 +377,40 @@
+     var z3 = fe_one();
+     var swap = 0;
+     var t = 255;
++    var a = fe_zero(); var aa = fe_zero(); var b = fe_zero(); var bb = fe_zero();
++    var e = fe_zero(); var c = fe_zero(); var d = fe_zero(); var da = fe_zero();
++    var cb = fe_zero(); var t1 = fe_zero(); var t2 = fe_zero();
+     while t > 0 {
+         t--;
+-        let bit: i64 = (k[t / 8] >> (t % 8)) & 1;
++        let bit: i64 = (k[t >> 3] >> (t & 7)) & 1;
+         swap ^= bit;
+         fe_cswap(x2, x3, swap);
+         fe_cswap(z2, z3, swap);
+         swap = bit;
+-        let a = fe_add(x2, z2);
+-        let aa = fe_sq(a);
+-        let b = fe_sub(x2, z2);
+-        let bb = fe_sq(b);
+-        let e = fe_sub(aa, bb);
+-        let c = fe_add(x3, z3);
+-        let d = fe_sub(x3, z3);
+-        let da = fe_mul(d, a);
+-        let cb = fe_mul(c, b);
+-        x3 = fe_sq(fe_add(da, cb));
+-        z3 = fe_mul(x1, fe_sq(fe_sub(da, cb)));
+-        x2 = fe_mul(aa, bb);
+-        z2 = fe_mul(e, fe_add(aa, fe_mul_a24(e)));
++        fe_add_to(a, x2, z2);
++        fe_sq_to(aa, a);
++        fe_sub_to(b, x2, z2);
++        fe_sq_to(bb, b);
++        fe_sub_to(e, aa, bb);
++        fe_add_to(c, x3, z3);
++        fe_sub_to(d, x3, z3);
++        fe_mul_to(da, d, a);
++        fe_mul_to(cb, c, b);
++        fe_add_to(t1, da, cb);
++        fe_sq_to(x3, t1);
++        fe_sub_to(t1, da, cb);
++        fe_sq_to(t2, t1);
++        fe_mul_to(z3, x1, t2);
++        fe_mul_to(x2, aa, bb);
++        fe_mul_a24_to(t1, e);
++        fe_add_to(t2, aa, t1);
++        fe_mul_to(z2, e, t2);
+     }
+     fe_cswap(x2, x3, swap);
+     fe_cswap(z2, z3, swap);
+-    return fe_to_bytes(fe_mul(x2, fe_invert(z2)));
++    fe_invert_to(t1, z2);
++    fe_mul_to(t2, x2, t1);
++    return fe_to_bytes(t2);
+ }
+ 
+ // The public key for a private scalar: scalar times the base point u = 9.
+--- a/x509.goose
++++ b/x509.goose
+@@ -14,6 +14,7 @@
+ import asn1;
+ import rsa;
+ import ec;
++import p256_verify;
+ import ed25519;
+ import ed448;
+ import hmac;
+@@ -804,8 +805,8 @@
+     return out;
+ }
+ 
+-fn subject_text(c: const Cert&) -> u8[>..] { name_text(c.der, c.subject) }
+-fn issuer_text(c: const Cert&) -> u8[>..] { name_text(c.der, c.issuer) }
++fn subject_text(c: const Cert&) -> u8[>..] { let r = name_text(c.der, c.subject); return r; }
++fn issuer_text(c: const Cert&) -> u8[>..] { let r = name_text(c.der, c.issuer); return r; }
+ 
+ // The serial number in hex, as openssl prints it.
+ fn serial_hex(c: const Cert&) -> u8[>..] {
+@@ -972,7 +973,13 @@
+         return if bignum::slhdsa_verify(h, kb, msg, sig) { OK } else { ERR_BAD_SIGNATURE };
+     }
+     if alg != SIG_RSA_PKCS1 && alg != SIG_RSA_PSS && alg != SIG_ECDSA && alg != SIG_DSA { return ERR_UNSUPPORTED_ALGORITHM; }
+-    return verify_digest_for_key(key_cert, kb, alg, h, salt, bignum::hash_bits(h, msg), sig);
++    if h == 256 || h == 384 || h == 512 {
++        var dig: u8[64] = [0; 64];
++        let n = bignum::hash2_into(h, msg, "", dig);
++        return verify_digest_for_key(key_cert, kb, alg, h, salt, dig[..n], sig);
++    }
++    let dig = bignum::hash_bits(h, msg);
++    return verify_digest_for_key(key_cert, kb, alg, h, salt, dig, sig);
+ }
+ 
+ // The same over a digest made by the hash h: RSA, ECDSA and DSA;
+@@ -1002,6 +1009,11 @@
+     }
+     if alg == SIG_ECDSA {
+         if !is_ec(key_cert.key_type) { return ERR_BAD_SIGNATURE; }
++        if key_cert.key_type == KEY_EC_P256 && (digest.len == 32 || digest.len == 48 || digest.len == 64) {
++            let raw, okd = bignum::sig_from_der(32, sig);
++            if !okd { return ERR_BAD_SIGNATURE; }
++            return if p256verify::verify_digest(kb, digest, raw) { OK } else { ERR_BAD_SIGNATURE };
++        }
+         let curve = curve_of_key(key_cert.key_type);
+         let raw, okd = bignum::ecdsa_sig_from_der(curve, sig);
+         if !okd { return ERR_BAD_SIGNATURE; }
+--- a/pool.goose
++++ b/pool.goose
+@@ -195,6 +195,23 @@
+     return added;
+ }
+ 
++// Fast zero-alloc header scan: returns byte offset if exactly one cert in p
++// has matching subject hash, -1 if none match, or -2 if multiple match.
++fn pool_single_issuer_off(p: const CertPool&, c: const Cert&) -> i64 {
++    let d = c.der[..];
++    let h = pool_hash(d[c.issuer.start..c.issuer.end]);
++    var found: i64 = -1;
++    var off = 0;
++    for i in p.n {
++        let at = off;
++        off = pool_next(p, off);
++        if pool_u32(p, at + PH_SUBJECT) != h { continue; }
++        if found >= 0 { return -2; }
++        found = at;
++    }
++    return found;
++}
++
+ // The possible issuers of c in the pool: those whose subject is c's issuer,
+ // those whose key identifier matches c's authority key identifier first
+ // (as Go orders them).
+--- a/verify.goose
++++ b/verify.goose
+@@ -147,10 +147,21 @@
+ 
+ fn verify_with_roots(leaf_der: const u8[:], intermediates: const u8[:], roots: const CertPool&, now: i64,
+                      host: const u8[:], expiry: i64&) -> i64 {
++    var ignored = empty_cert();
++    return verify_with_roots_impl(leaf_der, intermediates, roots, now, host, expiry, false, ignored);
++}
++
++fn verify_with_roots_leaf(leaf_der: const u8[:], intermediates: const u8[:], roots: const CertPool&, now: i64,
++                          host: const u8[:], expiry: i64&, leaf_out: Cert&) -> i64 {
++    return verify_with_roots_impl(leaf_der, intermediates, roots, now, host, expiry, true, leaf_out);
++}
++
++fn verify_with_roots_impl(leaf_der: const u8[:], intermediates: const u8[:], roots: const CertPool&, now: i64,
++                          host: const u8[:], expiry: i64&, save_leaf: bool, leaf_out: Cert&) -> i64 {
+     let inters, oki = pool_of(intermediates);
+     if !oki { return ERR_MALFORMED; }
+     let opts = options();
+-    return verify_pools(leaf_der, inters, roots, "", now, host, opts, expiry);
++    return verify_pools_impl(leaf_der, inters, roots, "", now, host, opts, expiry, save_leaf, leaf_out);
+ }
+ 
+ // Validates a TLS server certificate with default options and no CRLs
+@@ -206,6 +217,47 @@
+ 
+ fn verify_pools(leaf_der: const u8[:], intermediates: const CertPool&, roots: const CertPool&,
+                 crls: const u8[:], now: i64, host: const u8[:], opts: const Options&, expiry: i64&) -> i64 {
++    var ignored = empty_cert();
++    return verify_pools_impl(leaf_der, intermediates, roots, crls, now, host, opts, expiry, false, ignored);
++}
++
++fn try_root(top: const Cert&, root: const Cert&, leaf: const Cert&, leaf_der: const u8[:],
++            intermediates: const CertPool&, path: const i64[:], depth: i64, below: i64,
++            usages: u32, crls: const u8[:], now: i64, opts: const Options&,
++            sigs: i64&, best: i64&, best_rank: i64&) -> i64 {
++    let ce = check_issuer(root, now, below, usages);
++    // A root without basicConstraints is accepted if it is
++    // self-issued (a v1 root); otherwise roots are held to the
++    // same rules as any CA.
++    let ok_root = ce == OK || (ce == ERR_NOT_CA && !root.has_basic_constraints && self_issued(root));
++    if !ok_root { best, best_rank = closer(best, best_rank, ce, 3 * depth + 1); return 0; }
++    if sigs == MAX_SIGNATURE_CHECKS { return ERR_TOO_MANY_SIGNATURES; }
++    sigs++;
++    let se = check_signature(top, root);
++    if se != OK { best, best_rank = closer(best, best_rank, se, 3 * depth); return 0; }
++    var pe = OK;
++    if depth == 0 && !root.has_name_constraints && !leaf.has_policies
++       && !opts.require_explicit_policy && opts.policies.len == 0
++       && leaf.require_explicit_policy != 0 && opts.crl_check == CRL_NONE {
++        pe = OK;
++    } else {
++        var chain: u8[>..] = [];
++        var k = depth;
++        while k > 0 {
++            k--;
++            chain.append(pool_der(intermediates, path[k]));
++        }
++        chain.append(leaf_der);
++        pe = check_path(root, chain, depth + 1, crls, now, opts);
++    }
++    if pe == OK { return -1; }
++    best, best_rank = closer(best, best_rank, pe, 3 * depth + 2);
++    return 0;
++}
++
++fn verify_pools_impl(leaf_der: const u8[:], intermediates: const CertPool&, roots: const CertPool&,
++                     crls: const u8[:], now: i64, host: const u8[:], opts: const Options&,
++                     expiry: i64&, save_leaf: bool, leaf_out: Cert&) -> i64 {
+     let leaf, e = parse(leaf_der);
+     if e != OK { return e; }
+     let le = check_common(leaf, now);
+@@ -217,7 +269,11 @@
+     }
+     if host.len > 0 && !matches_host(leaf, host) { return ERR_HOSTNAME; }
+     // The leaf itself trusted, as a pinned certificate.
+-    if pool_contains(roots, leaf_der) { expiry = leaf.not_after; return OK; }
++    if pool_contains(roots, leaf_der) {
++        expiry = leaf.not_after;
++        if save_leaf { leaf_out = copy(leaf); }
++        return OK;
++    }
+     // Depth-first search. path[i] is the index in `intermediates` of the
+     // i-th certificate above the leaf; tried[i] is how many of the
+     // candidates for the next one up have been tried.
+@@ -228,6 +284,34 @@
+     var sigs = 0;
+     loop {
+         let depth = path.len;
++        // Fast depth == 0 root check avoids copy(leaf) on the common 1-hop path.
++        if depth == 0 && tried[0] == 0 {
++            let single_off = pool_single_issuer_off(roots, leaf);
++            if single_off >= 0 {
++                let root, re = parse(pool_der_at(roots, single_off));
++                if re == OK && root.der[root.subject.start..root.subject.end] == leaf.der[leaf.issuer.start..leaf.issuer.end] {
++                    let tr = try_root(leaf, root, leaf, leaf_der, intermediates, path, 0, 0, leaf_usages, crls, now, opts, sigs, best, best_rank);
++                    if tr == -1 {
++                        expiry = leaf.not_after;
++                        if save_leaf { leaf_out = copy(leaf); }
++                        return OK;
++                    }
++                    if tr > 0 { return tr; }
++                }
++            } else if single_off == -2 {
++                for ri in pool_issuers(roots, leaf) {
++                    let root = pool_cert(roots, ri);
++                    let tr = try_root(leaf, root, leaf, leaf_der, intermediates, path, 0, 0, leaf_usages, crls, now, opts, sigs, best, best_rank);
++                    if tr == -1 {
++                        expiry = leaf.not_after;
++                        if save_leaf { leaf_out = copy(leaf); }
++                        return OK;
++                    }
++                    if tr > 0 { return tr; }
++                }
++            }
++            if intermediates.n == 0 { return best; }
++        }
+         // The certificate at the top of the path so far.
+         var top = empty_cert();
+         if depth == 0 { top = copy(leaf); } else { top = pool_cert(intermediates, path[depth - 1]); }
+@@ -243,29 +327,30 @@
+         }
+         // A root that issued it ends the search, if the whole path holds;
+         // tried once per certificate on the path.
+-        if tried[depth] == 0 {
+-            for ri in pool_issuers(roots, top) {
+-                let root = pool_cert(roots, ri);
+-                let ce = check_issuer(root, now, below, usages);
+-                // A root without basicConstraints is accepted if it is
+-                // self-issued (a v1 root); otherwise roots are held to the
+-                // same rules as any CA.
+-                let ok_root = ce == OK || (ce == ERR_NOT_CA && !root.has_basic_constraints && self_issued(root));
+-                if !ok_root { best, best_rank = closer(best, best_rank, ce, 3 * depth + 1); continue; }
+-                if sigs == MAX_SIGNATURE_CHECKS { return ERR_TOO_MANY_SIGNATURES; }
+-                sigs++;
+-                let se = check_signature(top, root);
+-                if se != OK { best, best_rank = closer(best, best_rank, se, 3 * depth); continue; }
+-                var chain: u8[>..] = [];
+-                var k = depth;
+-                while k > 0 {
+-                    k--;
+-                    chain.append(pool_der(intermediates, path[k]));
++        if depth > 0 && tried[depth] == 0 {
++            let single_off = pool_single_issuer_off(roots, top);
++            if single_off >= 0 {
++                let root, re = parse(pool_der_at(roots, single_off));
++                if re == OK && root.der[root.subject.start..root.subject.end] == top.der[top.issuer.start..top.issuer.end] {
++                    let tr = try_root(top, root, leaf, leaf_der, intermediates, path, depth, below, usages, crls, now, opts, sigs, best, best_rank);
++                    if tr == -1 {
++                        expiry = leaf.not_after;
++                        if save_leaf { leaf_out = copy(leaf); }
++                        return OK;
++                    }
++                    if tr > 0 { return tr; }
++                }
++            } else if single_off == -2 {
++                for ri in pool_issuers(roots, top) {
++                    let root = pool_cert(roots, ri);
++                    let tr = try_root(top, root, leaf, leaf_der, intermediates, path, depth, below, usages, crls, now, opts, sigs, best, best_rank);
++                    if tr == -1 {
++                        expiry = leaf.not_after;
++                        if save_leaf { leaf_out = copy(leaf); }
++                        return OK;
++                    }
++                    if tr > 0 { return tr; }
+                 }
+-                chain.append(leaf_der);
+-                let pe = check_path(root, chain, depth + 1, crls, now, opts);
+-                if pe == OK { expiry = leaf.not_after; return OK; }
+-                best, best_rank = closer(best, best_rank, pe, 3 * depth + 2);
+             }
+         }
+         // Otherwise an intermediate that issued it, not already on the path.

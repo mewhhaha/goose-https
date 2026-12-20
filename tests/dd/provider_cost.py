@@ -151,7 +151,7 @@ def main():
     flags = ["--baseline"] if opt == "-O0" else []
     with tempfile.TemporaryDirectory(dir=BUILD) as tmp:
         module, binary = Path(tmp)/"work.wasm", Path(tmp)/"worker"
-        subprocess.run([GOOSEW, source, "--wasm-outline", "--target", "wasm-direct", "--no-daemon",
+        subprocess.run([GOOSEW, source, "--target", "wasm-direct", "--no-daemon",
                         "--wasm-memory64", "--wasm-max-pages", "65535", opt, "-o", module], check=True)
         subprocess.run(["wtime-aot", module, "--backend", "x64", "--guard-pages",
                         *flags, "-o", binary], check=True)

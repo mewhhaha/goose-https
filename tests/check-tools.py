@@ -4,8 +4,8 @@ from pathlib import Path
 import shutil
 
 for tool, digest in {
-    "goosew": "66171fa0ae80622af3e81008696a2747eb6e799a01b44923ce90a78ca0dd19e2",
-    "wtime-aot": "9a9cd3778957b32ac3ed0b019ffe5a49225e64f59cd6dd7902f2beaa2c568f1d",
+    "goosew": "58355753c6495a1f665a7d21962494d2a4be370b90694549dd3ca0068cd74690",
+    "wtime-aot": "64f603542420effd8f6cb0c7662f222f5d6f43ad0f2180dff596b1330d8a3630",
 }.items():
     path = shutil.which(tool)
     if not path or hashlib.sha256(Path(path).read_bytes()).hexdigest() != digest:

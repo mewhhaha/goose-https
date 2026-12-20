@@ -17,52 +17,76 @@ import pool;
 var snapshot = trustsource::Snapshot {};
 var verified = publication::Verified {};
 var source_key: u8[>..] = [];
+var cached_args: bool = false;
+var cached_argc: i64 = 0;
+var cached_path: u8[>..] = [];
+var cached_port: i64 = -1;
+var cached_budget: i64 = -1;
+var cached_cancel0: i64 = -1;
+
+fn init_args() {
+    if cached_args { return; }
+    cached_argc = arg_count();
+    arg(1, cached_path);
+    cached_port = option_uncached(4, 65535);
+    cached_budget = option_uncached(5, 30000);
+    cached_cancel0 = if cached_argc == 25 || cached_argc == 26 { option_uncached(9, 2147483647) } else { option_uncached(6, 2147483647) };
+    cached_args = true;
+}
 
 fn trust(mode: const u8[:], lease: const ddtcp::Lease&) -> bool {
-    var path: u8[>..] = [];
-    arg(1, path);
+    init_args();
     if mode == "goose-managed" {
         var encoded: u8[>..] = [];
         var signer: u8[>..] = [];
         arg(3, encoded);
         if !lease.enabled || encoded.len != 88 || !base64::decode(signer, encoded[..]) { return false; }
-        return publication::refresh(snapshot, source_key, verified, path[..], signer[..], lease.owner);
+        return publication::refresh(snapshot, source_key, verified, cached_path[..], signer[..], lease.owner);
     }
-    if mode == "goose-debian" { return trustsource::refresh(snapshot, source_key, "", true, "debian", path[..]); }
-    if mode == "goose-rhel" { return trustsource::refresh(snapshot, source_key, "", true, "rhel", path[..]); }
+    if mode == "goose-debian" { return trustsource::refresh(snapshot, source_key, "", true, "debian", cached_path[..]); }
+    if mode == "goose-rhel" { return trustsource::refresh(snapshot, source_key, "", true, "rhel", cached_path[..]); }
     if mode == "goose-installed" || mode == "goose-bundle" {
-        return trustsource::refresh(snapshot, source_key, path[..], mode == "goose-installed");
+        return trustsource::refresh(snapshot, source_key, cached_path[..], mode == "goose-installed");
     }
     snapshot = trustsource::Snapshot {};
     source_key.clear();
     var der: u8[>..] = [];
-    if !read_file(path[..], der) { return false; }
+    if !read_file(cached_path[..], der) { return false; }
     let pool, ok = x509::pool_of(der[..]);
     if !ok || x509::pool_len(pool) == 0 { return false; }
     snapshot.pool = copy(pool);
     return true;
 }
 
-fn option(index: i64, limit: i64) -> i64 {
+fn option_uncached(index: i64, limit: i64) -> i64 {
     var value: u8[>..] = [];
     arg(index, value);
     return http1::length(value[..], 10, limit);
 }
 
+fn option(index: i64, limit: i64) -> i64 {
+    init_args();
+    if index == 4 && limit == 65535 { return cached_port; }
+    if index == 5 && limit == 30000 { return cached_budget; }
+    return option_uncached(index, limit);
+}
+
 fn generation_watch() -> i64 {
     // The restored server inherits its watch on stdin. The managed
     // controller has a separate command channel and passes the watch last.
-    if arg_count() == 24 { return 0; }
-    if arg_count() == 25 { return -1; } // D9 without external admission
-    assert(arg_count() == 26);
-    let fd = option(25, 2147483647);
+    init_args();
+    if cached_argc == 24 { return 0; }
+    if cached_argc == 25 { return -1; } // D9 without external admission
+    assert(cached_argc == 26);
+    let fd = option_uncached(25, 2147483647);
     assert(fd >= 3);
     return fd;
 }
 
 fn cancel_fd(slot: i64) -> i64 {
-    if (arg_count() == 25 || arg_count() == 26) && slot >= 0 && slot < 16 { return option(9 + slot, 2147483647); }
-    if slot == 0 { return option(6, 2147483647); }
+    init_args();
+    if slot == 0 { return cached_cancel0; }
+    if (cached_argc == 25 || cached_argc == 26) && slot > 0 && slot < 16 { return option_uncached(9 + slot, 2147483647); }
     return -1;
 }
 
