@@ -16,10 +16,10 @@ remains open; no consumer default is changed here.
 
 | Release workload | Paired wins vs stock | Release / stock (p50 / p95) | Release / control (p50 / p95) | Fast / control (p50 / p95) | Gate |
 | --- | ---: | ---: | ---: | ---: | --- |
-| 3 B fresh | 6/6 | 0.768× / 0.778× | 0.963× / 0.960× | 0.955× / 0.908× | Pass |
-| 3 B reused | 5/6 | 0.916× / 0.932× | 0.949× / 0.944× | 0.935× / 1.010× | Pass |
-| 64 KiB fresh | 6/6 | 0.759× / 0.786× | 0.975× / 0.941× | 0.965× / 0.960× | Pass |
-| 64 KiB reused | 5/6 | 0.826× / 0.884× | 0.969× / 0.903× | 0.961× / 0.937× | Pass |
+| 3 B fresh | 6/6 | 0.772× / 0.769× | 0.972× / 0.970× | 0.964× / 0.966× | Pass |
+| 3 B reused | 6/6 | 0.921× / 0.910× | 0.948× / 0.943× | 0.949× / 0.960× | Pass |
+| 64 KiB fresh | 6/6 | 0.759× / 0.757× | 0.970× / 0.972× | 0.965× / 0.962× | Pass |
+| 64 KiB reused | 6/6 | 0.821× / 0.819× | 0.961× / 0.952× | 0.964× / 0.955× | Pass |
 
 ## CPU 0 measurements
 
@@ -32,31 +32,31 @@ counters.
 
 | [Release wall](release-wall.txt) | Control (`e5e40fe`) | Candidate | DD/libcurl |
 | --- | ---: | ---: | ---: |
-| 3 B fresh | 1.0840 / 1.1960 | 1.0440 / 1.1485 | 1.3600 / 1.4755 |
-| 3 B reused | 0.1270 / 0.1520 | 0.1205 / 0.1435 | 0.1315 / 0.1540 |
-| 64 KiB fresh | 1.1775 / 1.3415 | 1.1480 / 1.2630 | 1.5125 / 1.6070 |
-| 64 KiB reused | 0.2250 / 0.2875 | 0.2180 / 0.2595 | 0.2640 / 0.2935 |
+| 3 B fresh | 0.9765 / 0.9905 | 0.9490 / 0.9610 | 1.2290 / 1.2495 |
+| 3 B reused | 0.1165 / 0.1235 | 0.1105 / 0.1165 | 0.1200 / 0.1280 |
+| 64 KiB fresh | 1.0730 / 1.0870 | 1.0405 / 1.0570 | 1.3705 / 1.3965 |
+| 64 KiB reused | 0.2070 / 0.2165 | 0.1990 / 0.2060 | 0.2425 / 0.2515 |
 
 | [Release CPU & RSS](release-wall.txt) | Control (`e5e40fe`) | Candidate | DD/libcurl |
 | --- | ---: | ---: | ---: |
-| 3 B fresh | 0.6432 / 0.6809 · 12224 | 0.6085 / 0.6401 · 11278 | 0.8950 / 0.9468 · 14808 |
-| 3 B reused | 0.0646 / 0.0762 · 9772 | 0.0596 / 0.0692 · 9006 | 0.0664 / 0.0723 · 14906 |
-| 64 KiB fresh | 0.6900 / 0.7428 · 8634 | 0.6547 / 0.6910 · 11446 | 0.9874 / 1.0429 · 14944 |
-| 64 KiB reused | 0.1056 / 0.1222 · 10692 | 0.0980 / 0.1129 · 12102 | 0.1406 / 0.1560 · 14876 |
+| 3 B fresh | 0.5835 / 0.5933 · 9968 | 0.5571 / 0.5672 · 10362 | 0.8136 / 0.8307 · 14986 |
+| 3 B reused | 0.0592 / 0.0627 · 11488 | 0.0549 / 0.0586 · 9944 | 0.0608 / 0.0658 · 14674 |
+| 64 KiB fresh | 0.6253 / 0.6386 · 10856 | 0.5956 / 0.6068 · 12420 | 0.8979 / 0.9212 · 14812 |
+| 64 KiB reused | 0.0973 / 0.1013 · 11486 | 0.0906 / 0.0948 · 11814 | 0.1308 / 0.1380 · 14822 |
 
 | [Fast wall](fast-wall.txt) | Control (`e5e40fe`) | Candidate | DD/libcurl |
 | --- | ---: | ---: | ---: |
-| 3 B fresh | 1.1030 / 1.2765 | 1.0530 / 1.1595 | 1.3760 / 1.5020 |
-| 3 B reused | 0.1315 / 0.1575 | 0.1230 / 0.1590 | 0.1330 / 0.1710 |
-| 64 KiB fresh | 1.2085 / 1.3500 | 1.1665 / 1.2960 | 1.5550 / 1.6870 |
-| 64 KiB reused | 0.2300 / 0.2850 | 0.2210 / 0.2670 | 0.2650 / 0.2950 |
+| 3 B fresh | 0.9830 / 0.9965 | 0.9475 / 0.9625 | 1.2320 / 1.2555 |
+| 3 B reused | 0.1180 / 0.1240 | 0.1120 / 0.1190 | 0.1200 / 0.1270 |
+| 64 KiB fresh | 1.0790 / 1.1000 | 1.0415 / 1.0580 | 1.3685 / 1.3990 |
+| 64 KiB reused | 0.2085 / 0.2200 | 0.2010 / 0.2100 | 0.2410 / 0.2535 |
 
 | [Fast CPU & RSS](fast-wall.txt) | Control (`e5e40fe`) | Candidate | DD/libcurl |
 | --- | ---: | ---: | ---: |
-| 3 B fresh | 0.6552 / 0.7061 · 9206 | 0.6170 / 0.6525 · 8460 | 0.9025 / 0.9563 · 14738 |
-| 3 B reused | 0.0667 / 0.0786 · 8390 | 0.0611 / 0.0731 · 9654 | 0.0665 / 0.0762 · 14856 |
-| 64 KiB fresh | 0.7075 / 0.7508 · 9722 | 0.6657 / 0.7039 · 10400 | 1.0141 / 1.0684 · 15026 |
-| 64 KiB reused | 0.1082 / 0.1254 · 8544 | 0.1007 / 0.1178 · 9042 | 0.1411 / 0.1592 · 15028 |
+| 3 B fresh | 0.5912 / 0.6018 · 8916 | 0.5564 / 0.5677 · 8130 | 0.8143 / 0.8304 · 14802 |
+| 3 B reused | 0.0604 / 0.0653 · 6976 | 0.0558 / 0.0587 · 8674 | 0.0606 / 0.0651 · 14708 |
+| 64 KiB fresh | 0.6331 / 0.6459 · 8596 | 0.5965 / 0.6065 · 9670 | 0.8954 / 0.9149 · 14862 |
+| 64 KiB reused | 0.0989 / 0.1034 · 9522 | 0.0923 / 0.0958 · 9376 | 0.1293 / 0.1361 · 14840 |
 
 ## Driver and crypto trace summary
 
@@ -68,17 +68,18 @@ reads (`trust_io = 0`).
 
 | Release workload | `trust_read` | `trust_match` | `verify_p50` | `record_p50` | `open_hw` | `worker_total` |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: |
-| 3 B fresh | 38.16 | 25.83 | 191.95 | 3.98 | 1.58 | 1061.50 |
-| 3 B reused | 36.33 | 24.30 | 0.00 | 1.33 | 0.35 | 95.71 |
-| 64 KiB fresh | 38.60 | 26.11 | 188.93 | 24.26 | 21.32 | 1108.05 |
-| 64 KiB reused | 36.60 | 24.60 | 0.00 | 22.02 | 20.42 | 187.39 |
+| 3 B fresh | 33.68 | 22.58 | 174.97 | 3.52 | 1.45 | 933.69 |
+| 3 B reused | 33.09 | 22.44 | 0.00 | 1.18 | 0.31 | 88.64 |
+| 64 KiB fresh | 34.17 | 22.99 | 177.12 | 22.34 | 19.81 | 1013.87 |
+| 64 KiB reused | 33.40 | 22.53 | 0.00 | 20.11 | 18.70 | 163.97 |
 
 ## What changed relative to `e5e40fe`
 
 - **HTTP/1.1 & driver fast paths**: table-driven `TCHAR`/`TARGET_CHAR` header
   and target validation, division-free base-10 `http1::length`, single-append
   zero-copy complete-line parsing in `feed_capture`, length-dispatched header
-  classification, `Snapshot.checked_at` and `Lease.prepared_mono` clock reuse,
+  classification, `Snapshot.checked_at` timestamp reuse, fresh `clock_ns()`
+  sampling before every blocking poll timeout and fresh connection dispatch,
   and deferred redundant `wait_one(cancel)` on reused TLS writes where
   `await_io(WRITE)` immediately polls `fd`, `cancel`, and `watch_fd` before
   any socket write.
@@ -87,9 +88,9 @@ reads (`trust_io = 0`).
   8-way AES-NI CTR `dd_gcm_crypt`, L2/DTLB-hot pre-faulted 64 KiB streaming
   256 B/iter AVX2 `dd_file_equal` (retaining EINTR retry, short-read fallback
   on the same fd, and mandatory 1-byte EOF `pread64`), SWAR `wt_preopen` with
-  backslash rejection, and strict-bounds Linux vDSO `__vdso_clock_gettime`
-  resolution in the DD worker host clock with automatic `SYS_clock_gettime`
-  fallback.
+  backslash rejection, and strict page- and load-extent-validated Linux vDSO
+  `__vdso_clock_gettime` resolution in the DD worker host clock with automatic
+  `SYS_clock_gettime` fallback.
 
 ## Reproduce
 

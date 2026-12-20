@@ -43,8 +43,8 @@ fn dd_probe_crypto(a: X64Asm&) {
     let sym_loop = x64_new_label(a);
     let sym_next = x64_new_label(a);
 
-    // Scratch [RSP+0..88]: ehdr, load_bias, load_end, dyn_vaddr, dyn_filesz,
-    // hash_vaddr, strtab_vaddr, symtab_vaddr, strsz, syment, have_load.
+    // Scratch [RSP+0..95]: ehdr, load_bias, load_end, dyn_vaddr, dyn_filesz,
+    // hash_vaddr, strtab_vaddr, symtab_vaddr, strsz, syment, have_load, ph_end_off.
     x64_sub_ri(a, true, RSP, 96);
     x64_xor_rr(a, false, RAX, RAX);
     for off in 12 { x64_mov_mr(a, true, RSP, (off as i32) * 8, RAX); }
@@ -90,6 +90,12 @@ fn dd_probe_crypto(a: X64Asm&) {
     x64_bind(a, have_ehdr);
     x64_test_rr(a, true, RDX, RDX);
     x64_jcc(a, CC_E, vdso_done);
+    // Require a page-aligned ehdr whose 4 KiB bootstrap page [ehdr, ehdr+4096) does not wrap.
+    x64_test_ri(a, false, RDX, 4095);
+    x64_jcc(a, CC_NE, vdso_done);
+    x64_mov_rr(a, true, RAX, RDX);
+    x64_add_ri(a, true, RAX, 4096);
+    x64_jcc(a, CC_B, vdso_done);
     x64_mov_mr(a, true, RSP, 0, RDX);    // ehdr
     x64_mov_rm(a, false, RAX, RDX, 0);
     x64_cmp_ri(a, false, RAX, 0x464c457f); // "\x7fELF"
@@ -107,12 +113,22 @@ fn dd_probe_crypto(a: X64Asm&) {
     x64_cmp_ri(a, true, RSI, 64);
     x64_jcc(a, CC_B, vdso_done);
     x64_cmp_ri(a, true, RSI, 4096);
-    x64_jcc(a, CC_A, vdso_done);
+    x64_jcc(a, CC_AE, vdso_done);
     x64_load_disp16_zx(a, RCX, RDX, 56); // e_phnum
     x64_cmp_ri(a, false, RCX, 1);
     x64_jcc(a, CC_B, vdso_done);
     x64_cmp_ri(a, false, RCX, 32);
     x64_jcc(a, CC_A, vdso_done);
+    // Bound the full program-header table [e_phoff, e_phoff + e_phnum * 56) inside
+    // the 4 KiB bootstrap page before walking it, and save ph_end_off for PT_LOAD validation.
+    x64_mov_rr(a, true, R8, RCX);
+    x64_shift_imm(a, true, 4, R8, 3);    // e_phnum * 8
+    x64_sub_rr(a, true, R8, RCX);        // e_phnum * 7
+    x64_shift_imm(a, true, 4, R8, 3);    // e_phnum * 56 (56..1792)
+    x64_add_rr(a, true, R8, RSI);        // ph_end_off = e_phoff + e_phnum * 56
+    x64_cmp_ri(a, true, R8, 4096);
+    x64_jcc(a, CC_A, vdso_done);
+    x64_mov_mr(a, true, RSP, 88, R8);    // ph_end_off
     x64_add_rr(a, true, RSI, RDX);       // ph = ehdr + e_phoff
 
     // Scan program headers for PT_LOAD(p_offset==0) and PT_DYNAMIC.
@@ -128,6 +144,9 @@ fn dd_probe_crypto(a: X64Asm&) {
     x64_jcc(a, CC_B, vdso_done);
     x64_cmp_ri(a, true, R8, 1048576);
     x64_jcc(a, CC_A, vdso_done);
+    x64_mov_rm(a, true, RAX, RSI, 40);   // p_memsz
+    x64_cmp_rr(a, true, RAX, R8);        // require p_memsz >= p_filesz
+    x64_jcc(a, CC_B, vdso_done);
     x64_mov_rm(a, true, RAX, RSP, 0);    // ehdr
     x64_mov_rr(a, true, R9, RAX);
     x64_add_rr(a, true, R9, R8);         // load_end = ehdr + p_filesz
@@ -157,13 +176,18 @@ fn dd_probe_crypto(a: X64Asm&) {
     x64_sub_ri(a, true, RCX, 1);
     x64_jcc(a, CC_NE, ph_loop);
 
-    // Verify PT_LOAD + PT_DYNAMIC found and dyn range is within [ehdr, load_end].
+    // Verify PT_LOAD + PT_DYNAMIC found, program-header table lies within [ehdr, load_end],
+    // and dyn range lies within [ehdr, load_end].
     x64_mov_rm(a, true, RAX, RSP, 80);
     x64_test_rr(a, true, RAX, RAX);
     x64_jcc(a, CC_E, vdso_done);
     x64_mov_rm(a, true, R12, RSP, 0);    // R12 = ehdr
     x64_mov_rm(a, true, RBP, RSP, 8);    // RBP = load_bias
     x64_mov_rm(a, true, R13, RSP, 16);   // R13 = load_end
+    x64_mov_rm(a, true, RAX, RSP, 88);   // ph_end_off (<= 4096)
+    x64_add_rr(a, true, RAX, R12);       // ph_end = ehdr + ph_end_off
+    x64_cmp_rr(a, true, RAX, R13);
+    x64_jcc(a, CC_A, vdso_done);
     x64_mov_rm(a, true, RSI, RSP, 24);   // dyn_vaddr
     x64_mov_rm(a, true, RDX, RSP, 32);   // dyn_filesz
     x64_test_rr(a, true, RDX, RDX);

@@ -28,7 +28,6 @@ root struct Lease {
     generation: i64 = 0,
     authorized_until: i64 = 0,
     observed: i64 = 0,
-    prepared_mono: i64 = 0,
     cutoff: i64 = 0,
     uses: i64 = 0,
 }
@@ -72,13 +71,11 @@ fn prepare(lease: Lease&, c: https::Client&, host: const u8[:], port: i64, targe
        lease.target[..] == target && c.cfg.server_name[..] == host && https::can_reuse(c) &&
        within_window(lease, now, ticks, until, c.peer_deadline) &&
        linux::wait_one(lease.fd, linux::READ, 0) == 0 {
-        lease.prepared_mono = ticks;
         return true;
     }
     release(lease, c);
     https::reset_retired(c);
     lease.uses = 0;
-    lease.prepared_mono = 0;
     lease.target.clear();
     if target.len <= 8192 { lease.target.append(target); }
     lease.generation = generation;
@@ -94,7 +91,7 @@ fn withdrawn(lease: const Lease&) -> bool {
 }
 
 fn await_io(fd: i64, event: i64, cancel: i64, watch_fd: i64, deadline: i64, error: u8[>..]&) -> bool {
-    var tick = clock_ns();
+    var tick: i64 = 0;
     return await_io(fd, event, cancel, watch_fd, deadline, tick, error);
 }
 
@@ -110,7 +107,6 @@ fn await_io(fd: i64, event: i64, cancel: i64, watch_fd: i64, deadline: i64, tick
     }
     let has_watch = watch_fd != -1;
     let nbytes: i64 = if has_watch { 24 } else { 16 };
-    var first = true;
     var recs: u8[24] = [
         (fd & 255) as! u8, ((fd >> 8) & 255) as! u8, ((fd >> 16) & 255) as! u8, ((fd >> 24) & 255) as! u8,
         (event & 255) as! u8, ((event >> 8) & 255) as! u8, 0, 0,
@@ -120,7 +116,7 @@ fn await_io(fd: i64, event: i64, cancel: i64, watch_fd: i64, deadline: i64, tick
         1, 0, 0, 0,
     ];
     loop {
-        if first { first = false; } else { tick = clock_ns(); }
+        tick = clock_ns();
         let left = linux::remaining_ms(deadline, tick);
         if left == 0 { error.append("timeout"); return false; }
         recs[6] = 0; recs[7] = 0;
@@ -168,7 +164,7 @@ fn advance(lease: Lease&, fd: i64, cancel: i64, deadline: i64, tick: i64&, c: ht
                 return false, false;
             }
             let n = linux::write(fd, out[sent..]);
-            if n == linux::AGAIN || n == linux::INTR { tick = clock_ns(); continue; }
+            if n == linux::AGAIN || n == linux::INTR { continue; }
             if n <= 0 {
                 // A peer may have closed before the final alert.
                 if !https::active(c) { return true, false; }
@@ -181,7 +177,7 @@ fn advance(lease: Lease&, fd: i64, cancel: i64, deadline: i64, tick: i64&, c: ht
         if !https::active(c) { return true, false; }
         if !await_io(fd, linux::READ, cancel, lease.watch_fd, deadline, tick, error) { return false, false; }
         let n = linux::read(fd, lease.rx_buf[..]);
-        if n == linux::AGAIN || n == linux::INTR { tick = clock_ns(); continue; }
+        if n == linux::AGAIN || n == linux::INTR { continue; }
         if c.response.cleartext {
             if n < 0 { error.append("HTTP read failed"); return false, false; }
             let phase = if n == 0 { http1::eof(c.response) } else { http1::feed(c.response,lease.rx_buf[..n]) };
@@ -246,30 +242,23 @@ fn pump(lease: Lease&, reused: bool, body: coding::Content&, fd: i64, cancel: i6
 
 fn exchange(lease: Lease&, body: coding::Content&, c: https::Client&, out: u8[>..]&, ip: const u8[:], port: i64,
             cancel: i64, budget: i64, error: u8[>..]&) -> bool {
-    let now_mono = if lease.prepared_mono > 0 { let t = lease.prepared_mono; lease.prepared_mono = 0; t } else { clock_ns() };
-    let deadline = now_mono + budget * 1000000;
-    return exchange_until_at(lease, body, c, out, ip, port, cancel, deadline, now_mono, error);
+    let deadline = clock_ns() + budget * 1000000;
+    return exchange_until(lease, body, c, out, ip, port, cancel, deadline, error);
 }
 
 fn exchange_until(lease: Lease&, body: coding::Content&, c: https::Client&, out: u8[>..]&, ip: const u8[:], port: i64,
                   cancel: i64, deadline: i64, error: u8[>..]&) -> bool {
-    return exchange_until_at(lease, body, c, out, ip, port, cancel, deadline, clock_ns(), error);
-}
-
-fn exchange_until_at(lease: Lease&, body: coding::Content&, c: https::Client&, out: u8[>..]&, ip: const u8[:], port: i64,
-                     cancel: i64, deadline: i64, now_mono: i64, error: u8[>..]&) -> bool {
     if c.response.cleartext && (lease.fd < 0 || lease.enabled || c.persistent || c.state != https::READING) {
         error.append("HTTP requires a dedicated socket");
         return false;
     }
     let reused = lease.fd >= 0;
-    var tick = now_mono;
     // On a reused TLS socket with pending request bytes and time remaining,
     // pump -> advance -> await_io(WRITE) immediately polls fd, cancel, and watch_fd
     // and rejects watch_fd/cancel before writing. Pre-poll separately otherwise so
     // a pre-cancelled fresh request never opens a TCP socket and expired deadlines
     // preserve cancel-before-timeout error precedence.
-    let defer_cancel_poll = reused && !c.response.cleartext && out.len > 0 && tick < deadline &&
+    let defer_cancel_poll = reused && !c.response.cleartext && out.len > 0 && clock_ns() < deadline &&
                             (lease.watch_fd == -1 || linux::valid_fd(lease.watch_fd));
     if !defer_cancel_poll {
         // A queued task may have been cancelled before a worker picked it up.
@@ -286,7 +275,7 @@ fn exchange_until_at(lease: Lease&, body: coding::Content&, c: https::Client&, o
             error.append("cancelled");
             return false;
         }
-        if tick >= deadline {
+        if clock_ns() >= deadline {
             https::stop(c, true);
             error.append("timeout");
             return false;
@@ -294,6 +283,7 @@ fn exchange_until_at(lease: Lease&, body: coding::Content&, c: https::Client&, o
     }
     let fd = if reused { lease.fd } else { linux::start_connect(ip, port) };
     if fd < 0 { https::stop(c, false); error.append("connect failed"); return false; }
+    var tick: i64 = 0;
     let ok = pump(lease, reused, body, fd, cancel, deadline, tick, c, out, error);
     lease.fd = fd;
     lease.uses += 1;

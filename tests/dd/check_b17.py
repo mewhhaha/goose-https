@@ -1,5 +1,6 @@
 """Protect the latency decision from incomplete or instrumented input."""
 from pathlib import Path
+import re
 from statistics import median
 from tempfile import TemporaryDirectory
 
@@ -115,13 +116,32 @@ def check_b45(root):
     with TemporaryDirectory() as work:
         tmp = Path(work)
         bad_trace = tmp / "bad-trace.txt"
-        mixed_before = tdata.replace("open_hw=", "open_hw=0.000 ignored=", 1)
-        assert mixed_before != tdata
+        def mix_arm_to_split(text, arm):
+            # Replace the second median_us row of `arm` with a valid split-mode row
+            # (open_hw=0.000, 0 < open_tag, open_ctr <= open_aead) so per-row checks
+            # pass and report-wide per-arm AEAD consistency must reject it.
+            lines = text.splitlines()
+            rows = [i for i, line in enumerate(lines) if line.startswith(f"{arm} median_us ")]
+            assert len(rows) >= 2
+            idx = rows[1]
+            row = lines[idx]
+            replaced = re.sub(
+                r"open_tag=0\.000 open_ctr=0\.000 open_hw=[0-9]+\.[0-9]+",
+                "open_tag=0.100 open_ctr=0.100 open_hw=0.000",
+                row,
+                count=1,
+            )
+            assert replaced != row
+            lines[idx] = replaced
+            return "\n".join(lines) + "\n"
+        mixed_before = mix_arm_to_split(tdata, "before")
+        mixed_goose = mix_arm_to_split(tdata, "goose")
         for bad in (
             tdata.replace(STOCK, "0" * 64, 1),
             tdata.replace("open_ctr=0.000", "open_ctr=1.000", 1),
             tdata.replace("trust_io=0.000", "trust_io=1.000", 1),
             mixed_before,
+            mixed_goose,
         ):
             bad_trace.write_text(bad)
             try:
