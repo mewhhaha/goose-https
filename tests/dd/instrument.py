@@ -92,6 +92,15 @@ def signatures(build, public_verify):
                 start = text[pos:text.index(end[0], pos) + len(end[0])]
             text = measure_signature(text, start, key)
         path.write_text(text)
+    if not public_verify:
+        p256_path = build / "p256_verify.goose"
+        if p256_path.exists():
+            text = p256_path.read_text().replace("import std;", "import std;\nimport costs;")
+            marker = "    if pk.len != 65 || pk[0] != 4 || sig.len != 64 || digest.len < 32 { return false; }"
+            text = surround(text, marker,
+                            "    if costs::phase == 1 { costs::ca_checks++; }\n"
+                            "    if costs::phase == 2 { costs::cv_checks++; }", "")
+            p256_path.write_text(text)
 
 
 def driver(build):
@@ -101,8 +110,8 @@ def driver(build):
     text = worker.read_text()
     for prefix, before in (
         ("var req = client::Request", "let command_begin = clock_ns();"),
-        ("let ok = if lease.enabled", "let dispatch_begin = clock_ns();"),
-        ("var reply: u8[>..]", "let reply_begin = clock_ns();"),
+        ("let ok = client::dispatch(", "let dispatch_begin = clock_ns();"),
+        ("reply.clear();", "let reply_begin = clock_ns();"),
         ("costs::report();", """let done = clock_ns();
     costs::worker_total = done - command_begin;
     costs::command = dispatch_begin - command_begin;
@@ -116,7 +125,7 @@ def driver(build):
     adapter = build / "worker_http.goose"
     text = adapter.read_text()
     for key, start, end in (
-        ("policy", "    let host, port, target = endpoint(url);", "    let advertise = mode[..] == "),
+        ("policy", "    let host, port, target = endpoint(url);", "    let advertise = mode == "),
         ("configure", "    if lease.enabled && ddtcp::prepare(", "    // DD owns a private result"),
     ):
         if text.count(start) != 1 or text.count(end) != 1:
@@ -147,6 +156,9 @@ def stage(build, *, reparse, borrow=False, public_verify=False, driver_costs=Fal
     # No per-block clocks and no input or key material in the report.
     provider = build / "gcm.goose"
     text = provider.read_text().replace("import std;", "import std;\nimport os;\nimport costs;")
+    hw_marker = "        let hw = gcm_hw_crypt(g, j0, aad, data, want_tag[..tag_bytes], false);"
+    if text.count(hw_marker) != 1:
+        raise ValueError("review GCM hardware open boundary")
     text = surround(text, "    let want = gcm_tag(g, j0, aad, data);",
                     "    let tag_start = clock_ns();",
                     "    costs::open_tag += clock_ns() - tag_start;")
@@ -161,15 +173,15 @@ def stage(build, *, reparse, borrow=False, public_verify=False, driver_costs=Fal
         "trust": [("pem.append(page[..n]);", "trust_fill"),
                   ("let equal = file_equal(prior,", "trust_match"),
                   ("let n, rc = linux::read_at(file,", "trust_io")],
-        "worker_http": [("if !ddhost::trust(mode[..], lease)", "trust_read"),
+        "worker_http": [("if !ddhost::trust(mode, lease)", "trust_read"),
                         ("var c = https::Client", "init_client"),
                         ("https::start_pool(", "start"),
                         ("var content = coding::Content", "content_setup")],
         "https": [("tls::client_start(", "hello"),
                   ("let phase = http1::feed_capture(", "http_feed"),
-                  ("c.cfg = tls::client_config_pool(", "roots")],
-        "worker_tcp": [("let fd = if lease.fd", "connect"),
-                       ("let count = linux::wait(", "poll"),
+                  ("tls::client_config_reuse(", "roots")],
+        "worker_tcp": [("let fd = if reused", "connect"),
+                       ("let count = linuxabi::socket(linuxabi::POLL,", "poll"),
                        ("let n = linux::write(", "io"),
                        ("let n = linux::read(", "io"),
                        ("https::feed(", "feed")],
@@ -177,23 +189,26 @@ def stage(build, *, reparse, borrow=False, public_verify=False, driver_costs=Fal
         "verify": [("let leaf, e = parse(leaf_der);", "leaf"),
                    ("let root = pool_cert(roots, ri);", "issuer"),
                    ("let se = check_signature(top, root);", "chain_sig"),
-                   ("let pe = check_path(root, chain,", "path")],
+                   ("pe = check_path(root, chain,", "path")],
         "handshake": [("c.inbuf.append(", "receive_copy"),
                       ("rec.append(c.inbuf);", "stage_copy"),
                       ("payload = copy(p);", "plain_copy"),
                       ("app.append(payload);", "app_copy"),
-                      ("let ek, dk = bignum::mlkem_keys_from_seed(", "kem"),
+                      ("let ek = bignum::mlkem_ek_from_seed(", "kem"),
                       ("if g != 0 { e = make_ecdh(", "ecdh"),
                       ("if wanted {", "fallback"),
                       ("let shared, okx = shared_secret(c, m[", "shared"),
-                      ("let e = server_chain_error(cfg, c.chain,", "chain"),
+                      ("let e = server_chain_error_leaf(cfg, c.chain,", "chain"),
                       ("let leaf, el = x509::parse(c.chain[..ct.end]);", "expiry"),
                       ("let leaf, e = x509::parse(c.chain[..ct.end]);", "cv_leaf"),
+                      ("if x509::verify_scheme(c.peer_leaf,", "cert_verify"),
                       ("if x509::verify_scheme(leaf,", "cert_verify")],
         "record": [("let tag = if k.suite.aead == AEAD_AES_GCM {", "seal"),
                    ("let ok = if k.suite.aead == AEAD_AES_GCM {", "open_aead"),
+                   ("dst.append(rec[5..rec.len - 16]);", "record_copy_into"),
                    ("out.append(rec[5..rec.len - 16]);", "record_copy")],
-        "http1": [("d.body.append(data[i..i + n]);", "body_copy")],
+        "http1": [("d.body.append(data[i..]);", "body_copy_all"),
+                  ("d.body.append(data[i..i + n]);", "body_copy")],
     }
     if driver_costs:
         markers["trust"].extend([
@@ -209,12 +224,21 @@ def stage(build, *, reparse, borrow=False, public_verify=False, driver_costs=Fal
         text = path.read_text()
         imports = "import costs;\n" + ("" if "import os;" in text else "import os;\n")
         text = text.replace("import std;", imports + "import std;")
-        if borrow and name == "handshake":
-            text = surround(text, "if full > 0 {", "",
-                            "costs::direct_records++; costs::direct_bytes += full;")
+        if name == "handshake":
+            if borrow:
+                text = surround(text, "if full > 0 {", "",
+                                "costs::direct_records++; costs::direct_bytes += full;")
+            else:
+                text = surround(text, "            if dn > 0 {", "",
+                                "                costs::direct_records++; costs::direct_bytes += dn;")
+            text = surround(text, "        if t == CT_APPLICATION_DATA {", "",
+                            "            costs::app_records++; costs::app_bytes += app.len - base;")
         for index, (marker, counter) in enumerate(points):
+            metric = ("record_copy" if counter == "record_copy_into"
+                      else "body_copy" if counter == "body_copy_all"
+                      else counter)
             before = f"let tick{index} = clock_ns();"
-            after = f"costs::{counter} += clock_ns() - tick{index};"
+            after = f"costs::{metric} += clock_ns() - tick{index};"
             if counter in ("chain_sig", "cert_verify"):
                 before = f"costs::phase = {1 if counter == 'chain_sig' else 2}; " + before
                 after += " costs::phase = 0;"
@@ -234,12 +258,25 @@ def stage(build, *, reparse, borrow=False, public_verify=False, driver_costs=Fal
                 after += " costs::opens++;"
             if counter == "record_copy":
                 after += " costs::record_bytes += out.len;"
+            if counter == "record_copy_into":
+                after += " costs::record_bytes += dst.len - base;"
             if counter == "body_copy":
                 after += (" costs::body_appends++;"
                           " costs::body_bytes += n;")
+            if counter == "body_copy_all":
+                after += (" costs::body_appends++;"
+                          " costs::body_bytes += data.len - i;")
             if counter == "issuer_scan":
                 begin = text.index("\n", text.index(marker)) + 1
                 marker = text[begin:text.index("    return out;", begin)].rstrip()
+            elif counter == "issuer":
+                for line_pat in ("let root, re = parse(pool_der_at(roots, single_off));",
+                                 "let root = pool_cert(roots, ri);"):
+                    hits = [l for l in text.splitlines() if l.strip() == line_pat]
+                    if len(hits) != 2:
+                        raise ValueError(f"check issuer lookup {line_pat}")
+                    text = text.replace(hits[0], f"{before}\n{hits[0]}\n{after}")
+                continue
             elif counter == "expiry":
                 if not reparse:
                     if text.count("c.peer_not_after = expiry;") != 1:
@@ -248,23 +285,47 @@ def stage(build, *, reparse, borrow=False, public_verify=False, driver_costs=Fal
                 marker = "        " + marker + "\n        c.peer_not_after = leaf.not_after;"
             elif counter == "kem":
                 marker = ("    drbg_fill(c, c.mlkem_seed);\n"
-                          "    let ek, dk = bignum::mlkem_keys_from_seed(k, c.mlkem_seed);")
+                          "    let ek = bignum::mlkem_ek_from_seed(k, c.mlkem_seed);")
             elif counter == "fallback":
                 _, block = text.split("        if wanted {\n")
                 marker, _ = block.split("            c.group2 = fallback;")
                 marker = marker.rstrip()
-            elif counter in ("seal", "open_aead", "cert_verify"):
-                end = "\n    }" if counter == "cert_verify" else "\n    };"
-                start = text.index("    " + marker + ("\n" if counter != "cert_verify" else ""))
+            elif counter == "cert_verify":
+                line, = (l for l in text.splitlines() if l.strip().startswith(marker))
+                indent = line[:len(line) - len(line.lstrip())]
+                start = text.index(line)
+                end = f"\n{indent}}}"
                 marker = text[start:text.index(end, start)+len(end)]
+            elif counter == "start":
+                line, = (l for l in text.splitlines() if l.strip().startswith(marker))
+                start = text.index(line)
+                marker = text[start:text.index(");", start) + 2]
+            elif counter in ("seal", "open_aead"):
+                prefix = "    " + marker + "\n"
+                end = "\n    };"
+                pos = 0
+                wrapped = 0
+                while True:
+                    start = text.find(prefix, pos)
+                    if start < 0:
+                        break
+                    stop = text.index(end, start) + len(end)
+                    block = text[start:stop]
+                    repl = f"{before}\n{block}\n{after}"
+                    text = text[:start] + repl + text[stop:]
+                    pos = start + len(repl)
+                    wrapped += 1
+                if wrapped != 2:
+                    raise ValueError(f"check TLS 1.3 {counter} count={wrapped}")
+                continue
             else:
                 line, = (line for line in text.splitlines() if line.strip().startswith(marker))
                 marker = line
             text = surround(text, marker, before, after)
         path.write_text(text)
     for name, begin, end, metric in [
-        ("worker_tcp", "    var set = linux::PollSet", "\n    loop {", "poll_setup"),
-        ("worker_tcp", "    if lease.rx_buf.len != 18437", "\n    loop {", "socket_setup"),
+        ("worker_tcp", "    var recs: u8[24] =", "\n    loop {", "poll_setup"),
+        ("worker_tcp", "    let want_rx: i64 =", "\n    loop {", "socket_setup"),
         ("https", "    http1::reset(c.response);\n    c.response.head", "\n    if !tls::send(", "http_reset"),
         ("worker_tcp", "        if c.state >= 0 && !coding::consume", "\n        let ok, received =", "content"),
         ("worker_http", "    res.status = c.response.status;", "\n    return true;", "to_reply"),
@@ -284,7 +345,7 @@ def stage(build, *, reparse, borrow=False, public_verify=False, driver_costs=Fal
     tcp.write_text(text.replace("return receive(", "costs::reader_setup += clock_ns() - readers; return receive("))
     worker = build / "bench_worker.goose"
     text = worker.read_text().replace("import std;", "import std;\nimport costs;")
-    line, = (line for line in text.splitlines() if line.strip().startswith("flush_stdout();"))
+    line, = (line for line in text.splitlines() if line.strip().startswith("if !sb.sock { flush_stdout(); }"))
     worker.write_text(surround(text, line, "", "costs::report();"))
     if driver_costs:
         driver(build)

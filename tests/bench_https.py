@@ -1,4 +1,9 @@
-"""Paired B17 benchmark: goose-https worker vs native C DD/libcurl + OpenSSL."""
+"""Paired 2-arm quick benchmark: goose-https worker vs native C DD/libcurl + OpenSSL.
+
+For the full 3-arm / 6-rotation B17 release gate with pinned control baselines,
+p95 regression checks, and per-round scoring, run tests/dd/persistent.py and
+tests/dd/b17.py.
+"""
 import argparse
 from contextlib import contextmanager, ExitStack
 import math

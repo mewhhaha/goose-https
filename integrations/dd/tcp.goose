@@ -152,12 +152,9 @@ fn advance(lease: const Lease&, fd: i64, cancel: i64, deadline: i64, c: https::C
                 error.append("authorization expired");
                 return false, false;
             }
+            if !await_io(fd, linux::WRITE, cancel, lease.watch_fd, deadline, error) { return false, false; }
             let n = linux::write(fd, out[sent..]);
-            if n == linux::AGAIN {
-                if !await_io(fd, linux::WRITE, cancel, lease.watch_fd, deadline, error) { return false, false; }
-                continue;
-            }
-            if n == linux::INTR { continue; }
+            if n == linux::AGAIN || n == linux::INTR { continue; }
             if n <= 0 {
                 // A peer may have closed before the final alert.
                 if !https::active(c) { return true, false; }

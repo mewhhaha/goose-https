@@ -72,7 +72,7 @@ def result(channel, reply, costs, fresh, first, records, *, historical, b17=Fals
         values = frame.unpack(read_exact(channel, frame.size))
         d = dict(zip(times + counts, values, strict=True))
         if not historical and not b17:
-            assert d["open_ctr"] > 0 and d["open_tag"] > 0
+            assert (d["open_ctr"] > 0 and d["open_tag"] > 0) or (d["open_ctr"] == 0 and d["open_tag"] == 0)
             assert d["open_ctr"] + d["open_tag"] <= d["open_aead"]
         if not historical:
             check_record_paths(d)

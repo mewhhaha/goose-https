@@ -11,10 +11,6 @@ import subprocess
 import sys
 import tempfile
 
-from cryptography.exceptions import InvalidSignature
-from cryptography.hazmat.primitives import hashes, serialization
-from cryptography.hazmat.primitives.asymmetric import ec, utils
-
 from accelerator import REV, SHA
 from native import BUILD, GOOSEW, ROOT, linker
 
@@ -67,15 +63,24 @@ def stage(directory):
 def select(directory):
     """Explicit test worker only. Fail on any unreviewed call-site change."""
     path = directory/"x509.goose"
-    if sha256(path.read_bytes()).hexdigest() != "a8737f6d601ad4d53b41379089921370195835c76c963fbc18d39ad0e24463a8":
+    if sha256(path.read_bytes()).hexdigest() != "02194269f985aa8bf09c3f8ab6d4ac37c4909442330e4dabd39011fc741524c1":
         raise ValueError("review X.509 dispatch before selecting another verifier")
     stage(directory)
     source = path.read_text()
+    default_p256 = """        if key_cert.key_type == KEY_EC_P256 && (digest.len == 32 || digest.len == 48 || digest.len == 64) {
+            let raw, okd = bignum::sig_from_der(32, sig);
+            if !okd { return ERR_BAD_SIGNATURE; }
+            return if p256verify::verify_digest(kb, digest, raw) { OK } else { ERR_BAD_SIGNATURE };
+        }
+"""
     marker = "        return if bignum::ecdsa_verify_digest(curve, kb, digest, raw) { OK } else { ERR_BAD_SIGNATURE };"
-    if source.count(marker) != 1 or source.count("import ec;") != 1:
+    if (source.count(default_p256) != 1 or source.count("import p256_verify;\n") != 1
+            or source.count(marker) != 1 or source.count("import ec;") != 1):
         raise ValueError("missing ECDSA dispatch")
-    # Keep original strict DER parsing and key checks. An unsuccessful
-    # verification is terminal. Do not retry with another implementation.
+    # Remove the default P-256 fast path completely so --public-verify tests
+    # SorinS v0.9.5 exclusively with original strict DER parsing and key checks.
+    # An unsuccessful verification is terminal; never retry with another verifier.
+    source = source.replace("import p256_verify;\n", "").replace(default_p256, "")
     path.write_text(source.replace("import ec;", "import ec;\nimport pv_ec;").replace(marker, """
         if key_cert.key_type == KEY_EC_P256 && (digest.len == 32 || digest.len == 48 || digest.len == 64) {
             let public_curve = publicverify::p256();
@@ -108,6 +113,8 @@ def cases():
     for bad in [b"", raw[:-1], raw+b"x", bytes(32)+raw[32:], raw[:32]+bytes(32),
                 b"\xff"*32+raw[32:], raw[:32]+b"\xff"*32]:
         yield pk, digest, bad, False
+    from cryptography.hazmat.primitives import hashes, serialization
+    from cryptography.hazmat.primitives.asymmetric import ec, utils
     for algorithm, length in product((hashes.SHA256(), hashes.SHA384(), hashes.SHA512()),
                                      (0, 1, 64, 513)):
         sk = ec.generate_private_key(ec.SECP256R1())
@@ -126,6 +133,9 @@ def cases():
 
 
 def independent(key, digest, sig):
+    from cryptography.exceptions import InvalidSignature
+    from cryptography.hazmat.primitives import hashes
+    from cryptography.hazmat.primitives.asymmetric import ec, utils
     if len(sig) != 64:
         return False
     alg = {32: hashes.SHA256, 48: hashes.SHA384, 64: hashes.SHA512}[len(digest)]()

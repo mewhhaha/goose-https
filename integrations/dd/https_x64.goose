@@ -280,7 +280,6 @@ fn dd_fast_call(a: X64Asm&, name: const u8[:], fail: i64) {
         let have_buf = x64_new_label(a);
         let read_loop = x64_new_label(a);
         let retry_read = x64_new_label(a);
-        let chunk_ok = x64_new_label(a);
         let cmp_avx2 = x64_new_label(a);
         let cmp_avx2_done = x64_new_label(a);
         let cmp32_loop = x64_new_label(a);
@@ -338,33 +337,24 @@ fn dd_fast_call(a: X64Asm&, name: const u8[:], fail: i64) {
         x64_xor_rr(a, false, R10, R10);     // R10 = offset = 0
 
         x64_bind(a, read_loop);
-        let req_exact = x64_new_label(a);
-        x64_mov_rr(a, true, RDX, R9);
-        x64_cmp_ri(a, true, RDX, 262144);
-        x64_jcc(a, CC_L, chunk_ok);
-        x64_mov_ri32(a, RDX, 262144);
-        x64_mov_rr(a, true, RBX, RDX);      // RBX = 262144 (exact chunk; EOF checked later)
-        x64_jmp(a, retry_read);
-        x64_bind(a, chunk_ok);
-        x64_mov_rr(a, true, RBX, RDX);      // RBX = remaining < 262144
-        x64_add_ri(a, true, RDX, 1);        // request RBX + 1 to prove EOF in one pread64
-        x64_bind(a, req_exact);
+        x64_mov_rr(a, true, RBX, R9);
+        x64_cmp_ri(a, true, RBX, 262144);
+        x64_jcc(a, CC_LE, retry_read);
+        x64_mov_ri32(a, RBX, 262144);       // RBX = min(remaining, 262144)
+
         x64_bind(a, retry_read);
         x64_mov_rr(a, true, RSI, RBP);      // buf = cached 256 KiB scratch
-        x64_mov_rr(a, true, RDX, RBX);
-        x64_cmp_ri(a, true, RBX, 262144);
-        let pread_go = x64_new_label(a);
-        x64_jcc(a, CC_AE, pread_go);
-        x64_add_ri(a, true, RDX, 1);        // count = RBX + 1 when RBX < 262144
-        x64_bind(a, pread_go);
+        x64_mov_rr(a, true, RDX, RBX);      // count = min(remaining, 262144)
         x64_mov_ri32(a, RAX, 17);           // SYS_pread64(fd=RDI, buf=RSI, count=RDX, offset=R10)
         x64_syscall(a);
         x64_cmp_ri(a, true, RAX, -4);       // EINTR
         x64_jcc(a, CC_E, retry_read);
         x64_test_rr(a, true, RAX, RAX);
         x64_jcc(a, CC_L, done_ret);         // negative errno
+        x64_jcc(a, CC_E, mismatch);         // premature EOF while remaining > 0
         x64_cmp_rr(a, true, RAX, RBX);
-        x64_jcc(a, CC_NE, mismatch);        // short read OR extra byte past EOF
+        x64_jcc(a, CC_G, mismatch);         // defensive: kernel returned more than requested
+        x64_mov_rr(a, true, RBX, RAX);      // RBX = actual bytes read (handles short reads cleanly)
 
         // Compare RBX bytes: [RSI] vs [R8], advancing RSI and R8.
         x64_mov_rr(a, true, RCX, RBX);
@@ -467,13 +457,7 @@ fn dd_fast_call(a: X64Asm&, name: const u8[:], fail: i64) {
         x64_sub_rr(a, true, R9, RBX);
         x64_jcc(a, CC_NE, read_loop);
 
-        // If the final chunk was < 262144 bytes, we already requested RBX + 1 and got RBX,
-        // proving exact EOF without a second pread64 syscall.
-        let ret_equal = x64_new_label(a);
-        x64_cmp_ri(a, true, RBX, 262144);
-        x64_jcc(a, CC_B, ret_equal);
-
-        // Probe one byte at offset == size to confirm exact EOF (exact 256 KiB multiples).
+        // B19: unconditionally probe one byte at offset == size to confirm exact EOF.
         let eof_probe = x64_new_label(a);
         x64_bind(a, eof_probe);
         x64_mov_rr(a, true, RSI, RBP);
@@ -485,7 +469,6 @@ fn dd_fast_call(a: X64Asm&, name: const u8[:], fail: i64) {
         x64_test_rr(a, true, RAX, RAX);
         x64_jcc(a, CC_L, done_ret);         // negative errno
         x64_jcc(a, CC_NE, mismatch);        // extra byte beyond announced size
-        x64_bind(a, ret_equal);
         x64_mov_ri32(a, RAX, 1);
         x64_jmp(a, done_ret);
 
