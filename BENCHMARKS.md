@@ -27,9 +27,16 @@ matched-control cells) and `Q1` clearing all four stock thresholds while
 and three of four lifecycles pass while `fast interpreted lifecycle` remains
 blocked on the B28 3,000 ms partition lease (`launch_profile.py`: `4470.6 ms`
 ready vs `834.7 ms` in release, 96.6% inside DD's frozen Scriptw/wtime Wasm
-interpreter under upstream `wtime-aot v0.18.21 --baseline`). Independent review
-in [SECURITY_REVIEW.md](SECURITY_REVIEW.md) remains open before changing
-production defaults.
+interpreter under upstream `wtime-aot v0.18.21 --baseline`). Upgrading the
+pinned toolchain to `wtime-aot v0.18.23` (`7c2d4369`, single-pass virtual-stack
+`--baseline`, synced with `goose-linux 244fa6b`) resolves that lease blocker:
+`tests/dd/combined.py --vendored` passes all 4/4 staged isolation and lifecycle
+checks in both `fast` (`fast interpreted` partition `ready_ms 956.21`,
+`first_reply_ms 1268.01` vs `lease_ms 3000`) and `release` (`ready_ms 915.57`,
+`first_reply_ms 1206.63`), with the full `direct.yml` matrix passing in both
+profiles (the archived B46 three-arm trial above remains on `v0.18.21`).
+Independent review in [SECURITY_REVIEW.md](SECURITY_REVIEW.md) remains open
+before changing production defaults.
 
 ## B45 current-toolchain three-arm qualification
 
