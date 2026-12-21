@@ -11,7 +11,13 @@ stock were **0.739×/0.728×** (`3 B fresh`, 6/6), **0.921×/0.944×** (`3 B reu
 6/6), **0.729×/0.721×** (`64 KiB fresh`, 6/6), and **0.814×/0.818×** (`64 KiB reused`,
 6/6), beating the `e5e40fe` control in every release cell (`0.920×–0.950×` p50,
 `0.878×–0.985×` p95; `0.878×–0.985×` combined) and clearing the fast regression
-guard (`0.912×–0.954×` p50, `0.856×–0.989×` p95; `0.856×–0.989×` combined). Independent review in
+guard (`0.912×–0.954×` p50, `0.856×–0.989×` p95; `0.856×–0.989×` combined).
+Three follow-up trials on identical binaries under heavy host contention
+repeatedly passed `3 B fresh`, `64 KiB fresh`, and `64 KiB reused` (`3/4`
+overall) while `3 B reused` missed the strict `<= 0.950×` stock threshold on
+one percentile in each run (`0.932×/0.977×`, `0.937×/0.961×`, `0.964×/0.880×`;
+5/6 paired wins each); keep `3 B reused` promotion conditional pending
+quiet-host repeated-trial verification. Independent review in
 [SECURITY_REVIEW.md](SECURITY_REVIEW.md) remains open before changing
 production defaults.
 

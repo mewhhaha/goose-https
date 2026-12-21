@@ -21,6 +21,27 @@ remains open; no consumer default is changed here.
 | 64 KiB fresh | 6/6 | 0.729× / 0.721× | 0.920× / 0.909× | 0.912× / 0.899× | Pass |
 | 64 KiB reused | 6/6 | 0.814× / 0.818× | 0.943× / 0.878× | 0.943× / 0.856× | Pass |
 
+## Repeatability trials on identical binaries (CPU 0)
+
+Three follow-up CPU 0 trials on byte-for-byte identical binaries (run during
+heavy unrelated workstation contention, load average ~25) passed `3 B fresh`,
+`64 KiB fresh`, and `64 KiB reused` in every trial (`4/4` trials) and beat
+`e5e40fe` in every cell, but missed the strict `<= 0.950×` both-percentile
+stock threshold on `3 B reused`:
+
+| Trial | `3 B fresh` (p50 / p95) | `3 B reused` (p50 / p95, wins) | `64 KiB fresh` (p50 / p95) | `64 KiB reused` (p50 / p95) | Gate |
+| --- | ---: | ---: | ---: | ---: | --- |
+| Archived R10 | 0.739× / 0.728× | 0.921× / 0.944× (6/6) | 0.729× / 0.721× | 0.814× / 0.818× | 4/4 Pass |
+| Follow-up R11 (contended) | 0.730× / 0.729× | 0.932× / **0.977×** (5/6) | 0.721× / 0.715× | 0.819× / 0.819× | 3/4 |
+| Follow-up R12 (contended) | 0.744× / 0.718× | 0.937× / **0.961×** (5/6) | 0.718× / 0.744× | 0.817× / 0.835× | 3/4 |
+| Follow-up R13 (contended) | 0.755× / 0.739× | **0.964×** / 0.880× (5/6) | 0.721× / 0.757× | 0.845× / 0.851× | 3/4 |
+
+Because `3 B reused` retains the full 222 KiB B19 CA comparison plus 1-byte
+EOF check on every dispatch while stock caches its CA bundle, its margin over
+stock is narrow under host contention. Treat `3 B reused` performance
+promotion as conditional pending a predetermined multi-trial repeatability
+check on a quiet host.
+
 ## CPU 0 measurements
 
 Each cell reports the median of six round p50 / nearest-rank p95 latencies in
