@@ -23,11 +23,19 @@ remains open; no consumer default is changed here.
 
 ## Repeatability trials on identical binaries (CPU 0)
 
-Three follow-up CPU 0 trials on byte-for-byte identical binaries (run during
-heavy unrelated workstation contention, load average ~25) passed `3 B fresh`,
-`64 KiB fresh`, and `64 KiB reused` in every trial (`4/4` trials) and beat
-`e5e40fe` in every cell, but missed the strict `<= 0.950×` both-percentile
-stock threshold on `3 B reused`:
+Three follow-up CPU 0 trials on byte-for-byte identical binaries run during
+heavy unrelated workstation contention (load average ~25; R11–R13) passed
+`3 B fresh`, `64 KiB fresh`, and `64 KiB reused` in every trial (`3/4` each)
+and beat `e5e40fe` in every **release** cell while clearing the `< 1.05×`
+fast-profile regression guard (`R12` fast `64 KiB reused` recorded a
+control-relative p95 of `1.013×`), but missed the strict `<= 0.950×`
+both-percentile stock threshold on `3 B reused`.
+
+Three subsequent consecutive quiet-host CPU 0 trials on the same archived
+binaries (`Q1–Q3`, load average ~2.2) passed **all four release workloads
+(`4/4`) in 3/3 trials**, winning **72/72** paired release rounds against both
+stock `libcurl` and `e5e40fe` (every release/control ratio `<= 0.959×`, every
+fast/control ratio `<= 0.954×`, fast 5% regression guard clear in all 3 trials):
 
 | Trial | `3 B fresh` (p50 / p95) | `3 B reused` (p50 / p95, wins) | `64 KiB fresh` (p50 / p95) | `64 KiB reused` (p50 / p95) | Gate |
 | --- | ---: | ---: | ---: | ---: | --- |
@@ -35,12 +43,14 @@ stock threshold on `3 B reused`:
 | Follow-up R11 (contended) | 0.730× / 0.729× | 0.932× / **0.977×** (5/6) | 0.721× / 0.715× | 0.819× / 0.819× | 3/4 |
 | Follow-up R12 (contended) | 0.744× / 0.718× | 0.937× / **0.961×** (5/6) | 0.718× / 0.744× | 0.817× / 0.835× | 3/4 |
 | Follow-up R13 (contended) | 0.755× / 0.739× | **0.964×** / 0.880× (5/6) | 0.721× / 0.757× | 0.845× / 0.851× | 3/4 |
+| Quiet-host Q1 | 0.725× / 0.721× | 0.935× / 0.935× (6/6) | 0.719× / 0.712× | 0.819× / 0.823× | 4/4 Pass |
+| Quiet-host Q2 | 0.728× / 0.720× | 0.930× / 0.919× (6/6) | 0.720× / 0.720× | 0.808× / 0.817× | 4/4 Pass |
+| Quiet-host Q3 | 0.726× / 0.722× | 0.926× / 0.915× (6/6) | 0.717× / 0.717× | 0.807× / 0.795× | 4/4 Pass |
 
 Because `3 B reused` retains the full 222 KiB B19 CA comparison plus 1-byte
-EOF check on every dispatch while stock caches its CA bundle, its margin over
-stock is narrow under host contention. Treat `3 B reused` performance
-promotion as conditional pending a predetermined multi-trial repeatability
-check on a quiet host.
+EOF check on every dispatch while stock caches its CA bundle, quiet-host
+repeatability is established (`Q1–Q3`: 3/3 pass, 72/72 wins) while performance
+under heavy workstation contention (`R11–R13`) remains conditional.
 
 ## CPU 0 measurements
 

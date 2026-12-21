@@ -13,11 +13,16 @@ stock were **0.739×/0.728×** (`3 B fresh`, 6/6), **0.921×/0.944×** (`3 B reu
 `0.878×–0.985×` p95; `0.878×–0.985×` combined) and clearing the fast regression
 guard (`0.912×–0.954×` p50, `0.856×–0.989×` p95; `0.856×–0.989×` combined).
 Three follow-up trials on identical binaries under heavy host contention
-repeatedly passed `3 B fresh`, `64 KiB fresh`, and `64 KiB reused` (`3/4`
-overall) while `3 B reused` missed the strict `<= 0.950×` stock threshold on
-one percentile in each run (`0.932×/0.977×`, `0.937×/0.961×`, `0.964×/0.880×`;
-5/6 paired wins each); keep `3 B reused` promotion conditional pending
-quiet-host repeated-trial verification. Independent review in
+(`R11–R13`) repeatedly passed `3 B fresh`, `64 KiB fresh`, and `64 KiB reused`
+(`3/4` overall, beating `e5e40fe` in every release cell and clearing the fast
+`< 1.05×` guard with `R12` fast `64 KiB reused` p95 `1.013×`) while `3 B reused`
+missed the strict `<= 0.950×` stock threshold on one percentile in each run
+(`0.932×/0.977×`, `0.937×/0.961×`, `0.964×/0.880×`; 5/6 paired wins each).
+Three subsequent consecutive quiet-host CPU 0 trials on the same binaries
+(`Q1–Q3`) passed all four release workloads (`4/4` in 3/3 trials; `3 B reused`
+`0.935×/0.935×`, `0.930×/0.919×`, `0.926×/0.915×`; 72/72 paired wins vs both
+stock and control, fast regression guard clear), establishing quiet-host
+repeatability while retaining the contention caveat. Independent review in
 [SECURITY_REVIEW.md](SECURITY_REVIEW.md) remains open before changing
 production defaults.
 
