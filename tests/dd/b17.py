@@ -50,7 +50,16 @@ V2026_6_13 = {
     ("release", False): "9228a7febb58543ec16261ace65a4601597b9517e8e41bd15956ac7b794e1190",
     ("release", True): "1d096854cf25e693744e3ed7d3e840ad808e869288bc39f56ff3889f485263d9",
 }
-BUILDS = {B17: DIGEST, B18: LEAN, B19: SNAPSHOT, B20: SNAPSHOT, B45: V2026_6_11, B46: V2026_6_13}
+# B47 compares the wtime-aot v0.18.25 toolchain upgrade against the immutable
+# Astra-verified v0.18.21 B46 shipping worker at 6c5ffab and independent stock.
+B47 = "6c5ffab2c55a8df58cc82fdd19afdbf61647f3b6"
+V0_18_21_SHIP = {
+    ("fast", False): "883fc56a1baf75f169f2ff0bc3308f21631832eb44da64b5c684bd4bf88c5a37",
+    ("fast", True): "8989fb3b39f2c07145f8ba193dfea1bd95255f249104d2668e3d961d9a12cfe9",
+    ("release", False): "b47227ac562edb7aac986aac239d84f3255ffd9fa997fe156326a1c13e42db1d",
+    ("release", True): "6969844c912af18ea135453af307e71b76a06983982ac1db0cbb65f1dcff6afc",
+}
+BUILDS = {B17: DIGEST, B18: LEAN, B19: SNAPSHOT, B20: SNAPSHOT, B45: V2026_6_11, B46: V2026_6_13, B47: V0_18_21_SHIP}
 
 CELLS = list(product(("3B", "64KiB"), ("fresh", "reused")))
 ARMS = ("before", "goose", "curl")
@@ -136,7 +145,7 @@ def score(directory):
         assert actual == profile
         _, _, _, revision, digest, _, candidate, _, stock = next(
             line for line in lines if line.startswith("profile ")).split()
-        assert revision in (B19, B20, B45, B46) and stock == STOCK
+        assert revision in (B19, B20, B45, B46, B47) and stock == STOCK
         assert candidate not in (digest, stock) and candidate not in candidates
         candidates.add(candidate)
         if control is None:

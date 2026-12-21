@@ -585,6 +585,7 @@ def check():
                     continue
                 raise AssertionError("accepted inconsistent same-request work evidence")
 
+    check_b46(evidence.parent / "b47")
     check_b46(evidence.parent / "b46")
     check_b45(evidence.parent / "b45")
     check_combined_trial(evidence.parent / "b43")

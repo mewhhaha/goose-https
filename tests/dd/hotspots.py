@@ -5,7 +5,7 @@ import re
 from statistics import median
 import sys
 
-from b17 import B18, B19, B20, B45, B46, BUILDS, CELLS, STOCK
+from b17 import B18, B19, B20, B45, B46, B47, BUILDS, CELLS, STOCK
 from instrument import DRIVER
 import handshake_costs
 
@@ -117,7 +117,7 @@ def summarize(path, *, require_work=False, require_driver=False, require_tls=Fal
     assert tls or not require_tls
     assert driver or not (require_driver or tls)
     if driver:
-        assert commit in (B20, B45, B46) and curl_sha == STOCK
+        assert commit in (B20, B45, B46, B47) and curl_sha == STOCK
     groups = {(arm, cell): [] for arm in ("before", "goose") for cell in CELLS}
     blocks = [i for i in range(start+1, len(lines)) if lines[i].startswith("round=")]
     assert len(blocks) == 3
@@ -149,10 +149,10 @@ def summarize(path, *, require_work=False, require_driver=False, require_tls=Fal
                 # so mixed historical/current or mixed fused/split rows are rejected.
                 has_hw = "open_hw" in row
                 if arm == "before":
-                    current_schema = commit in (B45, B46)
+                    current_schema = commit in (B45, B46, B47)
                     assert has_hw == current_schema
                 else:
-                    if commit in (B45, B46):
+                    if commit in (B45, B46, B47):
                         assert has_hw
                     if candidate_schema is None:
                         candidate_schema = has_hw
@@ -166,10 +166,10 @@ def summarize(path, *, require_work=False, require_driver=False, require_tls=Fal
                 assert all(math.isfinite(v) and v >= 0 for v in row.values())
                 assert row["trust_read"] > 0 and row["open_aead"] > 0
                 assert (row["chain_sig"] > 0) == (row["cert_verify"] > 0) == (cell[1] == "fresh")
-                if commit in (B18, B19, B20, B45, B46):
+                if commit in (B18, B19, B20, B45, B46, B47):
                     # B19 and newer check all bytes without a second PEM.
                     assert row["trust_match"] > 0
-                    if arm == "goose" or commit in (B19, B20, B45, B46):
+                    if arm == "goose" or commit in (B19, B20, B45, B46, B47):
                         assert row["trust_io"] == row["trust_fill"] == 0
                     else:
                         assert min(row["trust_io"], row["trust_fill"]) > 0

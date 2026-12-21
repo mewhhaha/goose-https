@@ -1,5 +1,33 @@
 # Local HTTPS measurements
 
+## B47 current-toolchain three-arm qualification (`wtime-aot v0.18.25`)
+
+[The `goosew v2026.6-13 / wtime-aot v0.18.25` three-arm trial](docs/benchmarks/b47/README.md)
+(comparing the candidate with synchronized `goose-linux 9ff3f03` and
+`goose-codecs 506a218` against immutable control `339768f` — built with its
+own verified `wtime-aot v0.18.21` toolchain — plus Debian `libcurl 8.14.1 /
+OpenSSL 3.5.10`) passed `tests/dd/b17.py --gate` in **all four workloads (4/4)**
+on bare-metal CPU 0 while preserving full B19 CA file + EOF verification on
+every dispatch: release wall p50/p95 ratios vs stock were **0.697×/0.692×**
+(`3 B fresh`, 6/6, `0.8560 / 0.8695 ms`), **0.925×/0.933×** (`3 B reused`, 6/6,
+`0.1110 / 0.1180 ms`), **0.690×/0.694×** (`64 KiB fresh`, 6/6,
+`0.9445 / 0.9635 ms`), and **0.816×/0.814×** (`64 KiB reused`, 6/6,
+`0.1950 / 0.2035 ms`), beating `339768f` in every release cell
+(`0.961×–0.991×` p50, `0.963×–0.995×` p95), cutting peak release worker RSS to
+`5.26–5.45 MiB` (`5,384–5,578 KiB`, vs `14.36–14.65 MiB` stock), and cutting
+`fast` (`-O0 --baseline`) warm latency to `0.448×–0.876×` of `339768f`
+(`6/6` wins vs stock in all four fast cells; per-cell median cold
+first-request `98.4–98.7 ms` → `16.0–16.2 ms`). In a separate matched `--compare-b47` run against the
+`v0.18.21` shipping worker `6c5ffab`, release beat stock `6/6` in all four
+cells (`0.691×–0.929×` p50, `0.691×–0.930×` p95), improved 7 of 8 percentiles
+vs `6c5ffab` (`0.996×–1.003×` p50, `0.964×–0.998×` p95), cut release RSS by
+`260 KiB`, and improved `fast` by `11.9%–50.8%`. Under
+`tests/dd/combined.py --vendored` on `wtime-aot v0.18.25`, all 4/4 `fast` and
+4/4 `release` staged isolation and lifecycle suites pass on the unchanged
+3,000 ms B28 lease, and the full `direct.yml` matrix passes in both profiles.
+Independent review in [SECURITY_REVIEW.md](SECURITY_REVIEW.md) remains open
+before changing production defaults.
+
 ## B46 current-toolchain three-arm qualification
 
 [The `goosew v2026.6-13 / wtime-aot v0.18.21` three-arm trial](docs/benchmarks/b46/README.md)
