@@ -9,11 +9,14 @@ Every workload cleared both release latency ratios (`<= 0.95×` vs stock,
 24/24 total), and the fast-profile regression guard (`< 1.05×` vs control).
 Both Goose arms continued to compare the entire 222 KiB installed CA bundle
 plus a separate 1-byte EOF `pread64` before every dispatch while stock retained
-its CA cache. Compared against B45 (`goosew v2026.6-11 / wtime-aot v0.18.4`),
-release wall latencies dropped a further 10–18% (`3 B fresh` `1.0065 → 0.8520 ms`,
-`64 KiB fresh` `1.1010 → 0.9405 ms`, `3 B reused` `0.1230 → 0.1105 ms`,
-`64 KiB reused` `0.2215 → 0.1930 ms`) and peak worker RSS fell from 8.3–10.5 MiB
-to 5.6–5.8 MiB (vs 14.8–15.1 MiB stock). Independent deployment review in
+its CA cache. Compared against archived B45 (`goosew v2026.6-11 / wtime-aot
+v0.18.4`), archived release wall p50 latencies fell 5–11% across all four
+workloads (`3 B fresh` `1.0065 → 0.8975 ms`, `64 KiB fresh`
+`1.1010 → 0.9850 ms`, `3 B reused` `0.1230 → 0.1165 ms`, `64 KiB reused`
+`0.2215 → 0.2045 ms`; host load `2.36–4.05` during this capture) and peak
+worker RSS fell from `8.13–10.25 MiB` (`8,326–10,492 KiB`) to `5.51–5.70 MiB`
+(`5,644–5,840 KiB`, vs `14.48–14.52 MiB` / `14,828–14,872 KiB` stock, using
+`1 MiB = 1,024 KiB`). Independent deployment review in
 [SECURITY_REVIEW.md](../../../SECURITY_REVIEW.md) remains open; no consumer
 default is changed here.
 
@@ -21,40 +24,51 @@ default is changed here.
 
 | Release workload | Paired wins vs stock | Release / stock (p50 / p95) | Release / control (p50 / p95) | Fast / control (p50 / p95) | Gate |
 | --- | ---: | ---: | ---: | ---: | --- |
-| 3 B fresh | 6/6 | 0.700× / 0.695× | 0.964× / 0.963× | 0.912× / 0.911× | Pass |
-| 3 B reused | 6/6 | 0.929× / 0.933× | 0.995× / 0.996× | 0.989× / 0.989× | Pass |
-| 64 KiB fresh | 6/6 | 0.696× / 0.693× | 0.970× / 0.972× | 0.913× / 0.914× | Pass |
-| 64 KiB reused | 6/6 | 0.802× / 0.807× | 0.985× / 0.988× | 0.991× / 0.987× | Pass |
+| 3 B fresh | 6/6 | 0.700× / 0.695× | 0.963× / 0.968× | 0.912× / 0.923× | Pass |
+| 3 B reused | 6/6 | 0.925× / 0.948× | 0.983× / 0.962× | 0.986× / 1.007× | Pass |
+| 64 KiB fresh | 6/6 | 0.695× / 0.711× | 0.972× / 0.986× | 0.917× / 0.919× | Pass |
+| 64 KiB reused | 6/6 | 0.818× / 0.797× | 0.988× / 0.995× | 0.979× / 0.974× | Pass |
 
 ## Repeatability trials on identical binaries (CPU 0)
 
-Three follow-up quiet-host CPU 0 trials (`Q1–Q3`, load average `0.37–1.13`) on
+Three follow-up CPU 0 trials (`Q1–Q3`, host load average `2.36–3.88`) on
 byte-for-byte identical binaries beat Debian `libcurl` in **16/16 workload
-cells** (`<= 0.933×` on both p50 and p95 in every cell across Archived + Q1–Q3,
-**96/96** paired release wins vs stock) and cleared the `< 1.05×` fast-profile
-regression guard in all trials (`0.909×–0.998×`). `Q1` and `Q2` passed
-`b17.py --gate` **4/4** against both stock and `339768f`; `Q3` cleared all four
-stock thresholds (`24/24` paired wins vs stock) and the fast guard while
-reused-cell release/control p95 measured `1.004×` (`3 B reused`, `+0.5 µs`) and
-`1.005×` (`64 KiB reused`, `+1.0 µs`), within loopback tail jitter where the
-candidate's reused-cell margin over the already-upgraded `339768f` control is
-~0.5–3 µs:
+cells** (`<= 0.948×` on both p50 and p95 in every cell across Archived + Q1–Q3,
+**94/96** paired release wins vs stock, `>= 5/6` in every cell) and cleared the
+`< 1.05×` fast-profile regression guard in all 16/16 cells (`0.892×–1.019×`).
+`Archived`, `Q2`, and `Q3` passed `b17.py --gate` **4/4** against both stock
+and `339768f` (**15/16** matched-control cells across the four trials); `Q1`
+cleared all four stock thresholds (`23/24` paired wins vs stock) and the fast
+guard while `64 KiB reused` release/control p95 measured `1.014×` (`+3.0 µs`,
+with p50 still `0.988×`), within loopback tail jitter against the already
+upgraded `339768f` control:
 
 | Trial | `3 B fresh` vs stock (p50 / p95) | `3 B reused` vs stock (p50 / p95) | `64 KiB fresh` vs stock (p50 / p95) | `64 KiB reused` vs stock (p50 / p95) | Reused vs ctrl p95 (`3 B` / `64 KiB`) | Gate |
 | --- | ---: | ---: | ---: | ---: | ---: | --- |
-| Archived | 0.700× / 0.695× | 0.929× / 0.933× | 0.696× / 0.693× | 0.802× / 0.807× | 0.996× / 0.988× | 4/4 Pass |
-| Quiet-host Q1 | 0.701× / 0.693× | 0.932× / 0.928× | 0.692× / 0.690× | 0.814× / 0.826× | 0.991× / 0.988× | 4/4 Pass |
-| Quiet-host Q2 | 0.699× / 0.698× | 0.928× / 0.928× | 0.697× / 0.692× | 0.813× / 0.813× | 0.983× / 0.990× | 4/4 Pass |
-| Quiet-host Q3 | 0.700× / 0.697× | 0.924× / 0.929× | 0.694× / 0.696× | 0.808× / 0.801× | **1.004×** / **1.005×** | 2/4 |
+| Archived | 0.700× / 0.695× | 0.925× / 0.948× | 0.695× / 0.711× | 0.818× / 0.797× | 0.962× / 0.995× | 4/4 Pass |
+| Trial Q1 | 0.699× / 0.695× | 0.922× / 0.927× | 0.692× / 0.692× | 0.803× / 0.828× | 0.996× / **1.014×** | 3/4 |
+| Trial Q2 | 0.699× / 0.702× | 0.923× / 0.943× | 0.692× / 0.695× | 0.808× / 0.827× | 0.943× / 0.982× | 4/4 Pass |
+| Trial Q3 | 0.698× / 0.692× | 0.926× / 0.919× | 0.693× / 0.692× | 0.816× / 0.812× | 0.971× / 0.986× | 4/4 Pass |
 
 > Note on `fast` (`-O0` + `wtime-aot --baseline`) cold launch: `wtime v0.18.21`
 > switched `--baseline` to true single-pass compilation (cutting link time while
 > slowing unoptimized baseline codegen). Under `tests/dd/combined.py --vendored`,
 > all four isolation suites (`fast/release × interpreted/native`) and three of
 > four lifecycles (`release interpreted`, `release native`, `fast native`) pass,
-> while `fast interpreted lifecycle` hits the documented B28 3,000 ms cold-start
-> partition lease (`elapsed_ms = 4501.77`, `ready_ms = None`). All other
-> `direct.yml` suites pass in both `fast` and `release` profiles.
+> while `fast interpreted lifecycle` remains explicitly blocked on the
+> documented B28 3,000 ms cold-start partition lease (`elapsed_ms = 4501.77`,
+> `ready_ms = None`). `tests/dd/launch_profile.py` attributes this cleanly to
+> DD's frozen Scriptw/wtime Wasm interpreter running under `wtime-aot --baseline`
+> rather than HTTPS or codecs: across three launches, `--profile release`
+> reaches median `ready = 834.7 ms` / `first = 1090.1 ms` (`validate1+validate2 =
+> 218.9 ms`, `sync1+sync2 = 525.7 ms`, `js1+js2 = 45.6 ms`, `https = 6.4 ms`,
+> `encoders = 2.9 ms` on the median-`ready` launch), whereas `--profile fast`
+> takes median `ready = 4470.6 ms` / `first = 6064.7 ms` (`validate1+validate2 =
+> 1012.5 ms`, `sync1+sync2 = 3142.7 ms`, `js1+js2 = 164.6 ms` — `4319.9 ms` or
+> 96.6% of `ready`, while `https = 6.7 ms` and `encoders = 2.9 ms`). Both the
+> 3,000 ms lease and `--baseline` flag are preserved unchanged. All other
+> `direct.yml` suites (including `tests/dd/routed.py --profile fast`) pass in
+> both `fast` and `release` profiles.
 
 ## CPU 0 measurements
 
@@ -67,31 +81,31 @@ counters.
 
 | [Release wall](release-wall.txt) | Control (`339768f`) | Candidate | DD/libcurl |
 | --- | ---: | ---: | ---: |
-| 3 B fresh | 0.8840 / 0.9005 | 0.8520 / 0.8675 | 1.2180 / 1.2480 |
-| 3 B reused | 0.1110 / 0.1180 | 0.1105 / 0.1175 | 0.1190 / 0.1260 |
-| 64 KiB fresh | 0.9695 / 0.9885 | 0.9405 / 0.9605 | 1.3515 / 1.3870 |
-| 64 KiB reused | 0.1960 / 0.2070 | 0.1930 / 0.2045 | 0.2405 / 0.2535 |
+| 3 B fresh | 0.9320 / 0.9695 | 0.8975 / 0.9380 | 1.2825 / 1.3495 |
+| 3 B reused | 0.1185 / 0.1325 | 0.1165 / 0.1275 | 0.1260 / 0.1345 |
+| 64 KiB fresh | 1.0135 / 1.0920 | 0.9850 / 1.0765 | 1.4170 / 1.5135 |
+| 64 KiB reused | 0.2070 / 0.2195 | 0.2045 / 0.2185 | 0.2500 / 0.2740 |
 
 | [Release CPU & RSS](release-wall.txt) | Control (`339768f`) | Candidate | DD/libcurl |
 | --- | ---: | ---: | ---: |
-| 3 B fresh | 0.4949 / 0.5072 · 5444 | 0.4667 / 0.4744 · 5648 | 0.8054 / 0.8242 · 14922 |
-| 3 B reused | 0.0550 / 0.0587 · 5442 | 0.0546 / 0.0581 · 5646 | 0.0603 / 0.0648 · 14940 |
-| 64 KiB fresh | 0.5302 / 0.5429 · 5636 | 0.5016 / 0.5109 · 5840 | 0.8840 / 0.9038 · 15074 |
-| 64 KiB reused | 0.0875 / 0.0928 · 5636 | 0.0864 / 0.0914 · 5840 | 0.1303 / 0.1378 · 14792 |
+| 3 B fresh | 0.5243 / 0.5522 · 5444 | 0.4923 / 0.5198 · 5648 | 0.8497 / 0.8890 · 14872 |
+| 3 B reused | 0.0585 / 0.0640 · 5442 | 0.0578 / 0.0633 · 5644 | 0.0643 / 0.0683 · 14828 |
+| 64 KiB fresh | 0.5548 / 0.6060 · 5636 | 0.5246 / 0.5828 · 5840 | 0.9272 / 0.9970 · 14852 |
+| 64 KiB reused | 0.0918 / 0.0996 · 5636 | 0.0911 / 0.0985 · 5836 | 0.1346 / 0.1444 · 14840 |
 
 | [Fast wall](fast-wall.txt) | Control (`339768f`) | Candidate | DD/libcurl |
 | --- | ---: | ---: | ---: |
-| 3 B fresh | 1.9735 / 1.9985 | 1.7995 / 1.8200 | 1.2085 / 1.2335 |
-| 3 B reused | 0.1365 / 0.1425 | 0.1350 / 0.1410 | 0.1185 / 0.1235 |
-| 64 KiB fresh | 2.0675 / 2.0930 | 1.8880 / 1.9135 | 1.3560 / 1.3800 |
-| 64 KiB reused | 0.2240 / 0.2340 | 0.2220 / 0.2310 | 0.2365 / 0.2460 |
+| 3 B fresh | 2.0260 / 2.0560 | 1.8485 / 1.8975 | 1.2465 / 1.2875 |
+| 3 B reused | 0.1425 / 0.1500 | 0.1405 / 0.1510 | 0.1230 / 0.1290 |
+| 64 KiB fresh | 2.1255 / 2.1735 | 1.9485 / 1.9965 | 1.3905 / 1.4270 |
+| 64 KiB reused | 0.2340 / 0.2470 | 0.2290 / 0.2405 | 0.2470 / 0.2590 |
 
 | [Fast CPU & RSS](fast-wall.txt) | Control (`339768f`) | Candidate | DD/libcurl |
 | --- | ---: | ---: | ---: |
-| 3 B fresh | 1.5758 / 1.5972 · 6344 | 1.4030 / 1.4173 · 6426 | 0.7997 / 0.8183 · 14738 |
-| 3 B reused | 0.0785 / 0.0826 · 6344 | 0.0774 / 0.0804 · 6428 | 0.0601 / 0.0638 · 14806 |
-| 64 KiB fresh | 1.6170 / 1.6330 · 6536 | 1.4413 / 1.4577 · 6620 | 0.8921 / 0.9084 · 14910 |
-| 64 KiB reused | 0.1152 / 0.1205 · 6534 | 0.1134 / 0.1168 · 6616 | 0.1266 / 0.1326 · 14814 |
+| 3 B fresh | 1.6210 / 1.6424 · 6344 | 1.4439 / 1.4802 · 6432 | 0.8257 / 0.8590 · 14780 |
+| 3 B reused | 0.0817 / 0.0858 · 6340 | 0.0805 / 0.0847 · 6430 | 0.0624 / 0.0665 · 14718 |
+| 64 KiB fresh | 1.6623 / 1.6910 · 6532 | 1.4849 / 1.5219 · 6624 | 0.9143 / 0.9457 · 14972 |
+| 64 KiB reused | 0.1187 / 0.1244 · 6534 | 0.1164 / 0.1228 · 6624 | 0.1331 / 0.1412 · 14778 |
 
 ## Driver and TLS/crypto trace summary
 
@@ -103,12 +117,17 @@ summaries in both profiles use fused hardware AES-GCM (`open_hw > 0`,
 
 | Release workload | `trust_read` | `trust_match` | `verify_p50` | `kem` | `setup_total` | `record_p50` | `open_hw` | `worker_total` |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
-| 3 B fresh | 35.26 | 23.36 | 123.08 | 47.94 | 203.29 | 3.29 | 1.58 | 833.19 |
-| 3 B reused | 32.64 | 22.12 | 0.00 | 0.00 | 0.00 | 1.12 | 0.28 | 85.63 |
-| 64 KiB fresh | 33.92 | 23.08 | 122.11 | 47.74 | 204.18 | 17.36 | 15.11 | 911.33 |
-| 64 KiB reused | 32.93 | 22.30 | 0.00 | 0.00 | 0.00 | 15.23 | 13.87 | 161.12 |
+| 3 B fresh | 35.93 | 24.44 | 127.24 | 51.44 | 215.12 | 3.52 | 1.62 | 864.81 |
+| 3 B reused | 33.79 | 22.77 | 0.00 | 0.00 | 0.00 | 1.18 | 0.31 | 88.33 |
+| 64 KiB fresh | 36.00 | 24.31 | 126.94 | 50.13 | 215.70 | 18.10 | 15.69 | 949.24 |
+| 64 KiB reused | 34.64 | 23.52 | 0.00 | 0.00 | 0.00 | 16.19 | 14.74 | 168.90 |
 
 ## What changed relative to `339768f`
+
+Immutable control `339768f` pins `goose-linux f0ad594` and `goose-codecs
+54c7e45` on `goosew v2026.6-13 / wtime-aot v0.18.21`. The candidate updates the
+trusted runner, TLS key schedule, HTTP driver, and vendored `goose-linux
+ede4021` + `goose-codecs 506a218`:
 
 - **Trusted x64 runner (`integrations/dd/https_x64.goose`)**:
   - Split `dd_fast_call` into 12 per-primitive functions (`dd_fast_*`) behind a
@@ -131,19 +150,24 @@ summaries in both profiles use fused hardware AES-GCM (`open_hw > 0`,
   - Unchanged B19 `dd_file_equal` contract (64 KiB pre-faulted buffer,
     `pread64` + `EINTR` retry, 256 B/iter AVX2 comparison, separate 1-byte EOF
     `pread64`).
-- **TLS key schedule, HTTP driver & vendored runner (`scripts/tls-fast.patch`, `integrations/dd/adapter.goose`, `src/http1.goose`, `src/https.goose`, `vendor/goose-linux/runner/build.py`)**:
+- **TLS key schedule, HTTP driver & vendored snapshots (`scripts/tls-fast.patch`, `integrations/dd/adapter.goose`, `src/http1.goose`, `src/https.goose`, `vendor/goose-linux/`, `vendor/goose-codecs/`)**:
   - Fused 2-block single-call `hash2_into` paths in `hmac.goose` for SHA-256
     and SHA-384/512 and precomputed `Hmac384Ctx` reuse across handshake/traffic
-    key derivation in `schedule.goose` and `record.goose`, with explicit buffer
-    and context zeroization (`handshake.goose` unchanged).
+    key derivation in `schedule.goose` and `record.goose`, with explicit
+    zeroization of `Hmac384Ctx` intermediate hash states (`si.h`/`so.h`),
+    `schedule.goose` `salt`/`tmp`/`key`/`want`/`s`/`ch` scratch buffers, and
+    `record.goose` `key`/`iv` buffers (`handshake.goose` unchanged).
   - Fast-path `mode == "goose-installed"` (preserving `register_http.py` slicing)
     and trailing-semicolon check before colon scan in `adapter.goose`; optional
     `trusted_target` parameter on `https::again`/`https::start_pool`/`http1::encode`
     (default `false` for direct callers); cached `method == "POST"` check and
     single-branch CR/LF scan in `http1::feed_capture`.
-  - Synced `vendor/goose-linux/runner/build.py` to `goose-linux` `3e88021`
-    (preserving historical `wtime b7bbde58` compatibility for `native_guest.py`
-    while emitting identical `wtime v0.18.21` runner code).
+  - Synced `vendor/goose-linux/runner/` to `goose-linux ede4021` (preserving
+    historical `wtime b7bbde58` compatibility for `native_guest.py`, asserting
+    `MEM0_LEN_SLOT = 968` exclusion on support-enabled/memory64 modules, and
+    matching `ctx[968..1016]` slot documentation) and `vendor/goose-codecs/` to
+    `goose-codecs 506a218` (exact-length ring copies in `inflate.goose` and
+    exact-length short copies in `br/reader.goose`).
 
 ## Reproduce
 

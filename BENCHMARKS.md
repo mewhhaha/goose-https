@@ -3,24 +3,33 @@
 ## B46 current-toolchain three-arm qualification
 
 [The `goosew v2026.6-13 / wtime-aot v0.18.21` three-arm trial](docs/benchmarks/b46/README.md)
-(against immutable control `339768f` with synchronized `goose-linux 3e88021`
-and `goose-codecs 54c7e45`, plus Debian `libcurl 8.14.1 / OpenSSL 3.5.10`)
-passed `tests/dd/b17.py --gate` in **all four workloads (4/4)** on bare-metal
-CPU 0 while preserving full B19 CA file + EOF verification on every dispatch:
-release wall p50/p95 ratios vs stock were **0.700×/0.695×** (`3 B fresh`, 6/6,
-`0.8520 / 0.8675 ms`), **0.929×/0.933×** (`3 B reused`, 6/6, `0.1105 / 0.1175 ms`),
-**0.696×/0.693×** (`64 KiB fresh`, 6/6, `0.9405 / 0.9605 ms`), and
-**0.802×/0.807×** (`64 KiB reused`, 6/6, `0.1930 / 0.2045 ms`), beating `339768f`
-in every release cell (`0.964×–0.995×` p50, `0.963×–0.996×` p95), clearing the
-fast regression guard (`0.912×–0.991×` p50, `0.911×–0.989×` p95), and cutting
-peak worker RSS to `5.6–5.8 MiB` (vs `14.8–15.1 MiB` stock). Three quiet-host
-repeatability trials on identical binaries (`Q1–Q3`) beat stock in all 16/16
-cells (**96/96** paired wins vs stock across Archived + Q1–Q3; fast guard clear
-in all trials), with `Q1` and `Q2` passing `b17.py --gate` **4/4** and `Q3`
-clearing all four stock thresholds while reused-cell release/control p95
-measured `1.004×` (`3 B reused`, `+0.5 µs`) and `1.005×` (`64 KiB reused`,
-`+1.0 µs`). Independent review in [SECURITY_REVIEW.md](SECURITY_REVIEW.md)
-remains open before changing production defaults.
+(comparing the candidate with synchronized `goose-linux ede4021` and
+`goose-codecs 506a218` against immutable control `339768f` — pinned at
+`goose-linux f0ad594` and `goose-codecs 54c7e45` — plus Debian `libcurl 8.14.1 /
+OpenSSL 3.5.10`) passed `tests/dd/b17.py --gate` in **all four workloads (4/4)**
+on bare-metal CPU 0 while preserving full B19 CA file + EOF verification on
+every dispatch: release wall p50/p95 ratios vs stock were **0.700×/0.695×**
+(`3 B fresh`, 6/6, `0.8975 / 0.9380 ms`), **0.925×/0.948×** (`3 B reused`, 6/6,
+`0.1165 / 0.1275 ms`), **0.695×/0.711×** (`64 KiB fresh`, 6/6,
+`0.9850 / 1.0765 ms`), and **0.818×/0.797×** (`64 KiB reused`, 6/6,
+`0.2045 / 0.2185 ms`), beating `339768f` in every release cell
+(`0.963×–0.988×` p50, `0.962×–0.995×` p95), clearing the fast regression guard
+(`0.912×–0.986×` p50, `0.919×–1.007×` p95), and cutting peak worker RSS to
+`5.51–5.70 MiB` (`5,644–5,840 KiB`, vs `14.48–14.52 MiB` / `14,828–14,872 KiB`
+stock, using `1 MiB = 1,024 KiB`). Three follow-up repeatability trials on
+identical binaries (`Q1–Q3`, host load `2.36–3.88`) beat stock in all 16/16
+cells (**94/96** paired wins vs stock across Archived + Q1–Q3, `>= 5/6` in
+every cell; fast guard clear in all 16/16 cells at `0.892×–1.019×`), with
+`Archived`, `Q2`, and `Q3` passing `b17.py --gate` **4/4** (**15/16**
+matched-control cells) and `Q1` clearing all four stock thresholds while
+`64 KiB reused` release/control p95 measured `1.014×` (`+3.0 µs`, p50
+`0.988×`). Under `tests/dd/combined.py --vendored`, all four isolation suites
+and three of four lifecycles pass while `fast interpreted lifecycle` remains
+blocked on the B28 3,000 ms partition lease (`launch_profile.py`: `4470.6 ms`
+ready vs `834.7 ms` in release, 96.6% inside DD's frozen Scriptw/wtime Wasm
+interpreter under upstream `wtime-aot v0.18.21 --baseline`). Independent review
+in [SECURITY_REVIEW.md](SECURITY_REVIEW.md) remains open before changing
+production defaults.
 
 ## B45 current-toolchain three-arm qualification
 
