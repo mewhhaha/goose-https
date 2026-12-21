@@ -46,11 +46,18 @@ struct Decoder {
 
 inline fn decoder(kind: i64, max_input: i64, max_output: i64) -> Decoder {
     let valid = (kind == RAW || kind == GZIP || kind == ZLIB) && max_input >= 0 && max_output >= 0;
-    return Decoder {
-        kind: kind, wire_left: max_input, room: max_output, reader: codecdf::inflate_reader(),
+    var d = Decoder {
+        kind: kind,
+        wire_left: max_input,
+        room: max_output,
         phase: if kind == RAW { PAYLOAD } else { FIXED_HEADER },
-        check: if kind == ZLIB { 1 } else { 0 }, error: if valid { 0 } else { INVALID }, ..
+        check: if kind == ZLIB { 1 } else { 0 },
+        error: if valid { 0 } else { INVALID },
+        ..
     };
+    d.reader.max_distance = 32768;
+    d.reader.state = codecdf::IS_BLOCK;
+    return d;
 }
 
 fn cancel(d: Decoder&) {

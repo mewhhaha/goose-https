@@ -14,10 +14,16 @@ struct Zstd {
 
 inline fn zstd(level: i64 = 2) -> Zstd {
     let valid = level >= 1 && level <= 3;
-    return Zstd {
-        writer: codeczs::ZstdEncoder { level: if valid { level } else { 2 }, check: codeczs::Xxh64 { .. }, .. },
-        valid: valid,
-    };
+    var z = Zstd { valid: valid, .. };
+    z.writer.level = if valid { level } else { 2 };
+    codeczs::xxh64_reset(z.writer.check);
+    z.writer.base = codeczs::ZSTD_WINDOW;
+    z.writer.rep0 = 1;
+    z.writer.rep1 = 4;
+    z.writer.rep2 = 8;
+    z.writer.off1 = 1;
+    z.writer.off2 = 4;
+    return z;
 }
 
 fn push(e: Zstd&, data: const u8[:], out: u8[>..]&) -> i64 {

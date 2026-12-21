@@ -16,10 +16,10 @@ remains open; no consumer default is changed here.
 
 | Release workload | Paired wins vs stock | Release / stock (p50 / p95) | Release / control (p50 / p95) | Fast / control (p50 / p95) | Gate |
 | --- | ---: | ---: | ---: | ---: | --- |
-| 3 B fresh | 6/6 | 0.772× / 0.769× | 0.972× / 0.970× | 0.964× / 0.966× | Pass |
-| 3 B reused | 6/6 | 0.921× / 0.910× | 0.948× / 0.943× | 0.949× / 0.960× | Pass |
-| 64 KiB fresh | 6/6 | 0.759× / 0.757× | 0.970× / 0.972× | 0.965× / 0.962× | Pass |
-| 64 KiB reused | 6/6 | 0.821× / 0.819× | 0.961× / 0.952× | 0.964× / 0.955× | Pass |
+| 3 B fresh | 6/6 | 0.739× / 0.728× | 0.920× / 0.912× | 0.920× / 0.926× | Pass |
+| 3 B reused | 6/6 | 0.921× / 0.944× | 0.950× / 0.985× | 0.954× / 0.989× | Pass |
+| 64 KiB fresh | 6/6 | 0.729× / 0.721× | 0.920× / 0.909× | 0.912× / 0.899× | Pass |
+| 64 KiB reused | 6/6 | 0.814× / 0.818× | 0.943× / 0.878× | 0.943× / 0.856× | Pass |
 
 ## CPU 0 measurements
 
@@ -32,31 +32,31 @@ counters.
 
 | [Release wall](release-wall.txt) | Control (`e5e40fe`) | Candidate | DD/libcurl |
 | --- | ---: | ---: | ---: |
-| 3 B fresh | 0.9765 / 0.9905 | 0.9490 / 0.9610 | 1.2290 / 1.2495 |
-| 3 B reused | 0.1165 / 0.1235 | 0.1105 / 0.1165 | 0.1200 / 0.1280 |
-| 64 KiB fresh | 1.0730 / 1.0870 | 1.0405 / 1.0570 | 1.3705 / 1.3965 |
-| 64 KiB reused | 0.2070 / 0.2165 | 0.1990 / 0.2060 | 0.2425 / 0.2515 |
+| 3 B fresh | 1.0935 / 1.1595 | 1.0065 / 1.0580 | 1.3615 / 1.4540 |
+| 3 B reused | 0.1295 / 0.1370 | 0.1230 / 0.1350 | 0.1335 / 0.1430 |
+| 64 KiB fresh | 1.1965 / 1.2800 | 1.1010 / 1.1635 | 1.5095 / 1.6145 |
+| 64 KiB reused | 0.2350 / 0.2835 | 0.2215 / 0.2490 | 0.2720 / 0.3045 |
 
 | [Release CPU & RSS](release-wall.txt) | Control (`e5e40fe`) | Candidate | DD/libcurl |
 | --- | ---: | ---: | ---: |
-| 3 B fresh | 0.5835 / 0.5933 · 9968 | 0.5571 / 0.5672 · 10362 | 0.8136 / 0.8307 · 14986 |
-| 3 B reused | 0.0592 / 0.0627 · 11488 | 0.0549 / 0.0586 · 9944 | 0.0608 / 0.0658 · 14674 |
-| 64 KiB fresh | 0.6253 / 0.6386 · 10856 | 0.5956 / 0.6068 · 12420 | 0.8979 / 0.9212 · 14812 |
-| 64 KiB reused | 0.0973 / 0.1013 · 11486 | 0.0906 / 0.0948 · 11814 | 0.1308 / 0.1380 · 14822 |
+| 3 B fresh | 0.6562 / 0.7127 · 12142 | 0.5648 / 0.6140 · 10492 | 0.9052 / 0.9800 · 14778 |
+| 3 B reused | 0.0650 / 0.0683 · 9940 | 0.0603 / 0.0662 · 9490 | 0.0673 / 0.0712 · 14664 |
+| 64 KiB fresh | 0.6994 / 0.7647 · 10350 | 0.6060 / 0.6614 · 9760 | 0.9964 / 1.0767 · 14878 |
+| 64 KiB reused | 0.1094 / 0.1312 · 9604 | 0.0978 / 0.1129 · 8326 | 0.1472 / 0.1723 · 14916 |
 
 | [Fast wall](fast-wall.txt) | Control (`e5e40fe`) | Candidate | DD/libcurl |
 | --- | ---: | ---: | ---: |
-| 3 B fresh | 0.9830 / 0.9965 | 0.9475 / 0.9625 | 1.2320 / 1.2555 |
-| 3 B reused | 0.1180 / 0.1240 | 0.1120 / 0.1190 | 0.1200 / 0.1270 |
-| 64 KiB fresh | 1.0790 / 1.1000 | 1.0415 / 1.0580 | 1.3685 / 1.3990 |
-| 64 KiB reused | 0.2085 / 0.2200 | 0.2010 / 0.2100 | 0.2410 / 0.2535 |
+| 3 B fresh | 1.1165 / 1.1755 | 1.0275 / 1.0890 | 1.3930 / 1.4980 |
+| 3 B reused | 0.1305 / 0.1415 | 0.1245 / 0.1400 | 0.1345 / 0.1455 |
+| 64 KiB fresh | 1.2580 / 1.3545 | 1.1475 / 1.2180 | 1.5935 / 1.7215 |
+| 64 KiB reused | 0.2350 / 0.2805 | 0.2215 / 0.2400 | 0.2715 / 0.3035 |
 
 | [Fast CPU & RSS](fast-wall.txt) | Control (`e5e40fe`) | Candidate | DD/libcurl |
 | --- | ---: | ---: | ---: |
-| 3 B fresh | 0.5912 / 0.6018 · 8916 | 0.5564 / 0.5677 · 8130 | 0.8143 / 0.8304 · 14802 |
-| 3 B reused | 0.0604 / 0.0653 · 6976 | 0.0558 / 0.0587 · 8674 | 0.0606 / 0.0651 · 14708 |
-| 64 KiB fresh | 0.6331 / 0.6459 · 8596 | 0.5965 / 0.6065 · 9670 | 0.8954 / 0.9149 · 14862 |
-| 64 KiB reused | 0.0989 / 0.1034 · 9522 | 0.0923 / 0.0958 · 9376 | 0.1293 / 0.1361 · 14840 |
+| 3 B fresh | 0.6760 / 0.7308 · 6752 | 0.5839 / 0.6337 · 7954 | 0.9240 / 1.0071 · 14736 |
+| 3 B reused | 0.0667 / 0.0723 · 8496 | 0.0620 / 0.0706 · 7374 | 0.0675 / 0.0723 · 14702 |
+| 64 KiB fresh | 0.7528 / 0.8190 · 8504 | 0.6516 / 0.7097 · 10362 | 1.0547 / 1.1673 · 14902 |
+| 64 KiB reused | 0.1114 / 0.1288 · 7738 | 0.0990 / 0.1089 · 11274 | 0.1442 / 0.1651 · 14844 |
 
 ## Driver and crypto trace summary
 
@@ -68,10 +68,10 @@ reads (`trust_io = 0`).
 
 | Release workload | `trust_read` | `trust_match` | `verify_p50` | `record_p50` | `open_hw` | `worker_total` |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: |
-| 3 B fresh | 33.68 | 22.58 | 174.97 | 3.52 | 1.45 | 933.69 |
-| 3 B reused | 33.09 | 22.44 | 0.00 | 1.18 | 0.31 | 88.64 |
-| 64 KiB fresh | 34.17 | 22.99 | 177.12 | 22.34 | 19.81 | 1013.87 |
-| 64 KiB reused | 33.40 | 22.53 | 0.00 | 20.11 | 18.70 | 163.97 |
+| 3 B fresh | 52.66 | 34.79 | 157.51 | 6.07 | 2.58 | 1173.49 |
+| 3 B reused | 39.24 | 26.81 | 0.00 | 1.45 | 0.38 | 104.82 |
+| 64 KiB fresh | 49.15 | 32.44 | 205.55 | 34.66 | 29.89 | 1568.37 |
+| 64 KiB reused | 41.61 | 28.15 | 0.00 | 19.55 | 17.67 | 199.48 |
 
 ## What changed relative to `e5e40fe`
 
@@ -85,12 +85,17 @@ reads (`trust_io = 0`).
   any socket write.
 - **Trusted x64 runner fast paths**: CPUID-gated `dd_gcm_init` (AES-128/256
   `aeskeygenassist` + `H`, AES-192 portable fallback), zero-copy 13-arg
-  8-way AES-NI CTR `dd_gcm_crypt`, L2/DTLB-hot pre-faulted 64 KiB streaming
-  256 B/iter AVX2 `dd_file_equal` (retaining EINTR retry, short-read fallback
-  on the same fd, and mandatory 1-byte EOF `pread64`), SWAR `wt_preopen` with
-  backslash rejection, and strict page- and load-extent-validated Linux vDSO
-  `__vdso_clock_gettime` resolution in the DD worker host clock with automatic
-  `SYS_clock_gettime` fallback.
+  `dd_gcm_crypt` with single-pass stitched 8-way AES-NI CTR + 8-way aggregated
+  Karatsuba PCLMULQDQ on decrypt records `>= 256 B` (retaining CT tag verify,
+  full-buffer zeroization on auth failure, and complete 416 B + 16 XMM wipe),
+  public-only B20 `dd_p256_shamir` with branchless `cmov` field add/sub/reduce,
+  register-only `sub_dbl`/`dbl2`/`dbl3`/`tri`, and CPUID-gated BMI2+ADX
+  register-rotated Montgomery reduction, L2/DTLB-hot pre-faulted 64 KiB
+  streaming 256 B/iter AVX2 `dd_file_equal` (retaining EINTR retry, short-read
+  fallback on the same fd, and mandatory 1-byte EOF `pread64`), SWAR
+  `wt_preopen` with backslash rejection, strict page- and load-extent-validated
+  Linux vDSO `__vdso_clock_gettime` resolution with `SYS_clock_gettime`
+  fallback, and synced `goose-linux` (`c13dccc`) + `goose-codecs` (`88e104a`).
 
 ## Reproduce
 

@@ -7,11 +7,12 @@
 and Debian `libcurl 8.14.1 / OpenSSL 3.5.10`) passed `tests/dd/b17.py --gate`
 in **all four workloads (4/4)** on bare-metal CPU 0 while preserving full B19
 CA file + EOF verification on every dispatch: release wall p50/p95 ratios vs
-stock were **0.772×/0.769×** (`3 B fresh`, 6/6), **0.921×/0.910×** (`3 B reused`,
-6/6), **0.759×/0.757×** (`64 KiB fresh`, 6/6), and **0.821×/0.819×** (`64 KiB reused`,
-6/6), beating the `e5e40fe` control in every release cell and clearing the fast
-regression guard. Independent review in [SECURITY_REVIEW.md](SECURITY_REVIEW.md)
-remains open before changing production defaults.
+stock were **0.739×/0.728×** (`3 B fresh`, 6/6), **0.921×/0.944×** (`3 B reused`,
+6/6), **0.729×/0.721×** (`64 KiB fresh`, 6/6), and **0.814×/0.818×** (`64 KiB reused`,
+6/6), beating the `e5e40fe` control in every release cell (`0.920×–0.950×`) and
+clearing the fast regression guard (`0.912×–0.954×`). Independent review in
+[SECURITY_REVIEW.md](SECURITY_REVIEW.md) remains open before changing
+production defaults.
 
 ## B43 combined worker on two CPUs
 
