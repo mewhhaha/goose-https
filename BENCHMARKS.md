@@ -1,6 +1,10 @@
 # Local HTTPS measurements
 
-## B47 current-toolchain three-arm qualification (`wtime-aot v0.18.25`)
+## B47 historical quiet-host three-arm qualification (`wtime-aot v0.18.25`)
+
+Retained as the historical quiet-host qualification for `goosew v2026.6-13 /
+wtime-aot v0.18.25`; the pinned toolchain in `scripts/toolchain.sh` is now
+`wtime-aot v0.18.28` pending a fresh quiet-host matched three-arm qualification.
 
 [The `goosew v2026.6-13 / wtime-aot v0.18.25` three-arm trial](docs/benchmarks/b47/README.md)
 (comparing the candidate with synchronized `goose-linux 9ff3f03` and
@@ -31,7 +35,7 @@ with `64 KiB reused` p50 `0.1960 vs 0.1955 ms` / `1.003×`), cut release RSS by
 Independent review in [SECURITY_REVIEW.md](SECURITY_REVIEW.md) remains open
 before changing production defaults.
 
-## B46 current-toolchain three-arm qualification
+## B46 historical three-arm qualification (`wtime-aot v0.18.21`)
 
 [The `goosew v2026.6-13 / wtime-aot v0.18.21` three-arm trial](docs/benchmarks/b46/README.md)
 (comparing the candidate with synchronized `goose-linux ede4021` and
@@ -69,9 +73,9 @@ profiles (the archived B46 three-arm trial above remains on `v0.18.21`).
 Independent review in [SECURITY_REVIEW.md](SECURITY_REVIEW.md) remains open
 before changing production defaults.
 
-## B45 current-toolchain three-arm qualification
+## B45 historical three-arm qualification (`wtime-aot v0.18.4`)
 
-[The current-toolchain three-arm trial](docs/benchmarks/b45/README.md)
+[The historical three-arm trial](docs/benchmarks/b45/README.md)
 (`goosew v2026.6-11 / wtime-aot v0.18.4` against immutable control `e5e40fe`
 and Debian `libcurl 8.14.1 / OpenSSL 3.5.10`) passed `tests/dd/b17.py --gate`
 in **all four workloads (4/4)** on bare-metal CPU 0 while preserving full B19
