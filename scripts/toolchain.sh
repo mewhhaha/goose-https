@@ -17,9 +17,9 @@ get_release() {
     fi
     printf '%s  %s\n' "$checksum" "$asset" | sha256sum --check
 }
-get_release goose-to-wasm v2026.6-11 goose-to-wasm-v2026.6-11-linux-x64.tar.gz \
-    03bb4290216171d92a93bb64f0231bc86b3941b0fdc831951495f32c4c0a9b20
-get_release wtime v0.18.4 wtime-aot-v0.18.4-x86_64-unknown-linux-gnu.tar.gz \
-    ba500fc871c266666832b08ac325ab6297c5c53a407a7fda4908eeb366d796ad
-tar xzf goose-to-wasm-v2026.6-11-linux-x64.tar.gz
-tar xzf wtime-aot-v0.18.4-x86_64-unknown-linux-gnu.tar.gz wtime-aot
+get_release goose-to-wasm v2026.6-13 goose-to-wasm-v2026.6-13-linux-x64.tar.gz \
+    45a83e203fb17405bcb92fba7d3a70066d9185286fd5cd20a0077dd0d89ac7b2
+get_release wtime v0.18.21 wtime-aot-v0.18.21-x86_64-unknown-linux-gnu.tar.gz \
+    757a72cb681f0adce8c250e70b7261c846803252e5706c0df805ec17ee0b5c26
+tar xzf goose-to-wasm-v2026.6-13-linux-x64.tar.gz
+tar xzf wtime-aot-v0.18.21-x86_64-unknown-linux-gnu.tar.gz wtime-aot

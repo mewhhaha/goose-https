@@ -1,6 +1,5 @@
-Private CI snapshot of [goose-codecs baa16c8](https://github.com/mewhhaha/goose-codecs/tree/baa16c8ce3b45524679aed5977edce2082949ea2).
-This repository's read-only CI token cannot fetch another private repository.
-Keep the snapshot private. Never edit the implementation here.
+CI snapshot of [goose-codecs 54c7e45](https://github.com/mewhhaha/goose-codecs/tree/54c7e4595054a6ae3e341b2bfc01749bfcb7733b).
+Never edit the implementation here.
 
 Copy the modules listed in SHA256SUMS directly from `src/codecs`, including
 the nested reader modules and embedded Brotli tables. Keep THIRD_PARTY.md
