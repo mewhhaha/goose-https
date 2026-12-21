@@ -131,7 +131,7 @@ See [SPEC.md](SPEC.md) for the contract and uncovered gates, and
 Use Linux x86_64 with Git, curl, GNU tar, patch, sha256sum, Python 3.11+
 and OpenSSL 3. The script downloads and verifies the Linux archives of
 [goosew v2026.6-13](https://github.com/mewhhaha/goose-to-wasm/releases/tag/v2026.6-13)
-and [wtime-aot v0.18.25](https://github.com/mewhhaha/wtime/releases/tag/v0.18.25).
+and [wtime-aot v0.18.27](https://github.com/mewhhaha/wtime/releases/tag/v0.18.27).
 
 ```sh
 sh scripts/toolchain.sh
