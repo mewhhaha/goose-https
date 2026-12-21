@@ -9,8 +9,9 @@ in **all four workloads (4/4)** on bare-metal CPU 0 while preserving full B19
 CA file + EOF verification on every dispatch: release wall p50/p95 ratios vs
 stock were **0.739×/0.728×** (`3 B fresh`, 6/6), **0.921×/0.944×** (`3 B reused`,
 6/6), **0.729×/0.721×** (`64 KiB fresh`, 6/6), and **0.814×/0.818×** (`64 KiB reused`,
-6/6), beating the `e5e40fe` control in every release cell (`0.920×–0.950×`) and
-clearing the fast regression guard (`0.912×–0.954×`). Independent review in
+6/6), beating the `e5e40fe` control in every release cell (`0.920×–0.950×` p50,
+`0.878×–0.985×` p95; `0.878×–0.985×` combined) and clearing the fast regression
+guard (`0.912×–0.954×` p50, `0.856×–0.989×` p95; `0.856×–0.989×` combined). Independent review in
 [SECURITY_REVIEW.md](SECURITY_REVIEW.md) remains open before changing
 production defaults.
 

@@ -89,13 +89,17 @@ reads (`trust_io = 0`).
   Karatsuba PCLMULQDQ on decrypt records `>= 256 B` (retaining CT tag verify,
   full-buffer zeroization on auth failure, and complete 416 B + 16 XMM wipe),
   public-only B20 `dd_p256_shamir` with branchless `cmov` field add/sub/reduce,
-  register-only `sub_dbl`/`dbl2`/`dbl3`/`tri`, and CPUID-gated BMI2+ADX
-  register-rotated Montgomery reduction, L2/DTLB-hot pre-faulted 64 KiB
-  streaming 256 B/iter AVX2 `dd_file_equal` (retaining EINTR retry, short-read
-  fallback on the same fd, and mandatory 1-byte EOF `pread64`), SWAR
-  `wt_preopen` with backslash rejection, strict page- and load-extent-validated
-  Linux vDSO `__vdso_clock_gettime` resolution with `SYS_clock_gettime`
-  fallback, and synced `goose-linux` (`c13dccc`) + `goose-codecs` (`88e104a`).
+  register-only field arithmetic in `sub_dbl`/`dbl2`/`dbl3`/`tri` (with
+  `sub_tri` temporarily keeping its source pointer at `[RBP+1184]`), and
+  CPUID-gated BMI2+ADX register-rotated Montgomery reduction, L2/DTLB-hot
+  pre-faulted 64 KiB streaming 256 B/iter AVX2 `dd_file_equal` (retaining EINTR
+  retry, short-read fallback on the same fd, and mandatory 1-byte EOF
+  `pread64`), SWAR `wt_preopen` with backslash rejection, strict page- and
+  load-extent-validated Linux vDSO `__vdso_clock_gettime` resolution with
+  `SYS_clock_gettime` fallback, and synced `goose-linux` (`c13dccc`) +
+  `goose-codecs` (`baa16c8`; updating `deflate.goose` from `b6127f2` to
+  `baa16c8` produces byte-for-byte identical B45 worker binaries because the
+  HTTP worker imports only decoding paths).
 
 ## Reproduce
 
