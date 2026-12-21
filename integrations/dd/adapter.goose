@@ -34,7 +34,7 @@ fn request_fields(req: const Request&, fields: u8[>..]&) -> bool {
         let end = find_byte(req.headers[..], '\n', pos);
         if end <= pos { return false; }
         let line = req.headers[pos..end];
-        if find_byte(line, ':', 0) < 0 && line[line.len - 1] == ';' {
+        if line[line.len - 1] == ';' && find_byte(line, ':', 0) < 0 {
             fields.append(line[..line.len - 1]);
             fields.push(':');
         } else { fields.append(line); }
@@ -80,8 +80,9 @@ fn attempt(req: const Request&, method: const u8[:], url: const u8[:], body: con
     scratch_mode.clear();
     ddhost::mode(scratch_mode);
     let mode = scratch_mode[..];
-    if lease.enabled && mode != "goose-installed" && mode != "goose-managed" { res.error.append("invalid lease policy"); return false; }
-    if mode == "deny-trust" { res.error.append("unsupported trust policy"); return false; }
+    let installed = mode == "goose-installed";
+    if !installed && lease.enabled && mode != "goose-managed" { res.error.append("invalid lease policy"); return false; }
+    if !installed && mode == "deny-trust" { res.error.append("unsupported trust policy"); return false; }
     if mode == "curl" || mode == "decode" || mode == "system" {
         if !http1::valid_fields(scratch_fields[..]) || body.len > http1::MAX_BODY ||
            (method != "GET" && method != "POST" && method != "HEAD") ||
@@ -92,19 +93,21 @@ fn attempt(req: const Request&, method: const u8[:], url: const u8[:], body: con
         return legacy_send(req, method, url, body, res);
     }
     let advertise = mode == "goose-coded";
-    let bundle = mode == "goose-installed" || mode == "goose-managed" || mode == "goose-bundle" ||
-                   mode == "goose-debian" || mode == "goose-rhel";
-    if !bundle && mode != "goose" && !advertise { res.error.append("unknown transport"); return false; }
+    if !installed && !advertise && mode != "goose-managed" && mode != "goose-bundle" &&
+       mode != "goose-debian" && mode != "goose-rhel" && mode != "goose" {
+        res.error.append("unknown transport");
+        return false;
+    }
     if !ddhost::trust(mode, lease) { res.error.append("missing trust roots"); return false; }
     scratch_out.clear();
     if lease.enabled && ddtcp::prepare(lease, c, host, port, target, ddhost::option(4, 65535),
                                        ddhost::snapshot.generation, ddhost::snapshot.reuse_until,
                                        ddhost::snapshot.checked_at) {
-        https::again(c, host, port, method, target, scratch_fields[..], body, scratch_out);
+        https::again(c, host, port, method, target, scratch_fields[..], body, scratch_out, true);
     } else {
         if !lease.enabled { ddtcp::release(lease, c); https::reset_retired(c); }
         https::start_pool(c, host, port, ddhost::snapshot.pool, method, target, scratch_fields[..], body, scratch_out,
-                          advertise, lease.enabled, ddhost::snapshot.generation);
+                          advertise, lease.enabled, ddhost::snapshot.generation, true);
     }
     // DD owns a private result until dispatch returns. Keep the borrow
     // local to this exchange, including on persistent connections.

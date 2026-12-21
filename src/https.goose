@@ -90,9 +90,9 @@ fn begin(c: Client&, host: const u8[:], roots_der: const u8[:], method: const u8
 fn start_pool(c: Client&, host: const u8[:], port: i64, roots: const x509::CertPool&,
               method: const u8[:], target: const u8[:], fields: const u8[:], body: const u8[:],
               out: u8[>..]&, advertise_codings: bool = false, persistent: bool = false,
-              roots_gen: i64 = 0) -> i64 {
+              roots_gen: i64 = 0, trusted_target: bool = false) -> i64 {
     if c.state != NEW { return c.state; }
-    if !http1::encode(method, host, port, target, fields, body, c.pending, advertise_codings, persistent) {
+    if !http1::encode(method, host, port, target, fields, body, c.pending, advertise_codings, persistent, false, false, trusted_target) {
         return finish(c, BAD_REQUEST, out);
     }
     c.port = port;
@@ -153,9 +153,9 @@ fn reset_retired(c: Client&) {
 }
 
 fn again(c: Client&, host: const u8[:], port: i64, method: const u8[:], target: const u8[:],
-         fields: const u8[:], body: const u8[:], out: u8[>..]&) -> i64 {
+         fields: const u8[:], body: const u8[:], out: u8[>..]&, trusted_target: bool = false) -> i64 {
     if !can_reuse(c) || c.cfg.server_name[..] != host || port != c.port ||
-       !http1::encode(method, host, port, target, fields, body, c.pending, false, true, false, true) {
+       !http1::encode(method, host, port, target, fields, body, c.pending, false, true, false, true, trusted_target) {
         return finish(c, BAD_REQUEST, out);
     }
     c.wire_head.clear();

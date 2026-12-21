@@ -41,7 +41,16 @@ V2026_6_11 = {
     ("release", False): "6fe6a6991fcf3b37f968b7d3f7c62938d77449b93b336643f4cc3385c25e5d66",
     ("release", True): "ea4a1a7a9ab66cb9f5be2ff55cb048d1e738bbefca7eb323532d05a1eb89a1d5",
 }
-BUILDS = {B17: DIGEST, B18: LEAN, B19: SNAPSHOT, B20: SNAPSHOT, B45: V2026_6_11}
+# B46 establishes an immutable control under goosew v2026.6-13 / wtime-aot v0.18.21
+# with synchronized goose-linux f0ad594 and goose-codecs 54c7e45 at 339768f.
+B46 = "339768f2c2cc0c6f14c572cc08bfa0b317b25b88"
+V2026_6_13 = {
+    ("fast", False): "b1ba11620f34f42b71229a81e07c9bed5876110764837f0e4b9296584b52cac8",
+    ("fast", True): "bc147ac7927e914630736c77eb8a79ddeb1bd79e27993f52eba83861f4a89979",
+    ("release", False): "9228a7febb58543ec16261ace65a4601597b9517e8e41bd15956ac7b794e1190",
+    ("release", True): "1d096854cf25e693744e3ed7d3e840ad808e869288bc39f56ff3889f485263d9",
+}
+BUILDS = {B17: DIGEST, B18: LEAN, B19: SNAPSHOT, B20: SNAPSHOT, B45: V2026_6_11, B46: V2026_6_13}
 
 CELLS = list(product(("3B", "64KiB"), ("fresh", "reused")))
 ARMS = ("before", "goose", "curl")
@@ -127,7 +136,7 @@ def score(directory):
         assert actual == profile
         _, _, _, revision, digest, _, candidate, _, stock = next(
             line for line in lines if line.startswith("profile ")).split()
-        assert revision in (B19, B20, B45) and stock == STOCK
+        assert revision in (B19, B20, B45, B46) and stock == STOCK
         assert candidate not in (digest, stock) and candidate not in candidates
         candidates.add(candidate)
         if control is None:

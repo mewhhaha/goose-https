@@ -228,8 +228,8 @@ fn valid_fields(fields: const u8[:]) -> bool {
 fn encode(method: const u8[:], host: const u8[:], port: i64, target: const u8[:],
           fields: const u8[:], body: const u8[:], out: u8[>..]&,
           advertise_codings: bool = false, persistent: bool = false, cleartext: bool = false,
-          trusted_host: bool = false) -> bool {
-    if body.len > MAX_BODY || !encode_head(method, host, port, target, fields, body.len, out, advertise_codings, persistent, cleartext, trusted_host) { return false; }
+          trusted_host: bool = false, trusted_target: bool = false) -> bool {
+    if body.len > MAX_BODY || !encode_head(method, host, port, target, fields, body.len, out, advertise_codings, persistent, cleartext, trusted_host, trusted_target) { return false; }
     out.append(body);
     return true;
 }
@@ -237,10 +237,11 @@ fn encode(method: const u8[:], host: const u8[:], port: i64, target: const u8[:]
 fn encode_head(method: const u8[:], host: const u8[:], port: i64, target: const u8[:],
                fields: const u8[:], size: i64, out: u8[>..]&,
                advertise_codings: bool = false, persistent: bool = false, cleartext: bool = false,
-               trusted_host: bool = false) -> bool {
-    if method != "GET" && method != "HEAD" && method != "POST" { return false; }
-    if (persistent && cleartext) || (!trusted_host && !request_host(host,cleartext)) || port < 1 || port > 65535 || !valid_target(target) ||
-       !valid_fields(fields) || size < 0 || size > MAX_STREAM || (method != "POST" && size != 0) { return false; }
+               trusted_host: bool = false, trusted_target: bool = false) -> bool {
+    let post = method == "POST";
+    if !post && method != "GET" && method != "HEAD" { return false; }
+    if (persistent && cleartext) || (!trusted_host && !request_host(host,cleartext)) || port < 1 || port > 65535 || (!trusted_target && !valid_target(target)) ||
+       !valid_fields(fields) || size < 0 || size > MAX_STREAM || (!post && size != 0) { return false; }
     out.append(method);
     out.push(' ');
     out.append(target);
@@ -256,7 +257,7 @@ fn encode_head(method: const u8[:], host: const u8[:], port: i64, target: const 
         else { out.append("\r\nConnection: close\r\nAccept-Encoding: identity\r\n"); }
     }
     if fields.len > 0 { out.append(fields); }
-    if method == "POST" {
+    if post {
         out.append("Content-Length: ");
         append_int(out, size);
         out.append("\r\n\r\n");
@@ -467,7 +468,11 @@ fn feed_capture(d: Decoder&, data: const u8[:], wire: u8[>..]&, capture: bool) -
         let line_room = MAX_LINE - d.line.len;
         if cap > line_room + 1 { cap = line_room + 1; }
         let limit = start + cap;
-        while i < limit && data[i] != '\r' && data[i] != '\n' { i += 1; }
+        while i < limit {
+            let b = data[i];
+            if b <= '\r' && (b == '\r' || b == '\n') { break; }
+            i += 1;
+        }
         let span = i - start;
         if d.line.len == 0 && i + 1 < data.len && data[i] == '\r' && data[i + 1] == '\n' {
             if span > MAX_LINE || d.meta + span + 2 > MAX_META { d.phase = FAILED; break; }

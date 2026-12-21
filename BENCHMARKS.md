@@ -1,5 +1,27 @@
 # Local HTTPS measurements
 
+## B46 current-toolchain three-arm qualification
+
+[The `goosew v2026.6-13 / wtime-aot v0.18.21` three-arm trial](docs/benchmarks/b46/README.md)
+(against immutable control `339768f` with synchronized `goose-linux 3e88021`
+and `goose-codecs 54c7e45`, plus Debian `libcurl 8.14.1 / OpenSSL 3.5.10`)
+passed `tests/dd/b17.py --gate` in **all four workloads (4/4)** on bare-metal
+CPU 0 while preserving full B19 CA file + EOF verification on every dispatch:
+release wall p50/p95 ratios vs stock were **0.700×/0.695×** (`3 B fresh`, 6/6,
+`0.8520 / 0.8675 ms`), **0.929×/0.933×** (`3 B reused`, 6/6, `0.1105 / 0.1175 ms`),
+**0.696×/0.693×** (`64 KiB fresh`, 6/6, `0.9405 / 0.9605 ms`), and
+**0.802×/0.807×** (`64 KiB reused`, 6/6, `0.1930 / 0.2045 ms`), beating `339768f`
+in every release cell (`0.964×–0.995×` p50, `0.963×–0.996×` p95), clearing the
+fast regression guard (`0.912×–0.991×` p50, `0.911×–0.989×` p95), and cutting
+peak worker RSS to `5.6–5.8 MiB` (vs `14.8–15.1 MiB` stock). Three quiet-host
+repeatability trials on identical binaries (`Q1–Q3`) beat stock in all 16/16
+cells (**96/96** paired wins vs stock across Archived + Q1–Q3; fast guard clear
+in all trials), with `Q1` and `Q2` passing `b17.py --gate` **4/4** and `Q3`
+clearing all four stock thresholds while reused-cell release/control p95
+measured `1.004×` (`3 B reused`, `+0.5 µs`) and `1.005×` (`64 KiB reused`,
+`+1.0 µs`). Independent review in [SECURITY_REVIEW.md](SECURITY_REVIEW.md)
+remains open before changing production defaults.
+
 ## B45 current-toolchain three-arm qualification
 
 [The current-toolchain three-arm trial](docs/benchmarks/b45/README.md)
