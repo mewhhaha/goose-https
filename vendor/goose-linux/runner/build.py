@@ -15,15 +15,15 @@ ROOT = Path(__file__).resolve().parent
 OUT = Path(os.getenv("BUILD_OUT", ROOT / "build")).resolve()
 OPT = os.getenv("GOOSE_OPT", "-O2")
 GOOSE = "goose-to-wasm-v2026.6-13-linux-x64"
-REV = "e1b9931ede782f70a7f6e3852e88a7622cad3455"
+REV = "e0710a5df3e35133c28662814d7b3da633f09bfd"
 ARCHIVES = [
     (f"https://github.com/mewhhaha/goose-to-wasm/releases/download/v2026.6-13/{GOOSE}.tar.gz",
      "45a83e203fb17405bcb92fba7d3a70066d9185286fd5cd20a0077dd0d89ac7b2"),
-    ("https://github.com/mewhhaha/wtime/releases/download/v0.18.28/"
-     "wtime-aot-v0.18.28-x86_64-unknown-linux-gnu.tar.gz",
-     "2268bc231bd9d533cbc9d847989a634e01f35b783f7be395add390feeb71ffff"),
+    ("https://github.com/mewhhaha/wtime/releases/download/v0.18.32/"
+     "wtime-aot-v0.18.32-x86_64-unknown-linux-gnu.tar.gz",
+     "1caf2d09878c49c7f7d00b7786c8af81a05b22e1f743ba4a0763b56e5262b4e6"),
     (f"https://codeload.github.com/mewhhaha/wtime/tar.gz/{REV}",
-     "d7448a71f1209d514aabe76e2a197cf50c91a50bad9f9f3507b4f973087a2605"),
+     "1f6ec46d3152aa3e03046204037009ae9d1467c53fc395e91ada998478aceadf"),
 ]
 
 
@@ -130,11 +130,17 @@ def install_runner_bindings(wtime_root):
         or ("FAST_DISP_SLOT" in tables and "FAST_DISP_SLOT: i32 = 960;" not in tables) \
         or any(f"= {s};" in host or f"= {s};" in tables for s in ("952", "968", "976", "984", "992", "1000", "1008", "1016")):
         raise SystemExit("unexpected private context layout")
+    if "HW_CAPS_SLOT" in asm_src and "HW_CAPS_SLOT: i32 = 48;" not in asm_src:
+        raise SystemExit("unexpected HW_CAPS_SLOT layout")
     if "MEM0_LEN_SLOT" in asm_src:
         if "MEM0_LEN_SLOT: i32 = 968;" not in asm_src or "a.free_r13_r14 =" not in cg_src:
             raise SystemExit("unexpected MEM0_LEN_SLOT layout")
         free_stmt = cg_src.split("a.free_r13_r14 =", 1)[1].split(";", 1)[0]
-        if "!needs_sup" not in free_stmt or "wtype::IndexType.I32" not in free_stmt:
+        nosup_ok = "!needs_sup" in free_stmt
+        if not nosup_ok and "can_free_r14_nosup" in free_stmt and "let can_free_r14_nosup =" in cg_src:
+            nosup_stmt = cg_src.split("let can_free_r14_nosup =", 1)[1].split(";", 1)[0]
+            nosup_ok = "!needs_sup" in nosup_stmt
+        if not nosup_ok or "wtype::IndexType.I32" not in free_stmt:
             raise SystemExit("unexpected free_r13_r14 eligibility for MEM0_LEN_SLOT=968")
     # Match the same signature at admission, support selection and binding.
     cg_edits = [

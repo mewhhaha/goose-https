@@ -4,7 +4,7 @@
 
 Retained as the historical quiet-host qualification for `goosew v2026.6-13 /
 wtime-aot v0.18.25`; the pinned toolchain in `scripts/toolchain.sh` is now
-`wtime-aot v0.18.28` pending a fresh quiet-host matched three-arm qualification.
+`wtime-aot v0.18.32` pending a fresh quiet-host matched three-arm qualification.
 
 [The `goosew v2026.6-13 / wtime-aot v0.18.25` three-arm trial](docs/benchmarks/b47/README.md)
 (comparing the candidate with synchronized `goose-linux 9ff3f03` and

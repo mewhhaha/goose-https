@@ -1,11 +1,11 @@
-CI snapshot of [goose-linux](https://github.com/mewhhaha/goose-linux/tree/1187e38b23aaac83826eceb03b8b6fac79db5ff7/src/linux).
+CI snapshot of [goose-linux](https://github.com/mewhhaha/goose-linux/tree/4f30dfcef9d7d3fa92774de50e4930f25285f82a/src/linux).
 Keep this checkout clean. No cross-repo credentials are needed. Refresh
 the nine unchanged modules together from one reviewed revision, update
 this pin and regenerate `sha256sum linux/*.goose > SHA256SUMS` here.
 Do not maintain a fork. Run the DD tests in both profiles before updating.
 The MIT notice covers wtime's embedded support.
 
-The separate `runner/` snapshot pins [goose-linux runner](https://github.com/mewhhaha/goose-linux/tree/1187e38b23aaac83826eceb03b8b6fac79db5ff7)
+The separate `runner/` snapshot pins [goose-linux runner](https://github.com/mewhhaha/goose-linux/tree/4f30dfcef9d7d3fa92774de50e4930f25285f82a)
 for the P3, DD queue and server tests. Keep its `build.py` and all eleven files
 under `support/` unchanged, with their own SHA256SUMS. The helper installs
 L9, L13, L15 and L21 bindings into a disposable wtime tree. Only call

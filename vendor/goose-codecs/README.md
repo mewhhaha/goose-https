@@ -1,4 +1,4 @@
-CI snapshot of [goose-codecs e050cf1](https://github.com/mewhhaha/goose-codecs/tree/e050cf1b21bf45d662b710b7087d6dda0ec269f1).
+CI snapshot of [goose-codecs 99b9015](https://github.com/mewhhaha/goose-codecs/tree/99b901552341e62612494dce2fb2e40e7b74e5e2).
 Never edit the implementation here.
 
 Copy the modules listed in SHA256SUMS directly from `src/codecs`, including
