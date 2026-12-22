@@ -184,13 +184,13 @@ def stage(build, *, reparse, borrow=False, public_verify=False, driver_costs=Fal
                         ("state = https::start_pool(", "start"),
                         ("var content = coding::Content", "content_setup")],
         "https": [("tls::client_start(", "hello"),
-                  ("let phase = http1::feed_capture(", "http_feed"),
+                  ("let phase = http1::feed_into(", "http_feed"),
                   ("tls::client_config_reuse(", "roots")],
         "worker_tcp": [("let fd = if reused", "connect"),
                        ("let count = linuxabi::socket(linuxabi::POLL,", "poll"),
                        ("let n = linux::write(", "io"),
                        ("let n = linux::read(", "io"),
-                       ("https::feed(", "feed")],
+                       ("https::feed_into(", "feed")],
         "pool": [("fn pool_issuers(", "issuer_scan")],
         "verify": [("let leaf, e = parse(leaf_der);", "leaf"),
                    ("let root = pool_cert(roots, ri);", "issuer"),
@@ -213,8 +213,8 @@ def stage(build, *, reparse, borrow=False, public_verify=False, driver_costs=Fal
                    ("let ok = if k.suite.aead == AEAD_AES_GCM {", "open_aead"),
                    ("dst.append(rec[5..rec.len - 16]);", "record_copy_into"),
                    ("out.append(rec[5..rec.len - 16]);", "record_copy")],
-        "http1": [("d.body.append(data[i..]);", "body_copy_all"),
-                  ("d.body.append(data[i..i + n]);", "body_copy")],
+        "http1": [("if direct && !d.encoded { sink.append(data[i..]); }", "body_copy_all"),
+                  ("if direct && !d.encoded { sink.append(data[i..i + n]); }", "body_copy")],
     }
     if driver_costs:
         markers["trust"].extend([

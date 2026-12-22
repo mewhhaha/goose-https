@@ -149,8 +149,8 @@ fn start_cleartext(c: https::Client&, host: const u8[:], port: i64, method: cons
 
 // Flush pending bytes, including terminal alerts, and read at most once.
 // Return (success, received). A terminal write or EOF has no new body.
-fn advance(lease: Lease&, fd: i64, cancel: i64, deadline: i64, tick: i64&, c: https::Client&,
-           out: u8[>..]&, error: u8[>..]&) -> bool, bool {
+fn advance(lease: Lease&, body: coding::Content&, fd: i64, cancel: i64, deadline: i64, tick: i64&,
+           c: https::Client&, out: u8[>..]&, error: u8[>..]&) -> bool, bool {
     loop {
         var sent: i64 = 0;
         while sent < out.len {
@@ -185,7 +185,7 @@ fn advance(lease: Lease&, fd: i64, cancel: i64, deadline: i64, tick: i64&, c: ht
             if phase == http1::DONE { c.state = https::COMPLETE; }
         } else {
             if n <= 0 { https::stop(c, false); return true, false; }
-            https::feed(c, lease.rx_buf[..n], out);
+            https::feed_into(c, lease.rx_buf[..n], out, body.plain, !c.streaming);
         }
         return true, true;
     }
@@ -201,7 +201,7 @@ fn receive<T>(reader: T&, lease: Lease&, body: coding::Content&, fd: i64, cancel
             coding::abort_reader(reader);
             return false;
         }
-        let ok, received = advance(lease, fd, cancel, deadline, tick, c, out, error);
+        let ok, received = advance(lease, body, fd, cancel, deadline, tick, c, out, error);
         if !ok { coding::abort_reader(reader); return false; }
         if !received { return true; }
     }
@@ -216,7 +216,7 @@ fn pump(lease: Lease&, reused: bool, body: coding::Content&, fd: i64, cancel: i6
     let want_rx: i64 = if c.streaming { 18437 } else { 73728 };
     if lease.rx_buf.len != want_rx { lease.rx_buf.resize(want_rx, 0); }
     loop {
-        let ok, received = advance(lease, fd, cancel, deadline, tick, c, out, error);
+        let ok, received = advance(lease, body, fd, cancel, deadline, tick, c, out, error);
         if !received { return ok; }
         if c.state >= 0 && c.response.phase >= http1::FIXED { break; }
     }
@@ -298,5 +298,6 @@ fn exchange_until(lease: Lease&, body: coding::Content&, c: https::Client&, out:
         else { lease.observed = completed; }
     }
     if !ok { body.plain.clear(); https::stop(c, true); }
+    else if !c.streaming && c.state != https::COMPLETE { body.plain.clear(); }
     return ok;
 }

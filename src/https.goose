@@ -204,6 +204,11 @@ fn consume(c: Client&) {
 }
 
 fn feed(c: Client&, input: const u8[:], out: u8[>..]&) -> i64 {
+    var unused: u8[>..] = [];
+    return feed_into(c, input, out, unused, false);
+}
+
+fn feed_into(c: Client&, input: const u8[:], out: u8[>..]&, sink: u8[>..]&, direct: bool) -> i64 {
     if !active(c) { return c.state; }
     if c.streaming && (input.len > MAX_BATCH || c.response.body.len > 0) {
         return finish(c, STREAM_ERROR, out);
@@ -220,7 +225,7 @@ fn feed(c: Client&, input: const u8[:], out: u8[>..]&) -> i64 {
             c.state = if c.upload_left > 0 { UPLOADING } else { READING };
         }
     } else {
-        let phase = http1::feed_capture(c.response, c.app_buf[..], c.wire_head, c.capture_head);
+        let phase = http1::feed_into(c.response, c.app_buf[..], c.wire_head, c.capture_head, sink, direct && !c.streaming);
         if c.state == UPLOADING && c.response.status >= 200 { c.state = READING; }
         if phase == http1::FAILED { return finish(c, BAD_RESPONSE, out); }
         if phase == http1::DONE {

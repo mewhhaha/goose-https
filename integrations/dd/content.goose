@@ -65,7 +65,7 @@ struct Identity {}
 // Streaming consumes parser chunks on credit. Atomic replies accumulate
 // in DD, while the parser keeps its own byte total.
 fn consume(reader: Identity&, state: Content&, c: https::Client&, cancel: i64, deadline: i64, error: u8[>..]&) -> bool {
-    if !c.streaming {
+    if !c.streaming && c.response.body.len > 0 {
         state.plain.append(c.response.body[..]);
         c.response.body.clear();
     }

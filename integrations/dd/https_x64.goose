@@ -1434,23 +1434,25 @@ fn dd_fast_dd_gcm_crypt(a: X64Asm&, fail: i64) {
     dd_emit_ghash_slice(a, false);
     x64_movdqu_mr(a, RBP, 48, 0);       // save Y after AAD
 
-    // 2. Precompute H1..H8 at [RBP+160..272] and Hk_xor at [RBP+288..400].
-    x64_movdqu_mr(a, RBP, 160, 13);     // H1
+    // 2. Precompute H1..H8 directly into xmm0..xmm7 (saving H1 at [RBP+160] for tail)
+    // and Hk_xor at [RBP+288..400]. dd_emit_ghash_mul1 uses xmm8..xmm11 as temps.
+    x64_sse_op(a, 0x66, 0x6f, 0, 13);   // xmm0 = H1
+    x64_movdqu_mr(a, RBP, 160, 13);     // [RBP+160] = H1 for ghash8_done
+    x64_pshufd(a, 8, 13, 0x4e);
+    x64_sse_op(a, 0x66, 0xef, 8, 13);
+    x64_movdqu_mr(a, RBP, 288, 8);      // [RBP+288] = H1_xor
     x64_sse_op(a, 0x66, 0x6f, 12, 13);  // xmm12 = cur H_k
     for k in 1..8 {
-        dd_emit_ghash_mul1(a, 12, 13, 14, 1, 2, 3, 4);
-        x64_movdqu_mr(a, RBP, 160 + (k as i32) * 16, 12);
-    }
-    for k in 8 {
-        x64_movdqu_rm(a, 1, RBP, 160 + (k as i32) * 16);
-        x64_pshufd(a, 2, 1, 0x4e);
-        x64_sse_op(a, 0x66, 0xef, 2, 1);
-        x64_movdqu_mr(a, RBP, 288 + (k as i32) * 16, 2);
+        dd_emit_ghash_mul1(a, 12, 13, 14, 8, 9, 10, 11);
+        x64_sse_op(a, 0x66, 0x6f, k as! u8, 12);
+        x64_pshufd(a, 8, 12, 0x4e);
+        x64_sse_op(a, 0x66, 0xef, 8, 12);
+        x64_movdqu_mr(a, RBP, 288 + (k as i32) * 16, 8);
     }
 
     // 3. Pass 1 (read-only over ciphertext): 8-way aggregated Karatsuba GHASH.
-    // Keep H1..H8 resident in xmm0..xmm7 for zero per-block H_k stack loads.
-    for k in 8 { x64_movdqu_rm(a, k as! u8, RBP, 160 + (k as i32) * 16); }
+    // H1..H8 stay resident in xmm0..xmm7. Process k=7..1 (independent of Y)
+    // before mixing Y into k=0 so the previous Montgomery reduction overlaps.
     x64_mov_rm(a, true, RSI, RBP, 96);  // data_ptr
     x64_mov_rm(a, true, RCX, RBP, 104); // data_len
     x64_movdqu_rm(a, 13, RBP, 48);      // xmm13 = Y
@@ -1464,27 +1466,39 @@ fn dd_fast_dd_gcm_crypt(a: X64Asm&, fail: i64) {
     x64_bind(a, ghash8_avx_loop);
     x64_cmp_ri(a, true, RCX, 128);
     x64_jcc(a, CC_B, ghash8_done);
-    for k in 8 {
-        let h_reg = (7 - k) as! u8;
-        let hx_off = 288 + ((7 - k) as i32) * 16;
+    for step in 8 {
+        let k = 7 - step;
+        let h_reg = step as! u8;        // k=7 -> H1 (xmm0), ..., k=0 -> H8 (xmm7)
+        let hx_off = 288 + (step as i32) * 16;
         dd_vex_rm(a, false, 1, 2, 0x6f, 14, 0, RSI, (k as i32) * 16);
         dd_vex_rr(a, false, 2, 1, 0x00, 14, 14, 15);     // vpshufb xmm14, xmm14, xmm15
-        if k == 0 {
-            dd_vex_rr(a, false, 1, 1, 0xef, 14, 14, 13);
+        if step == 0 {
             dd_vex_rr_imm(a, false, 3, 1, 0x44, 9, 14, h_reg, 0x00);
             dd_vex_rr_imm(a, false, 3, 1, 0x44, 10, 14, h_reg, 0x11);
             dd_vex_rr_imm(a, false, 1, 1, 0x70, 11, 0, 14, 0x4e);
             dd_vex_rr(a, false, 1, 1, 0xef, 11, 11, 14);
             dd_vex_rm_imm(a, false, 3, 1, 0x44, 11, 11, RBP, hx_off, 0x00);
-        } else {
+        } else if step < 7 {
+            // Preserve xmm13 (running Y) until k == 0 (step == 7).
             dd_vex_rr_imm(a, false, 3, 1, 0x44, 12, 14, h_reg, 0x00);
-            dd_vex_rr_imm(a, false, 3, 1, 0x44, 13, 14, h_reg, 0x11);
-            dd_vex_rr_imm(a, false, 1, 1, 0x70, 8, 0, 14, 0x4e);
-            dd_vex_rr(a, false, 1, 1, 0xef, 8, 8, 14);
-            dd_vex_rm_imm(a, false, 3, 1, 0x44, 8, 8, RBP, hx_off, 0x00);
+            dd_vex_rr_imm(a, false, 3, 1, 0x44, 8, 14, h_reg, 0x11);
             dd_vex_rr(a, false, 1, 1, 0xef, 9, 9, 12);
-            dd_vex_rr(a, false, 1, 1, 0xef, 10, 10, 13);
-            dd_vex_rr(a, false, 1, 1, 0xef, 11, 11, 8);
+            dd_vex_rr(a, false, 1, 1, 0xef, 10, 10, 8);
+            dd_vex_rr_imm(a, false, 1, 1, 0x70, 12, 0, 14, 0x4e);
+            dd_vex_rr(a, false, 1, 1, 0xef, 12, 12, 14);
+            dd_vex_rm_imm(a, false, 3, 1, 0x44, 12, 12, RBP, hx_off, 0x00);
+            dd_vex_rr(a, false, 1, 1, 0xef, 11, 11, 12);
+        } else {
+            // k == 0: mix Y (xmm13) into C0 last, freeing xmm13 for parallel mid term.
+            dd_vex_rr(a, false, 1, 1, 0xef, 14, 14, 13);
+            dd_vex_rr_imm(a, false, 3, 1, 0x44, 12, 14, h_reg, 0x00);
+            dd_vex_rr_imm(a, false, 3, 1, 0x44, 8, 14, h_reg, 0x11);
+            dd_vex_rr_imm(a, false, 1, 1, 0x70, 13, 0, 14, 0x4e);
+            dd_vex_rr(a, false, 1, 1, 0xef, 13, 13, 14);
+            dd_vex_rm_imm(a, false, 3, 1, 0x44, 13, 13, RBP, hx_off, 0x00);
+            dd_vex_rr(a, false, 1, 1, 0xef, 9, 9, 12);
+            dd_vex_rr(a, false, 1, 1, 0xef, 10, 10, 8);
+            dd_vex_rr(a, false, 1, 1, 0xef, 11, 11, 13);
         }
     }
     // Karatsuba combine + 2-step Montgomery reduction -> Y (xmm13).
@@ -1509,13 +1523,13 @@ fn dd_fast_dd_gcm_crypt(a: X64Asm&, fail: i64) {
     x64_bind(a, ghash8_loop);
     x64_cmp_ri(a, true, RCX, 128);
     x64_jcc(a, CC_B, ghash8_done);
-    for k in 8 {
-        let h_reg = (7 - k) as! u8;
-        let hx_off = 288 + ((7 - k) as i32) * 16;
+    for step in 8 {
+        let k = 7 - step;
+        let h_reg = step as! u8;
+        let hx_off = 288 + (step as i32) * 16;
         x64_movdqu_rm(a, 14, RSI, (k as i32) * 16);
         x64_sse38_op(a, 0x00, 14, 15);
-        if k == 0 {
-            x64_sse_op(a, 0x66, 0xef, 14, 13);           // Y ^ C0
+        if step == 0 {
             x64_sse_op(a, 0x66, 0x6f, 9, 14);
             x64_sse3a_op_imm(a, 0x44, 9, h_reg, 0x00);   // lo
             x64_sse_op(a, 0x66, 0x6f, 10, 14);
@@ -1525,12 +1539,13 @@ fn dd_fast_dd_gcm_crypt(a: X64Asm&, fail: i64) {
             x64_movdqu_rm(a, 12, RBP, hx_off);
             x64_sse3a_op_imm(a, 0x44, 11, 12, 0x00);     // mid
         } else {
+            if step == 7 { x64_sse_op(a, 0x66, 0xef, 14, 13); } // C0 ^ Y
             x64_sse_op(a, 0x66, 0x6f, 12, 14);
             x64_sse3a_op_imm(a, 0x44, 12, h_reg, 0x00);
             x64_sse_op(a, 0x66, 0xef, 9, 12);            // lo ^=
-            x64_sse_op(a, 0x66, 0x6f, 13, 14);
-            x64_sse3a_op_imm(a, 0x44, 13, h_reg, 0x11);
-            x64_sse_op(a, 0x66, 0xef, 10, 13);           // hi ^=
+            x64_sse_op(a, 0x66, 0x6f, 8, 14);
+            x64_sse3a_op_imm(a, 0x44, 8, h_reg, 0x11);
+            x64_sse_op(a, 0x66, 0xef, 10, 8);            // hi ^=
             x64_pshufd(a, 8, 14, 0x4e);
             x64_sse_op(a, 0x66, 0xef, 8, 14);
             x64_movdqu_rm(a, 12, RBP, hx_off);

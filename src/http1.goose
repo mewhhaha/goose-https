@@ -304,6 +304,7 @@ struct Decoder {
     remaining: i64 = -1,
     chunked: bool = false,
     retire: bool = false,
+    encoded: bool = false,
     // Independent of the pending body buffer, which a streaming host drains.
     received: i64 = 0,
     limit: i64 = MAX_BODY,
@@ -323,6 +324,7 @@ fn reset(d: Decoder&) {
     d.remaining = -1;
     d.chunked = false;
     d.retire = false;
+    d.encoded = false;
     d.received = 0;
     d.limit = MAX_BODY;
     d.body.clear();
@@ -361,6 +363,7 @@ fn finish_fields(d: Decoder&) -> bool {
         if code == 101 || d.remaining >= 0 || d.chunked { return false; }
         if code < 200 {
             d.retire = true;
+            d.encoded = false;
             d.headers.clear();
             d.phase = STATUS;
         } else { d.phase = DONE; }
@@ -400,7 +403,8 @@ fn parse_line(d: Decoder&, line: const u8[:], crlf: const u8[:] = "") -> bool {
                 if d.remaining < 0 { return false; }
             }
         } else if n == 16 {
-            if same(name, "proxy-connection") || same(name, "content-encoding") { d.retire = true; }
+            if same(name, "proxy-connection") { d.retire = true; }
+            else if same(name, "content-encoding") { d.retire = true; d.encoded = true; }
         } else if n == 17 {
             if same(name, "transfer-encoding") {
                 if d.http10 || d.chunked || d.remaining >= 0 || !same(trim_ows(line[k + 1..]), "chunked") { return false; }
@@ -430,18 +434,26 @@ fn feed(d: Decoder&, data: const u8[:]) -> i64 {
 // This opt-in metadata sink shares the parser's total budget. It retains
 // status lines and informational blocks, never body or chunk framing.
 fn feed_capture(d: Decoder&, data: const u8[:], wire: u8[>..]&, capture: bool) -> i64 {
+    var unused: u8[>..] = [];
+    return feed_into(d, data, wire, capture, unused, false);
+}
+
+// Same framing and bounds as feed_capture; when `direct` is true and no
+// Content-Encoding header appeared, append identity body bytes directly into
+// `sink` without buffering a duplicate copy in `d.body`.
+fn feed_into(d: Decoder&, data: const u8[:], wire: u8[>..]&, capture: bool, sink: u8[>..]&, direct: bool) -> i64 {
     var i: i64 = 0;
     while i < data.len {
         if d.phase == FAILED || d.phase == DONE { d.phase = FAILED; break; }
         if d.phase == UNTIL_EOF {
             if data.len-i > d.limit-d.received { d.phase = FAILED; break; }
-            d.body.append(data[i..]);
+            if direct && !d.encoded { sink.append(data[i..]); } else { d.body.append(data[i..]); }
             d.received += data.len-i;
             break;
         }
         if d.phase == FIXED || d.phase == CHUNK {
             let n = min(d.remaining, data.len - i);
-            d.body.append(data[i..i + n]);
+            if direct && !d.encoded { sink.append(data[i..i + n]); } else { d.body.append(data[i..i + n]); }
             i += n;
             d.remaining -= n;
             d.received += n;

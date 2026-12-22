@@ -119,8 +119,9 @@ fn attempt(req: const Request&, method: const u8[:], url: const u8[:], body: con
     // local to this exchange, including on persistent connections.
     assert(res.body.len == 0);
     var content = coding::Content { plain:res.body, .. };
-    if !ddhost::drive(lease, content, c, scratch_out, req.timeout_ms, req.cancel_slot, res.error) { return false; }
+    if !ddhost::drive(lease, content, c, scratch_out, req.timeout_ms, req.cancel_slot, res.error) { res.body.clear(); return false; }
     if c.state != https::COMPLETE {
+        res.body.clear();
         if c.state == https::TLS_ERROR { res.error.append("TLS verification or handshake failed"); }
         else if c.state == https::TRUNCATED { res.error.append("incomplete response"); }
         else { res.error.append("invalid or unsupported exchange"); }
