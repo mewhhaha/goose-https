@@ -48,7 +48,8 @@ fn same(a: const Head&, b: const Head&) -> bool {
 }
 
 // A deliberately small subset of DD rules. No wildcard and no DNS
-// suffixes. Check even the entries outside this invocation's realm.
+// suffixes. Require canonical lowercase hostnames and unique host:port lines.
+// Check even the entries outside this invocation's realm.
 fn allowed_rules(rules: const u8[:]) -> bool {
     if rules.len == 0 || rules.len > 4096 { return false; }
     var pos = 0;
@@ -58,6 +59,16 @@ fn allowed_rules(rules: const u8[:]) -> bool {
         if colon <= pos || end <= colon + 1 || rules[colon+1] == '0' ||
            !http1::valid_host(rules[pos..colon]) ||
            http1::length(rules[colon+1..end], 10, 65535) <= 0 { return false; }
+        for c in rules[pos..colon] {
+            if c >= 'A' && c <= 'Z' { return false; }
+        }
+        let line = rules[pos..end];
+        var prev = 0;
+        while prev < pos {
+            let pend = find_byte(rules, '\n', prev);
+            if rules[prev..pend] == line { return false; }
+            prev = pend + 1;
+        }
         pos = end + 1;
     }
     return true;
@@ -161,6 +172,8 @@ fn load(s: trustsource::Snapshot&, key: u8[>..]&, verified: Verified&,
     return validate(s, key, verified, bytes[..], signer, owner);
 }
 
+// Validate an artifact without mutating s/key/verified on failure; callers
+// reusing state across epochs must call refresh() or pass fresh locals.
 fn validate(s: trustsource::Snapshot&, key: u8[>..]&, verified: Verified&,
             bytes: const u8[:], signer: const u8[:], owner: const Owner&) -> bool {
     if bytes.len < 2 || bytes.len > trustsource::MAX_PEM || signer.len != 65 || signer[0] != 4 ||

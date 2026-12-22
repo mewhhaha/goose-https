@@ -1256,8 +1256,16 @@ fn dd_fast_dd_gcm_init(a: X64Asm&, fail: i64) {
     x64_sse_op(a, 0x66, 0xef, 0, 0);
     dd_emit_aes_block(a, 0, 5);
     x64_movdqu_mr(a, R10, 0, 0);
-    // Zeroize all used XMM registers before returning.
+    // Zeroize all used XMM registers and volatile GPRs before returning.
     for r in 6 { x64_sse_op(a, 0x66, 0xef, r as! u8, r as! u8); }
+    x64_xor_rr(a, false, RCX, RCX);
+    x64_xor_rr(a, false, RDX, RDX);
+    x64_xor_rr(a, false, RSI, RSI);
+    x64_xor_rr(a, false, RDI, RDI);
+    x64_xor_rr(a, false, R8, R8);
+    x64_xor_rr(a, false, R9, R9);
+    x64_xor_rr(a, false, R10, R10);
+    x64_xor_rr(a, false, R11, R11);
     x64_mov_ri32(a, RAX, 1);
     host_return(a, 6, true);
 
@@ -1373,19 +1381,12 @@ fn dd_fast_dd_gcm_crypt(a: X64Asm&, fail: i64) {
     x64_mov_rm(a, true, RAX, RBP, 480);                                x64_mov_mr(a, true, RBP, 152, RAX); // tag_len
 
     let dec_small = x64_new_label(a);
-    let stitch8_loop = x64_new_label(a);
-    let stitch8_avx_loop = x64_new_label(a);
-    let stitch8_avx_256 = x64_new_label(a);
-    let stitch8_avx_extra = x64_new_label(a);
-    let stitch8_avx_last = x64_new_label(a);
-    let stitch8_extra = x64_new_label(a);
-    let stitch8_last = x64_new_label(a);
-    let stitch8_done = x64_new_label(a);
-    let stitch_cmp_loop = x64_new_label(a);
-    let stitch_dec_bad = x64_new_label(a);
-    let stitch_tail_done = x64_new_label(a);
+    let ghash8_loop = x64_new_label(a);
+    let ghash8_avx_loop = x64_new_label(a);
+    let ghash8_done = x64_new_label(a);
+    let ghash8_cmp_loop = x64_new_label(a);
+    let ghash8_dec_bad = x64_new_label(a);
     let finish_ret_stitch = x64_new_label(a);
-    let ctr1_entry = x64_new_label(a);
 
     // Check encrypt bit (flags & 1): 1=encrypt, 0=decrypt.
     x64_test_ri(a, false, RDX, 1);
@@ -1399,9 +1400,11 @@ fn dd_fast_dd_gcm_crypt(a: X64Asm&, fail: i64) {
     x64_mov_ri32(a, RAX, 1);
     x64_jmp(a, finish_ret);
 
-    // DECRYPT: for records >= 256 bytes, run single-pass stitched 8-way AES-NI +
-    // 8-way aggregated Karatsuba PCLMULQDQ, then CT-verify tag and zero all of
-    // data_ptr[0..data_len] on auth failure.
+    // DECRYPT: strictly verify-before-decrypt (DD_ABI.md#d31-bounded-webcrypto-provider).
+    // For records >= 256 bytes, run 8-way aggregated Karatsuba PCLMULQDQ GHASH
+    // over ciphertext without touching data_ptr, CT-verify the tag, and ONLY on
+    // authentication success decrypt in place via sub_ctr. On auth failure zero
+    // data_ptr[0..data_len] without ever producing unauthenticated plaintext.
     x64_bind(a, do_decrypt);
     x64_mov_rm(a, true, RCX, RBP, 104); // data_len
     x64_cmp_ri(a, true, RCX, 256);
@@ -1445,48 +1448,27 @@ fn dd_fast_dd_gcm_crypt(a: X64Asm&, fail: i64) {
         x64_movdqu_mr(a, RBP, 288 + (k as i32) * 16, 2);
     }
 
-    // 3. Stitched 8-block (128B) AES-NI CTR + 8-way aggregated Karatsuba GHASH.
+    // 3. Pass 1 (read-only over ciphertext): 8-way aggregated Karatsuba GHASH.
     x64_mov_rm(a, true, RSI, RBP, 96);  // data_ptr
     x64_mov_rm(a, true, RCX, RBP, 104); // data_len
-    x64_mov_rm(a, true, RAX, RBP, 136); // j0_ptr
-    x64_movdqu_rm(a, 8, RAX, 0);        // xmm8 = J0
-    x64_movdqu_rip(a, 14, ro_ctr_swap);
-    x64_movdqu_rip(a, 15, ro_inc1);
-    x64_sse38_op(a, 0x00, 8, 14);       // LE counter
-    x64_sse_op(a, 0x66, 0xfe, 8, 15);   // ctr = J0 + 1
     x64_movdqu_rm(a, 13, RBP, 48);      // xmm13 = Y
+    x64_movdqu_rip(a, 15, ro_bswap);    // xmm15 = bswap
 
-    // CPUID-gated 3-operand VEX 128-bit AVX stitched path (bit 5 of ctx[1008]).
+    // CPUID-gated 3-operand VEX 128-bit AVX GHASH path (bit 5 of ctx[1008]).
     x64_mov_rm(a, false, RAX, R15, 1008);
     x64_test_ri(a, false, RAX, 32);
-    x64_jcc(a, CC_E, stitch8_loop);
+    x64_jcc(a, CC_E, ghash8_loop);
 
-    x64_bind(a, stitch8_avx_loop);
+    x64_bind(a, ghash8_avx_loop);
     x64_cmp_ri(a, true, RCX, 128);
-    x64_jcc(a, CC_B, stitch8_done);
-
-    dd_vmovdqu_rip(a, 14, ro_ctr_swap);
-    dd_vmovdqu_rip(a, 15, ro_inc1);
-    for b in 8 {
-        let r = b as! u8;
-        dd_vex_rr(a, false, 2, 1, 0x00, r, 8, 14);       // vpshufb xmm_r, xmm8, xmm14
-        dd_vex_rr(a, false, 1, 1, 0xfe, 8, 8, 15);       // vpaddd xmm8, xmm8, xmm15
-    }
-    dd_vex_rm(a, false, 1, 2, 0x6f, 12, 0, R8, 0);       // vmovdqu xmm12, [r8]
-    for b in 8 { dd_vex_rr(a, false, 1, 1, 0xef, b as! u8, b as! u8, 12); }
-
-    dd_vmovdqu_rip(a, 15, ro_bswap);
+    x64_jcc(a, CC_B, ghash8_done);
     for k in 8 {
-        let rk_off = ((k + 1) as i32) * 16;
         let h_off = 160 + ((7 - k) as i32) * 16;
         let hx_off = 288 + ((7 - k) as i32) * 16;
-        dd_vex_rm(a, false, 1, 2, 0x6f, 12, 0, R8, rk_off);
-        for b in 4 { dd_vex_rr(a, false, 2, 1, 0xdc, b as! u8, b as! u8, 12); }
         dd_vex_rm(a, false, 1, 2, 0x6f, 14, 0, RSI, (k as i32) * 16);
         dd_vex_rr(a, false, 2, 1, 0x00, 14, 14, 15);     // vpshufb xmm14, xmm14, xmm15
-        if k == 0 { dd_vex_rr(a, false, 1, 1, 0xef, 14, 14, 13); }
-        for b in 4..8 { dd_vex_rr(a, false, 2, 1, 0xdc, b as! u8, b as! u8, 12); }
         if k == 0 {
+            dd_vex_rr(a, false, 1, 1, 0xef, 14, 14, 13);
             dd_vex_rm_imm(a, false, 3, 1, 0x44, 9, 14, RBP, h_off, 0x00);
             dd_vex_rm_imm(a, false, 3, 1, 0x44, 10, 14, RBP, h_off, 0x11);
             dd_vex_rr_imm(a, false, 1, 1, 0x70, 11, 0, 14, 0x4e);
@@ -1503,16 +1485,13 @@ fn dd_fast_dd_gcm_crypt(a: X64Asm&, fail: i64) {
             dd_vex_rr(a, false, 1, 1, 0xef, 11, 11, 13);
         }
     }
-    // Round 9 interleaved with Karatsuba combine + 2-step Montgomery reduction -> Y (xmm13).
-    dd_vex_rm(a, false, 1, 2, 0x6f, 12, 0, R8, 144);
-    for b in 4 { dd_vex_rr(a, false, 2, 1, 0xdc, b as! u8, b as! u8, 12); }
+    // Karatsuba combine + 2-step Montgomery reduction -> Y (xmm13).
     dd_vex_rr(a, false, 1, 1, 0xef, 11, 11, 9);
     dd_vex_rr(a, false, 1, 1, 0xef, 11, 11, 10);
     dd_vex_rr_imm(a, false, 1, 1, 0x73, 7, 14, 11, 8);   // vpslldq xmm14, xmm11, 8
     dd_vex_rr(a, false, 1, 1, 0xef, 9, 9, 14);           // x_lo
     dd_vex_rr_imm(a, false, 1, 1, 0x73, 3, 11, 11, 8);   // vpsrldq xmm11, xmm11, 8
     dd_vex_rr(a, false, 1, 1, 0xef, 10, 10, 11);         // x_hi
-    for b in 4..8 { dd_vex_rr(a, false, 2, 1, 0xdc, b as! u8, b as! u8, 12); }
     dd_vmovdqu_rip(a, 14, ro_poly);
     dd_vex_rr_imm(a, false, 3, 1, 0x44, 11, 9, 14, 0x10);
     dd_vex_rr_imm(a, false, 1, 1, 0x70, 9, 0, 9, 0x4e);
@@ -1521,84 +1500,20 @@ fn dd_fast_dd_gcm_crypt(a: X64Asm&, fail: i64) {
     dd_vex_rr_imm(a, false, 1, 1, 0x70, 9, 0, 9, 0x4e);
     dd_vex_rr(a, false, 1, 1, 0xef, 9, 9, 11);
     dd_vex_rr(a, false, 1, 1, 0xef, 13, 9, 10);          // xmm13 = new Y
-
-    // Fast unrolled AES-256 rounds 10..13 + last round 14, with AES-128/192 handled cleanly.
-    x64_cmp_ri(a, true, R9, 14);
-    x64_jcc(a, CC_E, stitch8_avx_256);
-    x64_cmp_ri(a, true, R9, 10);
-    x64_jcc(a, CC_E, stitch8_avx_last);
-    x64_lea_disp(a, RAX, R8, 160);
-    x64_lea_disp(a, RDX, R9, -10);
-    x64_bind(a, stitch8_avx_extra);
-    dd_vex_rm(a, false, 1, 2, 0x6f, 12, 0, RAX, 0);
-    for b in 8 { dd_vex_rr(a, false, 2, 1, 0xdc, b as! u8, b as! u8, 12); }
-    x64_add_ri(a, true, RAX, 16);
-    x64_sub_ri(a, true, RDX, 1);
-    x64_jcc(a, CC_NE, stitch8_avx_extra);
-    x64_jmp(a, stitch8_avx_last);
-
-    x64_bind(a, stitch8_avx_256);
-    for r_off in [160, 176, 192, 208] {
-        dd_vex_rm(a, false, 1, 2, 0x6f, 12, 0, R8, r_off as i32);
-        for b in 8 { dd_vex_rr(a, false, 2, 1, 0xdc, b as! u8, b as! u8, 12); }
-    }
-    dd_vex_rm(a, false, 1, 2, 0x6f, 12, 0, R8, 224);
-    for b in 8 { dd_vex_rr(a, false, 2, 1, 0xdd, b as! u8, b as! u8, 12); }
-    for b in 8 {
-        let r = b as! u8;
-        let disp = (b as i32) * 16;
-        dd_vex_rm(a, false, 1, 1, 0xef, r, r, RSI, disp); // vpxor xmm_r, xmm_r, [rsi+disp]
-        dd_vex_rm(a, false, 1, 2, 0x7f, r, 0, RSI, disp); // vmovdqu [rsi+disp], xmm_r
-    }
     x64_add_ri(a, true, RSI, 128);
     x64_sub_ri(a, true, RCX, 128);
-    x64_jmp(a, stitch8_avx_loop);
+    x64_jmp(a, ghash8_avx_loop);
 
-    x64_bind(a, stitch8_avx_last);
-    x64_mov_rr(a, true, RAX, R9);
-    x64_shift_imm(a, true, 4, RAX, 4);
-    x64_add_rr(a, true, RAX, R8);
-    dd_vex_rm(a, false, 1, 2, 0x6f, 12, 0, RAX, 0);
-    for b in 8 { dd_vex_rr(a, false, 2, 1, 0xdd, b as! u8, b as! u8, 12); }
-    for b in 8 {
-        let r = b as! u8;
-        let disp = (b as i32) * 16;
-        dd_vex_rm(a, false, 1, 1, 0xef, r, r, RSI, disp);
-        dd_vex_rm(a, false, 1, 2, 0x7f, r, 0, RSI, disp);
-    }
-    x64_add_ri(a, true, RSI, 128);
-    x64_sub_ri(a, true, RCX, 128);
-    x64_jmp(a, stitch8_avx_loop);
-
-    x64_bind(a, stitch8_loop);
+    x64_bind(a, ghash8_loop);
     x64_cmp_ri(a, true, RCX, 128);
-    x64_jcc(a, CC_B, stitch8_done);
-
-    // Prepare 8 counter blocks in xmm0..xmm7 and apply rk[0].
-    x64_movdqu_rip(a, 14, ro_ctr_swap);
-    x64_movdqu_rip(a, 15, ro_inc1);
-    for b in 8 {
-        let r = b as! u8;
-        x64_sse_op(a, 0x66, 0x6f, r, 8);
-        x64_sse_op(a, 0x66, 0xfe, 8, 15);
-    }
-    for b in 8 { x64_sse38_op(a, 0x00, b as! u8, 14); }
-    x64_movdqu_rm(a, 12, R8, 0);
-    for b in 8 { x64_sse_op(a, 0x66, 0xef, b as! u8, 12); }
-
-    x64_movdqu_rip(a, 15, ro_bswap);
-    // Interleave AES rounds 1..8 (Port 0) with GHASH blocks 0..7 (Port 5).
+    x64_jcc(a, CC_B, ghash8_done);
     for k in 8 {
-        let rk_off = ((k + 1) as i32) * 16;
         let h_off = 160 + ((7 - k) as i32) * 16;
         let hx_off = 288 + ((7 - k) as i32) * 16;
-        x64_movdqu_rm(a, 12, R8, rk_off);
-        for b in 4 { x64_sse38_op(a, 0xdc, b as! u8, 12); }
         x64_movdqu_rm(a, 14, RSI, (k as i32) * 16);
         x64_sse38_op(a, 0x00, 14, 15);
-        if k == 0 { x64_sse_op(a, 0x66, 0xef, 14, 13); } // Y ^ C0
-        for b in 4..8 { x64_sse38_op(a, 0xdc, b as! u8, 12); }
         if k == 0 {
+            x64_sse_op(a, 0x66, 0xef, 14, 13);           // Y ^ C0
             x64_movdqu_rm(a, 12, RBP, h_off);
             x64_sse_op(a, 0x66, 0x6f, 9, 14);
             x64_sse3a_op_imm(a, 0x44, 9, 12, 0x00);      // lo
@@ -1623,10 +1538,6 @@ fn dd_fast_dd_gcm_crypt(a: X64Asm&, fail: i64) {
             x64_sse_op(a, 0x66, 0xef, 11, 13);           // mid ^=
         }
     }
-
-    // Round 9 interleaved with Karatsuba combine + 2-step Montgomery reduction -> Y (xmm13).
-    x64_movdqu_rm(a, 12, R8, 144);
-    for b in 4 { x64_sse38_op(a, 0xdc, b as! u8, 12); }
     x64_sse_op(a, 0x66, 0xef, 11, 9);
     x64_sse_op(a, 0x66, 0xef, 11, 10);
     x64_sse_op(a, 0x66, 0x6f, 14, 11);
@@ -1634,7 +1545,6 @@ fn dd_fast_dd_gcm_crypt(a: X64Asm&, fail: i64) {
     x64_sse_op(a, 0x66, 0xef, 9, 14);                    // x_lo
     x64_sse_shift_imm(a, 0x73, 3, 11, 8);
     x64_sse_op(a, 0x66, 0xef, 10, 11);                   // x_hi
-    for b in 4..8 { x64_sse38_op(a, 0xdc, b as! u8, 12); }
     x64_movdqu_rip(a, 14, ro_poly);
     x64_sse_op(a, 0x66, 0x6f, 11, 9);
     x64_sse3a_op_imm(a, 0x44, 11, 14, 0x10);
@@ -1646,41 +1556,12 @@ fn dd_fast_dd_gcm_crypt(a: X64Asm&, fail: i64) {
     x64_sse_op(a, 0x66, 0xef, 9, 11);
     x64_sse_op(a, 0x66, 0x6f, 13, 9);
     x64_sse_op(a, 0x66, 0xef, 13, 10);                   // xmm13 = new Y
-
-    // Optional extra AES rounds for AES-192 (10..11) and AES-256 (10..13).
-    x64_cmp_ri(a, true, R9, 10);
-    x64_jcc(a, CC_E, stitch8_last);
-    x64_lea_disp(a, RAX, R8, 160);
-    x64_lea_disp(a, RDX, R9, -10);
-    x64_bind(a, stitch8_extra);
-    x64_movdqu_rm(a, 12, RAX, 0);
-    for b in 8 { x64_sse38_op(a, 0xdc, b as! u8, 12); }
-    x64_add_ri(a, true, RAX, 16);
-    x64_sub_ri(a, true, RDX, 1);
-    x64_jcc(a, CC_NE, stitch8_extra);
-
-    x64_bind(a, stitch8_last);
-    x64_mov_rr(a, true, RAX, R9);
-    x64_shift_imm(a, true, 4, RAX, 4);                   // rounds * 16
-    x64_add_rr(a, true, RAX, R8);
-    x64_movdqu_rm(a, 12, RAX, 0);
-    for b in 8 { x64_sse38_op(a, 0xdd, b as! u8, 12); }
-    for b in 8 {
-        let r = b as! u8;
-        let disp = (b as i32) * 16;
-        x64_movdqu_rm(a, 14, RSI, disp);
-        x64_sse_op(a, 0x66, 0xef, r, 14);
-        x64_movdqu_mr(a, RSI, disp, r);
-    }
     x64_add_ri(a, true, RSI, 128);
     x64_sub_ri(a, true, RCX, 128);
-    x64_jmp(a, stitch8_loop);
+    x64_jmp(a, ghash8_loop);
 
     // 4. Finish GHASH over tail (< 128B) and length block, then CT-verify tag.
-    x64_bind(a, stitch8_done);
-    x64_mov_mr(a, true, RBP, 0, RSI);                    // tail_ptr
-    x64_mov_mr(a, true, RBP, 8, RCX);                    // tail_len
-    x64_movdqu_mr(a, RBP, 32, 8);                        // saved_ctr
+    x64_bind(a, ghash8_done);
     x64_sse_op(a, 0x66, 0x6f, 0, 13);                    // xmm0 = Y
     x64_movdqu_rm(a, 13, RBP, 160);                      // xmm13 = H1
     x64_movdqu_rip(a, 14, ro_poly);
@@ -1697,6 +1578,8 @@ fn dd_fast_dd_gcm_crypt(a: X64Asm&, fail: i64) {
     dd_emit_ghash_mul1(a, 0, 13, 14, 1, 2, 3, 4);
     x64_sse38_op(a, 0x00, 0, 15);
     x64_sse_op(a, 0x66, 0x6f, 8, 0);
+    x64_mov_rm(a, true, R8, RBP, 112);                   // rk_ptr
+    x64_mov_rm(a, true, R9, RBP, 120);                   // rounds
     x64_mov_rm(a, true, RAX, RBP, 136);
     x64_movdqu_rm(a, 0, RAX, 0);
     dd_emit_aes_block(a, 0, 5);
@@ -1706,7 +1589,7 @@ fn dd_fast_dd_gcm_crypt(a: X64Asm&, fail: i64) {
     x64_lea_disp(a, RSI, RBP, 64);
     x64_mov_rm(a, true, R8, RBP, 144);                   // expected tag_ptr
     x64_xor_rr(a, false, RAX, RAX);
-    x64_bind(a, stitch_cmp_loop);
+    x64_bind(a, ghash8_cmp_loop);
     x64_load_disp8_zx(a, RDX, RSI, 0);
     x64_load_disp8_zx(a, R9, R8, 0);
     x64_xor_rr(a, false, RDX, R9);
@@ -1714,29 +1597,19 @@ fn dd_fast_dd_gcm_crypt(a: X64Asm&, fail: i64) {
     x64_add_ri(a, true, RSI, 1);
     x64_add_ri(a, true, R8, 1);
     x64_sub_ri(a, true, RCX, 1);
-    x64_jcc(a, CC_NE, stitch_cmp_loop);
+    x64_jcc(a, CC_NE, ghash8_cmp_loop);
     x64_test_rr(a, false, RAX, RAX);
-    x64_jcc(a, CC_NE, stitch_dec_bad);                   // zeros ALL of data_ptr[0..data_len] and full 416B frame
-    // Tag verified: decrypt remaining tail (< 128B) if any.
-    x64_mov_rm(a, true, RCX, RBP, 8);
-    x64_test_rr(a, true, RCX, RCX);
-    x64_jcc(a, CC_E, stitch_tail_done);
-    x64_mov_rm(a, true, RSI, RBP, 0);
-    x64_mov_rm(a, true, R8, RBP, 112);
-    x64_mov_rm(a, true, R9, RBP, 120);
-    x64_movdqu_rip(a, 15, ro_ctr_swap);
-    x64_movdqu_rip(a, 14, ro_inc1);
-    x64_movdqu_rm(a, 13, RBP, 32);
-    x64_call(a, ctr1_entry);
-    x64_bind(a, stitch_tail_done);
+    x64_jcc(a, CC_NE, ghash8_dec_bad);                   // clears data_ptr without ever decrypting
+    // 5. Pass 2 (tag verified): decrypt full data_ptr[0..data_len] via sub_ctr.
+    x64_call(a, sub_ctr);
     x64_mov_ri32(a, RAX, 1);
     x64_jmp(a, finish_ret_stitch);
 
-    x64_bind(a, stitch_dec_bad);
+    x64_bind(a, ghash8_dec_bad);
     x64_mov_rm(a, true, RDI, RBP, 96);  // data_ptr
     x64_mov_rm(a, true, RCX, RBP, 104); // data_len
     x64_xor_rr(a, false, RAX, RAX);
-    a.code.append([0xf3, 0xaa]);        // rep stosb (zero data on auth failure)
+    a.code.append([0xf3, 0xaa]);        // rep stosb (zero destination on auth failure)
     x64_xor_rr(a, false, RAX, RAX);     // return 0
     x64_jmp(a, finish_ret_stitch);
 
@@ -1777,9 +1650,17 @@ fn dd_fast_dd_gcm_crypt(a: X64Asm&, fail: i64) {
     for off in 10..26 { x64_movdqu_mr(a, RBP, (off as i32) * 16, 0); }
 
     x64_bind(a, finish_ret);
-    // Zeroize all 16 XMM regs and [RBP+0..159] (every byte written by encrypt / small decrypt).
+    // Zeroize all 16 XMM regs, [RBP+0..159], and all volatile GPRs (preserving return value in RAX).
     for r in 16 { x64_sse_op(a, 0x66, 0xef, r as! u8, r as! u8); }
     for off in 10 { x64_movdqu_mr(a, RBP, (off as i32) * 16, 0); }
+    x64_xor_rr(a, false, RCX, RCX);
+    x64_xor_rr(a, false, RDX, RDX);
+    x64_xor_rr(a, false, RSI, RSI);
+    x64_xor_rr(a, false, RDI, RDI);
+    x64_xor_rr(a, false, R8, R8);
+    x64_xor_rr(a, false, R9, R9);
+    x64_xor_rr(a, false, R10, R10);
+    x64_xor_rr(a, false, R11, R11);
     x64_add_ri(a, true, RSP, 416);
     x64_pop(a, RBP);
     x64_pop(a, RBX);
@@ -1789,8 +1670,12 @@ fn dd_fast_dd_gcm_crypt(a: X64Asm&, fail: i64) {
     x64_mov_ri64(a, RAX, 0xffffffffffffffff); // -1 -> portable fallback
     host_return(a, 13, true);
 
-    // --- Subroutine: 8-way + 4-way pipelined AES-NI CTR over data[0..data_len] ---
+    // --- Subroutine: 8-way (AVX/SSE) + 4-way + 1-way pipelined AES-NI CTR over data[0..data_len] ---
     x64_bind(a, sub_ctr);
+    let ctr8_avx_loop = x64_new_label(a);
+    let ctr8_avx_256 = x64_new_label(a);
+    let ctr8_avx_extra = x64_new_label(a);
+    let ctr8_avx_last = x64_new_label(a);
     let ctr8_loop = x64_new_label(a);
     let ctr8_rnd = x64_new_label(a);
     let ctr4_loop = x64_new_label(a);
@@ -1813,7 +1698,73 @@ fn dd_fast_dd_gcm_crypt(a: X64Asm&, fail: i64) {
     x64_sse38_op(a, 0x00, 13, 15);      // pshufb -> LE dword[3]
     x64_sse_op(a, 0x66, 0xfe, 13, 14);  // paddd -> ctr = J0 + 1
 
-    // 8-way loop (128 bytes per iteration, saturates AES-NI pipeline)
+    // CPUID-gated 3-operand VEX 128-bit AVX 8-way loop (bit 5 of ctx[1008]).
+    x64_mov_rm(a, false, RAX, R15, 1008);
+    x64_test_ri(a, false, RAX, 32);
+    x64_jcc(a, CC_E, ctr8_loop);
+
+    x64_bind(a, ctr8_avx_loop);
+    x64_cmp_ri(a, true, RCX, 128);
+    x64_jcc(a, CC_B, ctr4_loop);
+    for b in 8 {
+        let r = b as! u8;
+        dd_vex_rr(a, false, 2, 1, 0x00, r, 13, 15);      // vpshufb xmm_r, xmm13, xmm15
+        dd_vex_rr(a, false, 1, 1, 0xfe, 13, 13, 14);     // vpaddd xmm13, xmm13, xmm14
+    }
+    dd_vex_rm(a, false, 1, 2, 0x6f, 12, 0, R8, 0);       // vmovdqu xmm12, [r8]
+    for b in 8 { dd_vex_rr(a, false, 1, 1, 0xef, b as! u8, b as! u8, 12); }
+    for k in 1..10 {
+        dd_vex_rm(a, false, 1, 2, 0x6f, 12, 0, R8, (k as i32) * 16);
+        for b in 8 { dd_vex_rr(a, false, 2, 1, 0xdc, b as! u8, b as! u8, 12); }
+    }
+    x64_cmp_ri(a, true, R9, 14);
+    x64_jcc(a, CC_E, ctr8_avx_256);
+    x64_cmp_ri(a, true, R9, 10);
+    x64_jcc(a, CC_E, ctr8_avx_last);
+    x64_lea_disp(a, RAX, R8, 160);
+    x64_lea_disp(a, RDX, R9, -10);
+    x64_bind(a, ctr8_avx_extra);
+    dd_vex_rm(a, false, 1, 2, 0x6f, 12, 0, RAX, 0);
+    for b in 8 { dd_vex_rr(a, false, 2, 1, 0xdc, b as! u8, b as! u8, 12); }
+    x64_add_ri(a, true, RAX, 16);
+    x64_sub_ri(a, true, RDX, 1);
+    x64_jcc(a, CC_NE, ctr8_avx_extra);
+    x64_jmp(a, ctr8_avx_last);
+
+    x64_bind(a, ctr8_avx_256);
+    for r_off in [160, 176, 192, 208] {
+        dd_vex_rm(a, false, 1, 2, 0x6f, 12, 0, R8, r_off as i32);
+        for b in 8 { dd_vex_rr(a, false, 2, 1, 0xdc, b as! u8, b as! u8, 12); }
+    }
+    dd_vex_rm(a, false, 1, 2, 0x6f, 12, 0, R8, 224);
+    for b in 8 { dd_vex_rr(a, false, 2, 1, 0xdd, b as! u8, b as! u8, 12); }
+    for b in 8 {
+        let r = b as! u8;
+        let disp = (b as i32) * 16;
+        dd_vex_rm(a, false, 1, 1, 0xef, r, r, RSI, disp);
+        dd_vex_rm(a, false, 1, 2, 0x7f, r, 0, RSI, disp);
+    }
+    x64_add_ri(a, true, RSI, 128);
+    x64_sub_ri(a, true, RCX, 128);
+    x64_jmp(a, ctr8_avx_loop);
+
+    x64_bind(a, ctr8_avx_last);
+    x64_mov_rr(a, true, RAX, R9);
+    x64_shift_imm(a, true, 4, RAX, 4);
+    x64_add_rr(a, true, RAX, R8);
+    dd_vex_rm(a, false, 1, 2, 0x6f, 12, 0, RAX, 0);
+    for b in 8 { dd_vex_rr(a, false, 2, 1, 0xdd, b as! u8, b as! u8, 12); }
+    for b in 8 {
+        let r = b as! u8;
+        let disp = (b as i32) * 16;
+        dd_vex_rm(a, false, 1, 1, 0xef, r, r, RSI, disp);
+        dd_vex_rm(a, false, 1, 2, 0x7f, r, 0, RSI, disp);
+    }
+    x64_add_ri(a, true, RSI, 128);
+    x64_sub_ri(a, true, RCX, 128);
+    x64_jmp(a, ctr8_avx_loop);
+
+    // SSE 8-way loop (128 bytes per iteration)
     x64_bind(a, ctr8_loop);
     x64_cmp_ri(a, true, RCX, 128);
     x64_jcc(a, CC_B, ctr4_loop);
@@ -1896,8 +1847,7 @@ fn dd_fast_dd_gcm_crypt(a: X64Asm&, fail: i64) {
     x64_sub_ri(a, true, RCX, 64);
     x64_jmp(a, ctr4_loop);
 
-    // 1-way loop (16 bytes per iteration; also entered directly via ctr1_entry for stitched tail)
-    x64_bind(a, ctr1_entry);
+    // 1-way loop (16 bytes per iteration)
     x64_bind(a, ctr1_loop);
     x64_cmp_ri(a, true, RCX, 16);
     x64_jcc(a, CC_B, ctr_tail);
@@ -2819,8 +2769,16 @@ fn dd_fast_dd_sha256_blocks(a: X64Asm&, fail: i64) {
     x64_pshufd(a, 4, 4, 0x1b);          // [E, F, G, H]
     x64_movdqu_mr(a, RDI, 0, 3);
     x64_movdqu_mr(a, RDI, 16, 4);
-    // Zeroize message/state XMM regs before returning
+    // Zeroize message/state XMM regs and volatile GPRs before returning
     for r in 11 { x64_sse_op(a, 0x66, 0xef, r as! u8, r as! u8); }
+    x64_xor_rr(a, false, RCX, RCX);
+    x64_xor_rr(a, false, RDX, RDX);
+    x64_xor_rr(a, false, RSI, RSI);
+    x64_xor_rr(a, false, RDI, RDI);
+    x64_xor_rr(a, false, R8, R8);
+    x64_xor_rr(a, false, R9, R9);
+    x64_xor_rr(a, false, R10, R10);
+    x64_xor_rr(a, false, R11, R11);
 
     x64_mov_ri32(a, RAX, 1);
     host_return(a, 6, true);
@@ -3046,9 +3004,17 @@ fn dd_fast_dd_sha512_blocks(a: X64Asm&, fail: i64) {
     x64_mov_mr(a, true, RSP, 144, RAX);
     x64_jcc(a, CC_NE, blk_loop);
 
-    // Zeroize complete 176-byte stack frame (W[0..15] and spill slots) before returning
+    // Zeroize complete 176-byte stack frame (W[0..15] and spill slots) and volatile GPRs before returning
     x64_sse_op(a, 0x66, 0xef, 0, 0);
     for off in 11 { x64_movdqu_mr(a, RSP, (off as i32) * 16, 0); }
+    x64_xor_rr(a, false, RCX, RCX);
+    x64_xor_rr(a, false, RDX, RDX);
+    x64_xor_rr(a, false, RSI, RSI);
+    x64_xor_rr(a, false, RDI, RDI);
+    x64_xor_rr(a, false, R8, R8);
+    x64_xor_rr(a, false, R9, R9);
+    x64_xor_rr(a, false, R10, R10);
+    x64_xor_rr(a, false, R11, R11);
     x64_add_ri(a, true, RSP, 176);
     x64_pop(a, R14);
     x64_pop(a, R13);
@@ -3253,9 +3219,17 @@ fn dd_fast_dd_x25519(a: X64Asm&, fail: i64) {
     x64_mov_mr(a, true, RDI, 16, R10);
     x64_mov_mr(a, true, RDI, 24, R11);
 
-    // Zeroize entire stack frame (scalar k and all ladder intermediates) and XMM regs
+    // Zeroize entire stack frame (scalar k and all ladder intermediates), XMM regs, and volatile GPRs
     for r in 5 { x64_sse_op(a, 0x66, 0xef, r as! u8, r as! u8); }
     for off in 40 { x64_movdqu_mr(a, RBP, (off as i32) * 16, 0); }
+    x64_xor_rr(a, false, RCX, RCX);
+    x64_xor_rr(a, false, RDX, RDX);
+    x64_xor_rr(a, false, RSI, RSI);
+    x64_xor_rr(a, false, RDI, RDI);
+    x64_xor_rr(a, false, R8, R8);
+    x64_xor_rr(a, false, R9, R9);
+    x64_xor_rr(a, false, R10, R10);
+    x64_xor_rr(a, false, R11, R11);
 
     x64_add_ri(a, true, RSP, 640);
     x64_pop(a, R14);
@@ -3839,9 +3813,11 @@ fn dd_fast_dd_mlkem_op(a: X64Asm&, fail: i64) {
     for r in 11 { dd_vex_rr(a, true, 1, 1, 0xef, r as! u8, r as! u8, r as! u8); }
     a.code.append([0xc5, 0xf8, 0x77]); // vzeroupper
     x64_bind(a, skip_ymm_scrub);
-    // Scrub volatile GPRs that held polynomial coefficients
+    // Scrub volatile GPRs that held polynomial coefficients or pointers
     x64_xor_rr(a, false, RCX, RCX);
     x64_xor_rr(a, false, RDX, RDX);
+    x64_xor_rr(a, false, RSI, RSI);
+    x64_xor_rr(a, false, RDI, RDI);
     x64_xor_rr(a, false, R8, R8);
     x64_xor_rr(a, false, R9, R9);
     x64_xor_rr(a, false, R10, R10);

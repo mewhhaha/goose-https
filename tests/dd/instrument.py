@@ -181,7 +181,7 @@ def stage(build, *, reparse, borrow=False, public_verify=False, driver_costs=Fal
         "worker_http": [("if !ddhost::trust(mode, lease)", "trust_read"),
                         ("var c = https::Client", "init_client"),
                         ("if !lease.enabled { ddtcp::release(lease, c); https::reset_retired(c); }", "init_client"),
-                        ("https::start_pool(", "start"),
+                        ("state = https::start_pool(", "start"),
                         ("var content = coding::Content", "content_setup")],
         "https": [("tls::client_start(", "hello"),
                   ("let phase = http1::feed_capture(", "http_feed"),

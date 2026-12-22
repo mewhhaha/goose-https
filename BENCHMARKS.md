@@ -1,6 +1,12 @@
 # Local HTTPS measurements
 
-## B48 quiet-host three-arm qualification (`wtime-aot v0.18.33`)
+## B48 historical quiet-host three-arm qualification (`wtime-aot v0.18.33`, pre-QA remediation `566ad64`)
+
+Retained as the historical quiet-host qualification for `goosew v2026.6-13 /
+wtime-aot v0.18.33` at `566ad64` prior to the verify-before-decrypt AES-GCM
+refactor (`QA-F01`) and secret-erasure hardening (`QA-F02`). A fresh quiet-host
+`B49` three-arm capture is required to re-qualify the post-remediation worker
+binaries.
 
 [The `goosew v2026.6-13 / wtime-aot v0.18.33` three-arm trial](docs/benchmarks/b48/README.md)
 (comparing the candidate with synchronized `goose-linux 0fdc181f` and

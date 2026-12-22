@@ -200,7 +200,7 @@ fn reserved(name: const u8[:]) -> bool {
     if n == 4 { return same(name, "host"); }
     if n == 6 { return same(name, "expect"); }
     if n == 7 { return same(name, "upgrade") || same(name, "trailer"); }
-    if n == 10 { return same(name, "connection"); }
+    if n == 10 { return same(name, "connection") || same(name, "keep-alive"); }
     if n == 14 { return same(name, "content-length"); }
     if n == 15 { return same(name, "accept-encoding"); }
     if n == 16 { return same(name, "proxy-connection"); }

@@ -29,6 +29,32 @@ fn main() {
         assert(!ddevp::gcm(0,n,zeros,zeros[..12],"aad",wire[..size],buf));
         assert(buf[..] == zeros[..]);
     }
+    // Check >= 256 B verify-before-decrypt path (AES-128 & AES-256) and failure erasure.
+    var big_plain: u8[4096] = [0;4096];
+    for i in 4096 { big_plain[i] = ((i * 73 + 19) & 0xff) as! u8; }
+    var big_wire: u8[4112] = [0;4112];
+    var big_out: u8[4096] = [0;4096];
+    let big_zero: u8[4096] = [0;4096];
+    for klen in [16,32] {
+        for plen in [256,512,1024,4096] {
+            for n in [4,8,12,16] {
+                let wlen = plen + n;
+                assert(ddevp::gcm(1,n,zeros[..klen],zeros[..12],"big-aad",big_plain[..plen],big_wire[..wlen]));
+                assert(ddevp::gcm(0,n,zeros[..klen],zeros[..12],"big-aad",big_wire[..wlen],big_out[..plen]));
+                assert(big_out[..plen] == big_plain[..plen]);
+                assert(!ddevp::gcm(0,n,zeros[..klen],zeros[..12],"bad-aad",big_wire[..wlen],big_out[..plen]));
+                assert(big_out[..plen] == big_zero[..plen]);
+                big_wire[wlen-1] ^= 1;
+                assert(!ddevp::gcm(0,n,zeros[..klen],zeros[..12],"big-aad",big_wire[..wlen],big_out[..plen]));
+                assert(big_out[..plen] == big_zero[..plen]);
+                big_wire[wlen-1] ^= 1;
+                big_wire[plen/2] ^= 1;
+                assert(!ddevp::gcm(0,n,zeros[..klen],zeros[..12],"big-aad",big_wire[..wlen],big_out[..plen]));
+                assert(big_out[..plen] == big_zero[..plen]);
+                big_wire[plen/2] ^= 1;
+            }
+        }
+    }
     assert(!ddevp::gcm(0,6,zeros,zeros[..12],"aad",wire[..38],buf));
     assert(!ddevp::pbkdf2(2,-1,"","",buf));
     assert(!ddevp::hkdf(1,"","","",buf));

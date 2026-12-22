@@ -60,6 +60,21 @@ fn hmac(id: i64, key: const u8[:], data: const u8[:], out: u8[:]) -> bool {
     return store(out,tmp,true);
 }
 
+fn erase_gcm(g: bignum::AesGcm&) {
+    g.aes.rounds = 0;
+    for i in 120 { g.aes.sk[i] = 0; }
+    for i in 240 { g.aes.rk[i] = 0; }
+    g.h1 = 0;
+    g.h0 = 0;
+    for i in 16 { g.h_be[i] = 0; }
+    g.has_sk = false;
+}
+
+// Bounded WebCrypto AES-GCM contract (DD_ABI.md#d31-bounded-webcrypto-provider):
+// accepts 16- or 32-byte keys (AES-192 rejected) and 12-byte IVs only.
+// 4- and 8-byte tags are admitted for WebCrypto compatibility; callers must
+// enforce NIST SP 800-38D Appendix C per-key invocation limits because this
+// stateless provider holds no cross-call counter.
 fn gcm(encrypt: i64, tag_bytes: i64, key: const u8[:], iv: const u8[:], aad: const u8[:],
        data: const u8[:], out: u8[:]) -> bool {
     erase(out);
@@ -67,18 +82,22 @@ fn gcm(encrypt: i64, tag_bytes: i64, key: const u8[:], iv: const u8[:], aad: con
        aad.len + data.len > MAX_FRAME || out.len > MAX_FRAME { return false; }
     if encrypt == 1 {
         if data.len + tag_bytes != out.len { return false; }
-        let g = bignum::gcm_init(key);
+        var g = bignum::gcm_init(key);
         copy_from(out[..data.len],data);
-        let tag = bignum::gcm_encrypt(g,iv,aad,out[..data.len]);
+        var tag = bignum::gcm_encrypt(g,iv,aad,out[..data.len]);
         copy_from(out[data.len..],tag[..tag_bytes]);
+        erase(tag[..]);
+        erase_gcm(g);
         return true;
     }
     if encrypt != 0 || data.len != out.len + tag_bytes { return false; }
-    let g = bignum::gcm_init(key);
+    var g = bignum::gcm_init(key);
     // The primitive authenticates ciphertext before decrypting in place
     // and clears the destination on failure.
     copy_from(out,data[..out.len]);
-    return bignum::gcm_decrypt_with_tag_size(g,iv,aad,out,data[out.len..],tag_bytes);
+    let ok = bignum::gcm_decrypt_with_tag_size(g,iv,aad,out,data[out.len..],tag_bytes);
+    erase_gcm(g);
+    return ok;
 }
 
 fn pbkdf2(id: i64, rounds: i64, key: const u8[:], salt: const u8[:], out: u8[:]) -> bool {

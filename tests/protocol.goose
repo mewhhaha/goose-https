@@ -19,6 +19,7 @@ fn requests() {
     assert(!http1::encode("GET", "x", 443, "/", "hOsT: y\r\n", "", wire));
     assert(!http1::encode("POST", "x", 443, "/", "Content-Length: 1\r\n", "", wire));
     assert(!http1::encode("POST", "x", 443, "/", "TRANSFER-Encoding: chunked\r\n", "", wire));
+    assert(!http1::encode("GET", "x", 443, "/", "Keep-Alive: timeout=5\r\n", "", wire));
     assert(!http1::encode("GET", "x", 443, "/", "X: a\nY: b\r\n", "", wire));
     assert(!http1::encode("GET", "x", 443, "/", "X: a\r\n\r\n", "", wire));
     assert(!http1::encode("GET", "x", 443, "/", "X: a\x00b\r\n", "", wire));

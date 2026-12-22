@@ -97,7 +97,9 @@ var js_crypto_watch:""")
             return v_null(), true;
         }
         js_crypto_left -= 1;
+        if !(a1.n >= 1.0 && a1.n <= 9.0) { return v_null(), true; }
         let sub = a1.n as! i64;
+        if (sub as! f64) != a1.n { return v_null(), true; }
         var pb64: u8[>..] = [];
         js_val_to_utf8(es,a2,pb64);
         var payload: u8[>..] = [];

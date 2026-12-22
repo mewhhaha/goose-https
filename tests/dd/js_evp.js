@@ -69,6 +69,9 @@
         results.push(await outcome(subtle.digest("SHA-256",new Uint8Array(65537))));
         results.push(await outcome(subtle.deriveBits(args,key,16321*8)));
         results.push(hex(await subtle.deriveBits(args,key,160)));
+        for (const badSub of [1.5, NaN, Infinity, -1, 0, 10]) {
+          results.push(bridge(13, badSub, "", "", "") === null);
+        }
       } else if (id === 5) {
         for (let i=0;i<33;i++) results.push(await outcome(subtle.digest("SHA-256",bytes("abc"))));
       } else {

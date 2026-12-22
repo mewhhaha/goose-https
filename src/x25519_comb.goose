@@ -906,5 +906,12 @@ fn x25519_base_comb(scalar: const u8[:]) -> u8[32] {
     fe_sub_to(b, pz, py);
     fe_invert_to(c, b);
     fe_mul_to(d, a, c);
-    return fe_to_bytes(d);
+    let res = fe_to_bytes(d);
+    for i in 32 { k[i] = 0; }
+    for i in 64 { e[i] = 0; }
+    let z = fe_zero();
+    px = z; py = z; pz = z; pt = z;
+    yp = z; ym = z; xy2d = z;
+    a = z; b = z; c = z; d = z; e1 = z; f = z; g = z; h = z;
+    return res;
 }

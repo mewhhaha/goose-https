@@ -47,6 +47,8 @@ def cases(writer,root,stack):
            [a,row(8,"beta",[])],[a,row(8,"beta",[one,one])],
            [a,row(8,"beta",[sha256(bytes([i])).digest() for i in range(9)])],
            [a,row(8,"beta",[two],b"*.test:8443\n")],[row(8,"beta",[two])],
+           [a,row(8,"beta",[two],b"Example.test:8443\n")],
+           [a,row(8,"beta",[two],b"dup.test:8443\ndup.test:8443\n")],
            [a,row(8,"beta",[two])[:-1]]]
     bad += [[a,row(8,name,[two])] for name in ("","BETA","-beta","beta-","be.ta","b\0eta","a"*64)]
     before = services.head()

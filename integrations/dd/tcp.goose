@@ -155,9 +155,9 @@ fn advance(lease: Lease&, fd: i64, cancel: i64, deadline: i64, tick: i64&, c: ht
         var sent: i64 = 0;
         while sent < out.len {
             if !await_io(fd, linux::WRITE, cancel, lease.watch_fd, deadline, tick, error) { return false, false; }
-            // A slow handshake or partial send can cross the lease
-            // boundary while waiting for readiness. Never write after expiry.
-            if lease.enabled && c.state == https::READING &&
+            // A slow handshake, partial send, or streaming upload can cross the
+            // lease boundary while waiting for readiness. Never write after expiry.
+            if lease.enabled && (c.state == https::READING || c.state == https::UPLOADING) &&
                !within_window(lease, time_ns() / 1000000000, tick,
                               lease.authorized_until, c.peer_deadline) {
                 error.append("authorization expired");
@@ -248,6 +248,10 @@ fn exchange(lease: Lease&, body: coding::Content&, c: https::Client&, out: u8[>.
 
 fn exchange_until(lease: Lease&, body: coding::Content&, c: https::Client&, out: u8[>..]&, ip: const u8[:], port: i64,
                   cancel: i64, deadline: i64, error: u8[>..]&) -> bool {
+    if !https::active(c) {
+        error.append("inactive HTTPS client");
+        return false;
+    }
     if c.response.cleartext && (lease.fd < 0 || lease.enabled || c.persistent || c.state != https::READING) {
         error.append("HTTP requires a dedicated socket");
         return false;

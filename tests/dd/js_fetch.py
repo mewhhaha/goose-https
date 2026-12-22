@@ -225,7 +225,7 @@ def webcrypto(js):
         gcm.extend([answers["GCM "+n+" 16 seal"],"00"*16,"OperationError","00"*16,
                     "OperationError","OperationError",answers["GCM "+n+" 0 seal"][:24],""])
     errors = ["InvalidAccessError","InvalidAccessError","NotSupportedError",
-              *["OperationError"]*7,answers["PBKDF2 SHA-256 20"]]
+              *["OperationError"]*7,answers["PBKDF2 SHA-256 20"],*[True]*6]
     for seq,expected in enumerate((hashes,kdfs,gcm,errors,["ok"]*32+["OperationError"],
                                    [answers["SHA-256"]]),1):
         js.command(b"k",seq)

@@ -100,14 +100,20 @@ fn attempt(req: const Request&, method: const u8[:], url: const u8[:], body: con
     }
     if !ddhost::trust(mode, lease) { res.error.append("missing trust roots"); return false; }
     scratch_out.clear();
+    var state: i64 = 0;
     if lease.enabled && ddtcp::prepare(lease, c, host, port, target, ddhost::option(4, 65535),
                                        ddhost::snapshot.generation, ddhost::snapshot.reuse_until,
                                        ddhost::snapshot.checked_at) {
-        https::again(c, host, port, method, target, scratch_fields[..], body, scratch_out, true);
+        state = https::again(c, host, port, method, target, scratch_fields[..], body, scratch_out, true);
     } else {
         if !lease.enabled { ddtcp::release(lease, c); https::reset_retired(c); }
-        https::start_pool(c, host, port, ddhost::snapshot.pool, method, target, scratch_fields[..], body, scratch_out,
-                          advertise, lease.enabled, ddhost::snapshot.generation, true);
+        state = https::start_pool(c, host, port, ddhost::snapshot.pool, method, target, scratch_fields[..], body, scratch_out,
+                                  advertise, lease.enabled, ddhost::snapshot.generation, true);
+    }
+    if state != https::HANDSHAKE && state != https::READING && state != https::UPLOADING {
+        ddtcp::release(lease, c);
+        res.error.append("invalid or unsupported exchange");
+        return false;
     }
     // DD owns a private result until dispatch returns. Keep the borrow
     // local to this exchange, including on persistent connections.
