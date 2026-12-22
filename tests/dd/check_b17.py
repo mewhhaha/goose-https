@@ -175,12 +175,19 @@ B47_CANDIDATES = {
     ("fast", "wall"): "c1b80fd8b136b46b0bed671205d987863e5f7ac1bf67f8311c233a14faf74987",
     ("fast", "trace"): "7774787715a95f1557c35895170c48f5011fd45f90d0255192e7d70d3e3ea665",
 }
+B48_CANDIDATES = {
+    ("release", "wall"): "96e85f64d3ce60e78382f42f25428ce552293cb203a3799db4e14b92b272303e",
+    ("release", "trace"): "a11ea751b6ca0607db0af31640f4cbb195812cc7abdbf3c58f5348a5665c0288",
+    ("fast", "wall"): "660575fcf3d17974e89c3f02711c8eda8da41279edf638a18ab5730efa0945e1",
+    ("fast", "trace"): "f9ee68a70f168803f111f91843c757349beafd79ae80e727191fce30007edd8b",
+}
 
 
 def check_b46(root, expected_candidates):
     # Matched three-arm qualification (B46 on wtime-aot v0.18.21, B47 on
-    # wtime-aot v0.18.25) clearing all four B17 workloads against both 339768f
-    # control and stock, with candidate digests pinned per archive.
+    # wtime-aot v0.18.25, B48 on wtime-aot v0.18.33) clearing all four B17
+    # workloads against both 339768f control and stock, with candidate digests
+    # pinned per archive.
     assert len(set(expected_candidates.values())) == 4
     results = score(root)
     assert len(results) == len(CELLS)
@@ -603,31 +610,38 @@ def check():
                     continue
                 raise AssertionError("accepted inconsistent same-request work evidence")
 
+    check_b46(evidence.parent / "b48", B48_CANDIDATES)
     check_b46(evidence.parent / "b47", B47_CANDIDATES)
     check_b46(evidence.parent / "b46", B46_CANDIDATES)
-    # Cross-archive substitution negative controls: B46 and B47 candidate
+    # Cross-archive substitution negative controls: B46, B47 and B48 candidate
     # digests must not be interchangeable (neither wholesale nor per-file).
     for wrong_dir, expected in (
         (evidence.parent / "b46", B47_CANDIDATES),
         (evidence.parent / "b47", B46_CANDIDATES),
+        (evidence.parent / "b47", B48_CANDIDATES),
+        (evidence.parent / "b48", B47_CANDIDATES),
     ):
         try:
             check_b46(wrong_dir, expected)
         except AssertionError:
             pass
         else:
-            raise AssertionError("accepted cross-archive B46/B47 substitution")
+            raise AssertionError("accepted cross-archive B46/B47/B48 substitution")
     with TemporaryDirectory() as work:
         tmp = Path(work)
-        for name in ("release-wall.txt", "release-trace.txt", "fast-wall.txt", "fast-trace.txt"):
-            for src in ("release-wall.txt", "release-trace.txt", "fast-wall.txt", "fast-trace.txt"):
-                (tmp / src).write_text((evidence.parent / "b47" / src).read_text())
-            (tmp / name).write_text((evidence.parent / "b46" / name).read_text())
-            try:
-                check_b46(tmp, B47_CANDIDATES)
-            except AssertionError:
-                continue
-            raise AssertionError(f"accepted single-file B46->B47 substitution for {name}")
+        for src_dir, dst_dir, expected in (
+            ("b46", "b47", B47_CANDIDATES),
+            ("b47", "b48", B48_CANDIDATES),
+        ):
+            for name in ("release-wall.txt", "release-trace.txt", "fast-wall.txt", "fast-trace.txt"):
+                for src in ("release-wall.txt", "release-trace.txt", "fast-wall.txt", "fast-trace.txt"):
+                    (tmp / src).write_text((evidence.parent / dst_dir / src).read_text())
+                (tmp / name).write_text((evidence.parent / src_dir / name).read_text())
+                try:
+                    check_b46(tmp, expected)
+                except AssertionError:
+                    continue
+                raise AssertionError(f"accepted single-file {src_dir}->{dst_dir} substitution for {name}")
     check_b45(evidence.parent / "b45")
     check_combined_trial(evidence.parent / "b43")
 

@@ -1,10 +1,45 @@
 # Local HTTPS measurements
 
+## B48 quiet-host three-arm qualification (`wtime-aot v0.18.33`)
+
+[The `goosew v2026.6-13 / wtime-aot v0.18.33` three-arm trial](docs/benchmarks/b48/README.md)
+(comparing the candidate with synchronized `goose-linux 0fdc181f` and
+`goose-codecs 5f10c7a` against immutable control `339768f` — built with its
+own verified `wtime-aot v0.18.21` toolchain — plus Debian `libcurl 8.14.1 /
+OpenSSL 3.5.10`) passed `tests/dd/b17.py --gate` in **all four workloads (4/4)**
+across **three consecutive quiet-host CPU-0 trials (`3/3`, `12/12` cells, `71/72`
+paired wins vs stock)** while preserving full B19 CA file + EOF verification on
+every dispatch: in the archived capture (`r2`, `24/24` wins vs stock), release
+wall p50/p95 ratios vs stock were **0.700×/0.701×** (`3 B fresh`, 6/6,
+`0.8625 / 0.8855 ms`), **0.929×/0.938×** (`3 B reused`, 6/6,
+`0.1110 / 0.1200 ms`), **0.693×/0.688×** (`64 KiB fresh`, 6/6,
+`0.9495 / 0.9705 ms`), and **0.808×/0.809×** (`64 KiB reused`, 6/6,
+`0.1975 / 0.2080 ms`), beating `339768f` in every release cell
+(`0.963×–0.988×` p50, `0.959×–0.984×` p95), cutting median peak release worker
+RSS to `5.01–5.20 MiB` (`5,134–5,328 KiB`, vs `14.31–14.45 MiB` stock; `250 KiB`
+below `B47`), and cutting `fast` (`-O0 --baseline`) warm latency to
+`0.448×–0.871×` p50 / `0.452×–0.869×` p95 of `339768f` (`12.9%–55.2%` p50 /
+`13.1%–54.8%` p95 faster; per-cell median cold first-request `99.2–101.1 ms` →
+`14.9–15.3 ms`). In a separate matched quiet-host `--compare-b47` run against
+the `v0.18.21` shipping worker `6c5ffab`, release beat stock `6/6` in all four
+cells (`0.692×–0.933×` p50, `0.693×–0.910×` p95), passed **3/4** strict
+`b17.py --gate` cells and **4/4** `< 1.05×` adoption-guard cells (improving or
+matching 7 of 8 percentiles at `0.993×–1.000×` p50 and `0.977×–0.996×` p95,
+with `3 B fresh` p95 `0.9125 vs 0.9085 ms` / `1.004×`), cut release RSS by
+`512–516 KiB`, and improved `fast` by `11.9%–50.8%`. Earlier non-quiet trials
+under background `clang-23` load (`0.25 → 4.06`) are disclosed in
+[docs/benchmarks/b48/README.md](docs/benchmarks/b48/README.md). Under
+`tests/dd/combined.py --vendored` in Debian Trixie CI (`50962842490`) on
+`wtime-aot v0.18.33`, all 4/4 `fast` and 4/4 `release` staged isolation and
+lifecycle suites pass on the unchanged 3,000 ms B28 lease, and the full
+`direct.yml` matrix passes in both profiles. Independent review in
+[SECURITY_REVIEW.md](SECURITY_REVIEW.md) remains open before changing
+production defaults.
+
 ## B47 historical quiet-host three-arm qualification (`wtime-aot v0.18.25`)
 
 Retained as the historical quiet-host qualification for `goosew v2026.6-13 /
-wtime-aot v0.18.25`; the pinned toolchain in `scripts/toolchain.sh` is now
-`wtime-aot v0.18.33` pending a fresh quiet-host matched three-arm qualification.
+wtime-aot v0.18.25`.
 
 [The `goosew v2026.6-13 / wtime-aot v0.18.25` three-arm trial](docs/benchmarks/b47/README.md)
 (comparing the candidate with synchronized `goose-linux 9ff3f03` and
