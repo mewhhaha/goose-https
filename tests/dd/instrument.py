@@ -223,7 +223,7 @@ def stage(build, *, reparse, borrow=False, public_verify=False, driver_costs=Fal
             ("let closed = linux::close(dir);", "ca_close_dir"),
             ("if linux::stat(file, info)", "ca_stat"),
         ])
-        markers["worker_http"].extend([("https::again(c,", "again_total"), ("if !ddhost::drive(", "drive")])
+        markers["worker_http"].extend([("state = https::again(c,", "again_total"), ("if !ddhost::drive(", "drive")])
         markers["worker_tcp"].append(("let ok = pump(lease,", "pump"))
     for name, points in markers.items():
         path = build / (name + ".goose")

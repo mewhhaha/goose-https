@@ -15,7 +15,7 @@ INSTALL = ("read_hs", "write_hs", "write_app", "read_app")
 FINISH = ("server_finished", "client_finished")
 # Do not count the transport or any outer parent of seal/open again.
 DRIVER_ONLY = ("trust_read", "connect", "socket_setup", "poll", "io", "command", "emit")
-HANDSHAKE_SHA = "0f333a282aad94e83bb6dfabfc87fe8c38c5164c4880f93c031e052d9300762b"
+HANDSHAKE_SHA = "513230a87ece22114786d60033eeeb2133e9311f86afda43bdd7a63251874450"
 
 
 def stage(path):
