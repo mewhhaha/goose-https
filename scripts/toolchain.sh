@@ -19,7 +19,7 @@ get_release() {
 }
 get_release goose-to-wasm v2026.6-13 goose-to-wasm-v2026.6-13-linux-x64.tar.gz \
     45a83e203fb17405bcb92fba7d3a70066d9185286fd5cd20a0077dd0d89ac7b2
-get_release wtime v0.18.32 wtime-aot-v0.18.32-x86_64-unknown-linux-gnu.tar.gz \
-    1caf2d09878c49c7f7d00b7786c8af81a05b22e1f743ba4a0763b56e5262b4e6
+get_release wtime v0.18.33 wtime-aot-v0.18.33-x86_64-unknown-linux-gnu.tar.gz \
+    a1194c9dabdc6e6791ea20f54467d4c675a36ef5c734d099c8179a72f1e492fa
 tar xzf goose-to-wasm-v2026.6-13-linux-x64.tar.gz
-tar xzf wtime-aot-v0.18.32-x86_64-unknown-linux-gnu.tar.gz wtime-aot
+tar xzf wtime-aot-v0.18.33-x86_64-unknown-linux-gnu.tar.gz wtime-aot
