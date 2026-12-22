@@ -532,6 +532,99 @@ fn dd_vpermq_rr(a: X64Asm&, dst: u8, src: u8, imm: u8) {
     a.code.push(imm);
 }
 
+// VEX.LZ.F2.0F3A.W1 F0 /r ib: rorx dst, src, imm (BMI2, flags unchanged)
+fn dd_rorx64(a: X64Asm&, dst: u8, src: u8, imm: u8) {
+    let b1: u8 = (if (dst & 8) == 0 { 0x80 } else { 0 }) | 0x40
+        | (if (src & 8) == 0 { 0x20 } else { 0 }) | 0x03;
+    a.code.append([0xc4, b1, 0xfb, 0xf0]);
+    x64_modrm_reg(a, dst, src);
+    a.code.push(imm);
+}
+
+// VEX.128.66.0F.W1 7E /r: vmovq r64, xmm
+fn dd_vmovq_r64_xmm(a: X64Asm&, r64: u8, xmm: u8) {
+    let b1: u8 = (if (xmm & 8) == 0 { 0x80 } else { 0 }) | 0x40
+        | (if (r64 & 8) == 0 { 0x20 } else { 0 }) | 0x01;
+    a.code.append([0xc4, b1, 0xf9, 0x7e]);
+    x64_modrm_reg(a, xmm, r64);
+}
+
+// VEX.128.66.0F3A.W1 16 /r ib: vpextrq r64, xmm, imm
+fn dd_vpextrq_r64_xmm(a: X64Asm&, r64: u8, xmm: u8, imm: u8) {
+    let b1: u8 = (if (xmm & 8) == 0 { 0x80 } else { 0 }) | 0x40
+        | (if (r64 & 8) == 0 { 0x20 } else { 0 }) | 0x03;
+    a.code.append([0xc4, b1, 0xf9, 0x16]);
+    x64_modrm_reg(a, xmm, r64);
+    a.code.push(imm);
+}
+
+// One SHA-512 round using BMI2 rorx. Entry: RAX = W[r] + K[r]; preserves RDI = &K[base].
+fn dd_emit_sha512_round_bmi2(a: X64Asm&, ra: u8, rb: u8, rc: u8, rd: u8, re: u8, rf: u8, rg: u8, rh: u8) {
+    x64_add_rr(a, true, RAX, rh);
+    dd_rorx64(a, RCX, re, 14);
+    dd_rorx64(a, RDX, re, 18);
+    dd_rorx64(a, RSI, re, 41);
+    x64_xor_rr(a, true, RCX, RDX);
+    x64_xor_rr(a, true, RCX, RSI);
+    x64_add_rr(a, true, RAX, RCX);
+    x64_mov_rr(a, true, RCX, rf);
+    x64_xor_rr(a, true, RCX, rg);
+    x64_alu_rr(a, true, 0x21, RCX, re);
+    x64_xor_rr(a, true, RCX, rg);
+    x64_add_rr(a, true, RAX, RCX);
+    x64_add_rr(a, true, rd, RAX);
+    dd_rorx64(a, RCX, ra, 28);
+    dd_rorx64(a, RDX, ra, 34);
+    dd_rorx64(a, RSI, ra, 39);
+    x64_xor_rr(a, true, RCX, RDX);
+    x64_xor_rr(a, true, RCX, RSI);
+    x64_mov_rr(a, true, RDX, ra);
+    x64_or_rr(a, true, RDX, rb);
+    x64_alu_rr(a, true, 0x21, RDX, rc);
+    x64_mov_rr(a, true, RSI, ra);
+    x64_alu_rr(a, true, 0x21, RSI, rb);
+    x64_or_rr(a, true, RDX, RSI);
+    x64_add_rr(a, true, RAX, RCX);
+    x64_add_rr(a, true, RAX, RDX);
+    x64_mov_rr(a, true, rh, RAX);
+}
+
+// Update rolling 2-word AVX SHA-512 schedule slot XMM[k] = (W[t], W[t+1]) in place
+// from XMM0..XMM7 using XMM8..XMM11 as scratch.
+fn dd_emit_sha512_sched_pair_avx(a: X64Asm&, k: i64) {
+    let xk: u8 = (k & 7) as! u8;
+    let xk1: u8 = ((k + 1) & 7) as! u8;
+    let xk4: u8 = ((k + 4) & 7) as! u8;
+    let xk5: u8 = ((k + 5) & 7) as! u8;
+    let xk7: u8 = ((k + 7) & 7) as! u8;
+    // XMM8 = (W[t-15], W[t-14]), XMM9 = (W[t-7], W[t-6])
+    dd_vex_rr_imm(a, false, 3, 1, 0x0f, 8, xk1, xk, 8);      // vpalignr xmm8, xk1, xk, 8
+    dd_vex_rr_imm(a, false, 3, 1, 0x0f, 9, xk5, xk4, 8);     // vpalignr xmm9, xk5, xk4, 8
+    dd_vex_rr(a, false, 1, 1, 0xd4, xk, xk, 9);              // vpaddq xk, xk, xmm9
+    // s0(XMM8) = ror(1) ^ ror(8) ^ shr(7)
+    dd_vex_rr_imm(a, false, 1, 1, 0x73, 2, 10, 8, 1);        // vpsrlq xmm10, xmm8, 1
+    dd_vex_rr_imm(a, false, 1, 1, 0x73, 6, 11, 8, 63);       // vpsllq xmm11, xmm8, 63
+    dd_vex_rr(a, false, 1, 1, 0xef, 10, 10, 11);             // vpxor xmm10, xmm10, xmm11
+    dd_vex_rr_imm(a, false, 1, 1, 0x73, 2, 11, 8, 8);        // vpsrlq xmm11, xmm8, 8
+    dd_vex_rr(a, false, 1, 1, 0xef, 10, 10, 11);             // vpxor xmm10, xmm10, xmm11
+    dd_vex_rr_imm(a, false, 1, 1, 0x73, 6, 11, 8, 56);       // vpsllq xmm11, xmm8, 56
+    dd_vex_rr(a, false, 1, 1, 0xef, 10, 10, 11);             // vpxor xmm10, xmm10, xmm11
+    dd_vex_rr_imm(a, false, 1, 1, 0x73, 2, 8, 8, 7);         // vpsrlq xmm8, xmm8, 7
+    dd_vex_rr(a, false, 1, 1, 0xef, 10, 10, 8);              // vpxor xmm10, xmm10, xmm8
+    dd_vex_rr(a, false, 1, 1, 0xd4, xk, xk, 10);             // vpaddq xk, xk, xmm10
+    // s1(XMM[k+7]) = ror(19) ^ ror(61) ^ shr(6)
+    dd_vex_rr_imm(a, false, 1, 1, 0x73, 2, 10, xk7, 19);     // vpsrlq xmm10, xk7, 19
+    dd_vex_rr_imm(a, false, 1, 1, 0x73, 6, 11, xk7, 45);     // vpsllq xmm11, xk7, 45
+    dd_vex_rr(a, false, 1, 1, 0xef, 10, 10, 11);             // vpxor xmm10, xmm10, xmm11
+    dd_vex_rr_imm(a, false, 1, 1, 0x73, 2, 11, xk7, 61);     // vpsrlq xmm11, xk7, 61
+    dd_vex_rr(a, false, 1, 1, 0xef, 10, 10, 11);             // vpxor xmm10, xmm10, xmm11
+    dd_vex_rr_imm(a, false, 1, 1, 0x73, 6, 11, xk7, 3);      // vpsllq xmm11, xk7, 3
+    dd_vex_rr(a, false, 1, 1, 0xef, 10, 10, 11);             // vpxor xmm10, xmm10, xmm11
+    dd_vex_rr_imm(a, false, 1, 1, 0x73, 2, 8, xk7, 6);       // vpsrlq xmm8, xk7, 6
+    dd_vex_rr(a, false, 1, 1, 0xef, 10, 10, 8);              // vpxor xmm10, xmm10, xmm8
+    dd_vex_rr(a, false, 1, 1, 0xd4, xk, xk, 10);             // vpaddq xk, xk, xmm10
+}
+
 // AVX2 8x32-bit constant-time ML-KEM conditional subtract: r_ymm -= (r_ymm >= q ? q : 0).
 fn dd_emit_mlkem_csub_avx2(a: X64Asm&, r_ymm: u8, q_ymm: u8, t1: u8) {
     dd_vex_rr(a, true, 1, 1, 0xfa, r_ymm, r_ymm, q_ymm);     // vpsubd r, r, q
@@ -2908,6 +3001,98 @@ fn dd_fast_dd_sha512_blocks(a: X64Asm&, fail: i64) {
     x64_mov_rm(a, true, R13, RDI, 48);
     x64_mov_rm(a, true, R14, RDI, 56);
 
+    // CPUID-gated AVX+BMI2 fast path (bits 4+5 of ctx[1008]: AVX+SSSE3+BMI2+OSXSAVE).
+    // Keeps rolling W[0..15] in XMM0..XMM7 (zero stack W traffic) and runs BMI2 rorx rounds.
+    let sregs: u8[8] = [R8, R9, R10, R11, RBX, RBP, R13, R14];
+    let sha512_avx_blk = x64_new_label(a);
+    let sha512_avx_rloop = x64_new_label(a);
+    let sha512_cleanup = x64_new_label(a);
+    let ro_bswap64 = x64_add_v128_rodata(a, 0x0001020304050607, 0x08090a0b0c0d0e0f);
+
+    x64_mov_rm(a, false, RAX, R15, 1008);
+    x64_alu_ri(a, false, 4, RAX, 48);
+    x64_cmp_ri(a, false, RAX, 48);
+    x64_jcc(a, CC_NE, blk_loop);
+
+    dd_vmovdqu_rip(a, 15, ro_bswap64);
+    x64_bind(a, sha512_avx_blk);
+    x64_mov_rm(a, true, RSI, RSP, 136);
+    x64_mov_rm(a, true, RDI, RSP, 152);
+    // Load and byte-swap 16 u64 message words into XMM0..XMM7, then run rounds 0..15.
+    for k in 8 {
+        let xk: u8 = k as! u8;
+        let off: i32 = (k as i32) * 16;
+        dd_vex_rm(a, false, 1, 2, 0x6f, xk, 0, RSI, off);     // vmovdqu xk, [rsi + off]
+        dd_vex_rr(a, false, 2, 1, 0x00, xk, xk, 15);          // vpshufb xk, xk, xmm15
+    }
+    for k in 8 {
+        let xk: u8 = k as! u8;
+        let off: i32 = (k as i32) * 16;
+        dd_vex_rm(a, false, 1, 1, 0xd4, 12, xk, RDI, off);    // vpaddq xmm12, xk, [rdi + off]
+        let r0 = k * 2;
+        let rot0 = (8 - (r0 & 7)) & 7;
+        dd_vmovq_r64_xmm(a, RAX, 12);
+        dd_emit_sha512_round_bmi2(a, sregs[rot0], sregs[(rot0 + 1) & 7], sregs[(rot0 + 2) & 7],
+                                  sregs[(rot0 + 3) & 7], sregs[(rot0 + 4) & 7], sregs[(rot0 + 5) & 7],
+                                  sregs[(rot0 + 6) & 7], sregs[(rot0 + 7) & 7]);
+        let r1 = r0 + 1;
+        let rot1 = (8 - (r1 & 7)) & 7;
+        dd_vpextrq_r64_xmm(a, RAX, 12, 1);
+        dd_emit_sha512_round_bmi2(a, sregs[rot1], sregs[(rot1 + 1) & 7], sregs[(rot1 + 2) & 7],
+                                  sregs[(rot1 + 3) & 7], sregs[(rot1 + 4) & 7], sregs[(rot1 + 5) & 7],
+                                  sregs[(rot1 + 6) & 7], sregs[(rot1 + 7) & 7]);
+    }
+    x64_add_ri(a, true, RDI, 128);
+    x64_bind(a, sha512_avx_rloop);
+    for k in 8 {
+        dd_emit_sha512_sched_pair_avx(a, k);
+        let xk: u8 = k as! u8;
+        let off: i32 = (k as i32) * 16;
+        dd_vex_rm(a, false, 1, 1, 0xd4, 12, xk, RDI, off);    // vpaddq xmm12, xk, [rdi + off]
+        let r0 = k * 2;
+        let rot0 = (8 - (r0 & 7)) & 7;
+        dd_vmovq_r64_xmm(a, RAX, 12);
+        dd_emit_sha512_round_bmi2(a, sregs[rot0], sregs[(rot0 + 1) & 7], sregs[(rot0 + 2) & 7],
+                                  sregs[(rot0 + 3) & 7], sregs[(rot0 + 4) & 7], sregs[(rot0 + 5) & 7],
+                                  sregs[(rot0 + 6) & 7], sregs[(rot0 + 7) & 7]);
+        let r1 = r0 + 1;
+        let rot1 = (8 - (r1 & 7)) & 7;
+        dd_vpextrq_r64_xmm(a, RAX, 12, 1);
+        dd_emit_sha512_round_bmi2(a, sregs[rot1], sregs[(rot1 + 1) & 7], sregs[(rot1 + 2) & 7],
+                                  sregs[(rot1 + 3) & 7], sregs[(rot1 + 4) & 7], sregs[(rot1 + 5) & 7],
+                                  sregs[(rot1 + 6) & 7], sregs[(rot1 + 7) & 7]);
+    }
+    x64_add_ri(a, true, RDI, 128);
+    x64_alu_rm(a, true, 0x3b, RDI, RSP, 160);
+    x64_jcc(a, CC_B, sha512_avx_rloop);
+
+    // Accumulate into [h_ptr + 0..56] and keep in R8..R14 for next block.
+    x64_mov_rm(a, true, RDI, RSP, 128);
+    x64_alu_rm(a, true, 0x03, R8, RDI, 0);   x64_mov_mr(a, true, RDI, 0, R8);
+    x64_alu_rm(a, true, 0x03, R9, RDI, 8);   x64_mov_mr(a, true, RDI, 8, R9);
+    x64_alu_rm(a, true, 0x03, R10, RDI, 16); x64_mov_mr(a, true, RDI, 16, R10);
+    x64_alu_rm(a, true, 0x03, R11, RDI, 24); x64_mov_mr(a, true, RDI, 24, R11);
+    x64_alu_rm(a, true, 0x03, RBX, RDI, 32); x64_mov_mr(a, true, RDI, 32, RBX);
+    x64_alu_rm(a, true, 0x03, RBP, RDI, 40); x64_mov_mr(a, true, RDI, 40, RBP);
+    x64_alu_rm(a, true, 0x03, R13, RDI, 48); x64_mov_mr(a, true, RDI, 48, R13);
+    x64_alu_rm(a, true, 0x03, R14, RDI, 56); x64_mov_mr(a, true, RDI, 56, R14);
+
+    x64_mov_rm(a, true, RAX, RSP, 136);
+    x64_add_ri(a, true, RAX, 128);
+    x64_mov_mr(a, true, RSP, 136, RAX);
+    x64_mov_rm(a, true, RAX, RSP, 144);
+    x64_sub_ri(a, true, RAX, 128);
+    x64_mov_mr(a, true, RSP, 144, RAX);
+    x64_jcc(a, CC_NE, sha512_avx_blk);
+
+    // Zeroize all 16 XMM registers (W schedule + scratch + mask) and vzeroupper.
+    for xr in 16 {
+        let r: u8 = xr as! u8;
+        dd_vex_rr(a, false, 1, 1, 0xef, r, r, r);
+    }
+    a.code.append([0xc5, 0xf8, 0x77]); // vzeroupper
+    x64_jmp(a, sha512_cleanup);
+
     x64_bind(a, blk_loop);
     // Load & byte-swap 16 64-bit message words into W[0..15] at [RSP+0..128]
     x64_mov_rm(a, true, RSI, RSP, 136);
@@ -2919,7 +3104,6 @@ fn dd_fast_dd_sha512_blocks(a: X64Asm&, fail: i64) {
     }
 
     // Keep RDI = &K[r] live across all 80 rounds: 16 rounds (0..15) + 4x16 rolled loop (16..79).
-    let sregs: u8[8] = [R8, R9, R10, R11, RBX, RBP, R13, R14];
     x64_mov_rm(a, true, RDI, RSP, 152);
     for r in 16 {
         let rot = (8 - (r & 7)) & 7;
@@ -3066,6 +3250,7 @@ fn dd_fast_dd_sha512_blocks(a: X64Asm&, fail: i64) {
     x64_jcc(a, CC_NE, blk_loop);
 
     // Zeroize complete 176-byte stack frame (W[0..15] and spill slots) and volatile GPRs before returning
+    x64_bind(a, sha512_cleanup);
     x64_sse_op(a, 0x66, 0xef, 0, 0);
     for off in 11 { x64_movdqu_mr(a, RSP, (off as i32) * 16, 0); }
     x64_xor_rr(a, false, RCX, RCX);
