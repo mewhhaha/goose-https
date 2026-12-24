@@ -26,11 +26,11 @@ def install_file_equal(tree):
     marker = 'name == "wt_ctl" ||'
     if source.count(marker) != 1 or "dd_file_equal" in source:
         raise ValueError("review private DD file ABI")
-    fast_marker = "    if slices == 0 { gl_fast_call(a, name, fail); }"
+    fast_marker = "    if !host && slices == 0 { gl_fast_call(a, name, fail); }"
     if source.count(fast_marker) != 1:
         raise ValueError("review private DD fast-call hook")
     source = source.replace(marker, marker + ' name == "dd_file_equal" || name == "dd_gcm_init" || name == "dd_gcm_crypt" || name == "dd_p256_mul" || name == "dd_p256_shamir" || name == "dd_p256_scalars" || name == "dd_sha256_blocks" || name == "dd_sha512_blocks" || name == "dd_x25519" || name == "dd_keccak_f1600" || name == "dd_mlkem_op" ||')
-    source = source.replace(fast_marker, fast_marker + "\n    if slices == 0 { dd_fast_call(a, name, fail); }")
+    source = source.replace(fast_marker, fast_marker + "\n    if !host && slices == 0 { dd_fast_call(a, name, fail); }")
     backend.write_text(source + "\n" + (ROOT / "integrations/dd/https_x64.goose").read_text())
     cg_text = codegen.read_text()
     probe_marker = "    gl_probe_fma(a);"
@@ -56,7 +56,7 @@ def install_file_equal(tree):
     let use_sys = x64_new_label(a);
     let vdso_fail = x64_new_label(a);
     let done = x64_new_label(a);
-    x64_mov_rm(a, true, RAX, R15, 952);
+    x64_mov_rm(a, true, RAX, R15, 872);
     x64_test_rr(a, true, RAX, RAX);
     x64_jcc(a, CC_E, use_sys);
     // SysV AMD64 call to kernel __vdso_clock_gettime(int clk_id=RDI, struct timespec *tp=RSI).
@@ -232,8 +232,8 @@ def linker(stage, opt, *, probe=False, bindings=None, large=False):
         features.write_text(text.replace(marker, "max_instructions: i64 = 16000000,"))
     driver = stage / "wtime-aot"
     wtime.build_goose(str(GOOSEW), "src/wtime_aot.goose", [
-        "--target", "wasm-direct", "--wasm-memory64", "--wasm-max-pages",
-        wtime.AOT_PAGES, "--no-daemon", opt, "-o", str(driver.with_suffix(".wasm")),
+        *wtime.WASM_MEM64_FLAGS, "--wasm-max-pages", wtime.AOT_PAGES, "--no-daemon", opt,
+        "-o", str(driver.with_suffix(".wasm")),
     ], runner=True)
     subprocess.run(["wtime-aot", driver.with_suffix(".wasm"), "--backend", "x64",
                     "-o", driver.with_suffix(".elf")], check=True)

@@ -131,7 +131,7 @@ See [SPEC.md](SPEC.md) for the contract and uncovered gates, and
 Use Linux x86_64 with Git, curl, GNU tar, patch, sha256sum, Python 3.11+
 and OpenSSL 3. The script downloads and verifies the Linux archives of
 [goosew v2026.6-24](https://github.com/mewhhaha/goose-to-wasm/releases/tag/v2026.6-24)
-and [wtime-aot v0.18.33](https://github.com/mewhhaha/wtime/releases/tag/v0.18.33).
+and [wtime-aot v0.18.49](https://github.com/mewhhaha/wtime/releases/tag/v0.18.49).
 
 ```sh
 sh scripts/toolchain.sh
@@ -458,7 +458,7 @@ for the enforced wire contract, setup and limitations.
 
 Run `python3 -B tests/wtime/check.py` or add `--profile fast`. CI requires
 both profiles. The script stages Goose modules from wtime at
-`5349e35a9270489c0b3c622598d2223ea6611d55` and compiles the reachable
+`30abc73fe321485669e9d52b719ff0abbbf052c9` and compiles the reachable
 bridge and fixture with direct Wasm64 and wtime-aot x64. The
 `--reachable-program` flag limits lifetime checks to reachable code.
 Checking all imported wtime bodies with this goosew release also reports
