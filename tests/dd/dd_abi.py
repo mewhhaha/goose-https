@@ -68,7 +68,7 @@ def isolate(work, symbol, decl, opt, flags, driver):
     source.write_text('import std;\n'+decl+'\nfn main() {\n    var dst: u8[64] = [0;64];\n'
                       + f'    {bind}{name}({", ".join(args)});\n}}\n')
     module = source.with_suffix(".wasm")
-    subprocess.run([GOOSEW, source, "--target", "wasm-direct", "--wasm-memory64",
+    subprocess.run([GOOSEW, source, "--target", "wasm-direct", "--wasm-memory64", "--wasm-fixed-regions",
                     "--no-daemon", "--wasm-max-pages", "65535", opt, "-o", module],
                    timeout=30, check=True)
     expected = (f'standalone executable import "env"::"{symbol}" (FuncType {{ params: '

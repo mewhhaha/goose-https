@@ -413,7 +413,7 @@ def build(profile, name="worker", *, costs=False, control=None, cuts=False, publ
     native = ["--baseline"] if profile == "fast" else []
     start = perf_counter()
     subprocess.run([GOOSEW, source, "--target", "wasm-direct", "--no-daemon",
-                    "--wasm-memory64", "--wasm-max-pages", "65535", opt, "-o", module],
+                    "--wasm-memory64", "--wasm-fixed-regions", "--wasm-max-pages", "65535", opt, "-o", module],
                    cwd=BUILD, check=True)
     middle = perf_counter()
     with tempfile.TemporaryDirectory(dir=BUILD) as tmp:

@@ -36,7 +36,7 @@ def compile_test(name, target, profile, source_dir=ROOT / "tests", *, reachable=
     if reachable:
         flags.append("--reachable-program")
     if target != "wasm32":
-        flags.append("--wasm-memory64")
+        flags += ["--wasm-memory64", "--wasm-fixed-regions"]
     flags.append("-O0" if profile == "fast" else "-O2")
     begin = perf_counter()
     subprocess.run([GOOSEW, src, *flags, "-o", module], cwd=BUILD, check=True)
