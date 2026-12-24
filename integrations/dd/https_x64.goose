@@ -8,14 +8,14 @@
 //   bit 3 (0x8): SHA-NI (CPUID.7.0.EBX[29]) + SSSE3 (CPUID.1.ECX[9])
 //   bit 4 (0x10): BMI2 (CPUID.7.0.EBX[8]) + ADX (CPUID.7.0.EBX[19])
 //   bit 5 (0x20): AVX + OSXSAVE + XCR0[2:1]==11 + AES-NI + PCLMULQDQ + SSSE3
-// Also initialize ctx[952] (optional Linux vDSO __vdso_clock_gettime pointer, 0 = syscall
+// Also initialize ctx[872] (optional Linux vDSO __vdso_clock_gettime pointer, 0 = syscall
 // fallback) and pre-allocate/pre-fault ctx[1000] (64 KiB scratch buffer for dd_file_equal).
 fn dd_probe_crypto(a: X64Asm&) {
     let chk_leaf7 = x64_new_label(a);
     let chk_bmi2 = x64_new_label(a);
     let done = x64_new_label(a);
     x64_xor_rr(a, false, RAX, RAX);
-    x64_mov_mr(a, true, R15, 952, RAX);
+    x64_mov_mr(a, true, R15, 872, RAX);
     x64_mov_mr(a, true, R15, 1000, RAX);
     x64_push(a, RBX);
     x64_push(a, RBP);
@@ -30,7 +30,7 @@ fn dd_probe_crypto(a: X64Asm&) {
 
     // Resolve Linux kernel linux-vdso.so.1 __vdso_clock_gettime from auxv
     // AT_SYSINFO_EHDR (33) using live startup R8=argc, R9=argv. Any missing,
-    // malformed or out-of-bounds ELF structure leaves ctx[952]=0 (SYS_clock_gettime).
+    // malformed or out-of-bounds ELF structure leaves ctx[872]=0 (SYS_clock_gettime).
     let vdso_done = x64_new_label(a);
     let env_loop = x64_new_label(a);
     let aux_loop = x64_new_label(a);
@@ -328,7 +328,7 @@ fn dd_probe_crypto(a: X64Asm&) {
     x64_jcc(a, CC_B, vdso_done);
     x64_cmp_rr(a, true, RDX, R13);
     x64_jcc(a, CC_AE, vdso_done);
-    x64_mov_mr(a, true, R15, 952, RDX);
+    x64_mov_mr(a, true, R15, 872, RDX);
     x64_jmp(a, vdso_done);
 
     x64_bind(a, sym_next);
