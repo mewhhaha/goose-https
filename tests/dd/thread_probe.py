@@ -14,7 +14,7 @@ def probe(stage, profile, compilers, case, output):
     flags = ["--baseline"] if profile == "fast" else []
     wasm = stage / (case + ".wasm")
     subprocess.run([GOOSEW, ROOT / f"tests/dd/thread_{case}.goose", "--target",
-                    "wasm-direct", "--wasm-memory64", "--no-daemon", opt,
+                    "wasm-direct", "--wasm-memory64", "--wasm-fixed-regions", "--no-daemon", opt,
                     "--wasm-max-pages", "65535", "-o", wasm], check=True)
     blocked = False
     for name, compiler, options in compilers:
@@ -44,7 +44,7 @@ def boundary(stage, profile, scheduler):
     wasm = stage / "size.wasm"
     binary = stage / "size"
     subprocess.run([GOOSEW, source, "--target", "wasm-direct", "--no-daemon",
-                    "--wasm-memory64", "--wasm-max-pages", "65535", opt, "-o", wasm],
+                    "--wasm-memory64", "--wasm-fixed-regions", "--wasm-max-pages", "65535", opt, "-o", wasm],
                    check=True)
     subprocess.run([scheduler, wasm, "--backend", "x64", "--guard-pages", *flags,
                     "-o", binary], check=True)

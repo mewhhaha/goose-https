@@ -95,7 +95,7 @@ def compile_server(profile, entry, name="event-https"):
     wasm = binary.with_suffix(".wasm")
     begin = time.perf_counter()
     subprocess.run([GOOSEW, entry, "--target", "wasm-direct", "--no-daemon",
-                    "--wasm-memory64", "--wasm-max-pages", "1048576", opt, "-o", wasm],
+                    "--wasm-memory64", "--wasm-fixed-regions", "--wasm-max-pages", "1048576", opt, "-o", wasm],
                    check=True, timeout=240)
     middle = time.perf_counter()
     with tempfile.TemporaryDirectory(dir=BUILD) as tmp:

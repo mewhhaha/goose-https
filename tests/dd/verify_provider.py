@@ -180,7 +180,7 @@ def main():
     shutil.copyfile(Path(__file__).with_suffix(".goose"), source)
     module = source.with_suffix(".wasm")
     subprocess.run([GOOSEW, source, "--target", "wasm-direct", "--no-daemon",
-                    "--wasm-memory64", "--wasm-max-pages", "65535", opt, "-o", module], check=True)
+                    "--wasm-memory64", "--wasm-fixed-regions", "--wasm-max-pages", "65535", opt, "-o", module], check=True)
     with tempfile.TemporaryDirectory(dir=BUILD) as tmp:
         work = Path(tmp)
         for label, tool in (("standalone", "wtime-aot"), ("DD", linker(work,opt,probe=True))):

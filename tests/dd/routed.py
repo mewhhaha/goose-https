@@ -18,7 +18,7 @@ def check(profile):
         shutil.copyfile(ROOT/"tests/dd/check_resolver.goose", stage/"check_resolver.goose")
         opt = "-O0" if profile == "fast" else "-O2"
         subprocess.run([GOOSEW, stage/"check_resolver.goose", "--target", "wasm-direct",
-                        "--wasm-memory64", "--wasm-max-pages", "65535", "--no-daemon", opt,
+                        "--wasm-memory64", "--wasm-fixed-regions", "--wasm-max-pages", "65535", "--no-daemon", opt,
                         "-o", stage/"check.wasm"], check=True)
         flags = ["--baseline"] if profile == "fast" else []
         subprocess.run(["wtime-aot", stage/"check.wasm", "--backend", "x64",

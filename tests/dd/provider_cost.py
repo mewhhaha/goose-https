@@ -152,7 +152,7 @@ def main():
     with tempfile.TemporaryDirectory(dir=BUILD) as tmp:
         module, binary = Path(tmp)/"work.wasm", Path(tmp)/"worker"
         subprocess.run([GOOSEW, source, "--target", "wasm-direct", "--no-daemon",
-                        "--wasm-memory64", "--wasm-max-pages", "65535", opt, "-o", module], check=True)
+                        "--wasm-memory64", "--wasm-fixed-regions", "--wasm-max-pages", "65535", opt, "-o", module], check=True)
         subprocess.run(["wtime-aot", module, "--backend", "x64", "--guard-pages",
                         *flags, "-o", binary], check=True)
         print("diagnostic", options.profile, sha256(binary.read_bytes()).hexdigest(),
