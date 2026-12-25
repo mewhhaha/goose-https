@@ -28,7 +28,7 @@ jobs:
         run: sh scripts/toolchain.sh
       - name: Direct Wasm64 and wtime-aot x64
         run: |
-          export PATH="$PWD/build/tools/goose-to-wasm-v2026.6-24-linux-x64/bin:$PWD/build/tools:$PATH"
+          export PATH="$PWD/build/tools/goose-to-wasm-v2026.6-25-linux-x64/bin:$PWD/build/tools:$PATH"
           python3 -B tests/check-review.py
           python3 -B tests/dd/check_b17.py
           python3 -B tests/test.py --profile "${{ matrix.profile }}"
@@ -37,13 +37,13 @@ jobs:
         run: |
           apt-get install -y --no-install-recommends python3-cryptography
           dpkg-query -W python3-cryptography
-          export PATH="$PWD/build/tools/goose-to-wasm-v2026.6-24-linux-x64/bin:$PWD/build/tools:$PATH"
+          export PATH="$PWD/build/tools/goose-to-wasm-v2026.6-25-linux-x64/bin:$PWD/build/tools:$PATH"
           python3 -B tests/dd/verify_provider.py --profile "${{ matrix.profile }}"
           python3 -B tests/test.py --public-verify --profile "${{ matrix.profile }}"
       - name: DD loopback worker and independent libcurl reference
         run: |
           apt-get install -y --no-install-recommends gcc libc6-dev libcurl4-openssl-dev libssl-dev libbrotli1 libzstd1
-          export PATH="$PWD/build/tools/goose-to-wasm-v2026.6-24-linux-x64/bin:$PWD/build/tools:$PATH"
+          export PATH="$PWD/build/tools/goose-to-wasm-v2026.6-25-linux-x64/bin:$PWD/build/tools:$PATH"
           python3 -B tests/dd/reference.py
           python3 -B tests/dd/compare.py --profile "${{ matrix.profile }}"
           python3 -B tests/dd/bench.py --profile "${{ matrix.profile }}" --count 3
@@ -51,51 +51,51 @@ jobs:
           python3 -B tests/dd/bench.py --profile "${{ matrix.profile }}" --nodelay on --costs --compare-verification --count 3
       - name: Verify CA rotation on four DD workers and measure cold and warm trust
         run: |
-          export PATH="$PWD/build/tools/goose-to-wasm-v2026.6-24-linux-x64/bin:$PWD/build/tools:$PATH"
+          export PATH="$PWD/build/tools/goose-to-wasm-v2026.6-25-linux-x64/bin:$PWD/build/tools:$PATH"
           python3 -B tests/dd/distro.py --profile "${{ matrix.profile }}"
           python3 -B tests/dd/active.py --profile "${{ matrix.profile }}"
           python3 -B tests/dd/bench.py --profile "${{ matrix.profile }}" --installed --nodelay on --count 3
           python3 -B tests/dd/bench.py --profile "${{ matrix.profile }}" --installed --nodelay on --costs --count 3
       - name: Verify serial DD policy and matched fresh and reused connections
         run: |
-          export PATH="$PWD/build/tools/goose-to-wasm-v2026.6-24-linux-x64/bin:$PWD/build/tools:$PATH"
+          export PATH="$PWD/build/tools/goose-to-wasm-v2026.6-25-linux-x64/bin:$PWD/build/tools:$PATH"
           python3 -B tests/dd/serial.py --profile "${{ matrix.profile }}"
           python3 -B tests/dd/persistent.py --profile "${{ matrix.profile }}" --count 5
           python3 -B tests/dd/persistent.py --profile "${{ matrix.profile }}" --count 5 --costs
       - name: Verify signed publication and four-worker DD lease ownership
         run: |
-          export PATH="$PWD/build/tools/goose-to-wasm-v2026.6-24-linux-x64/bin:$PWD/build/tools:$PATH"
+          export PATH="$PWD/build/tools/goose-to-wasm-v2026.6-25-linux-x64/bin:$PWD/build/tools:$PATH"
           python3 -B tests/dd/managed.py --profile "${{ matrix.profile }}"
           python3 -B tests/dd/queue_bench.py --profile "${{ matrix.profile }}" --costs --count 2
       - name: Verify independent policy and time admission, restart and process crashes
         run: |
-          export PATH="$PWD/build/tools/goose-to-wasm-v2026.6-24-linux-x64/bin:$PWD/build/tools:$PATH"
+          export PATH="$PWD/build/tools/goose-to-wasm-v2026.6-25-linux-x64/bin:$PWD/build/tools:$PATH"
           python3 -B tests/dd/restart.py --profile "${{ matrix.profile }}"
           echo 'Disposable policy, time, D22 fenced queues and D25 broker crash recovery passed. Production authority, reliable time, power loss and independent review remain open.' >> "$GITHUB_STEP_SUMMARY"
       - name: Require combined DD isolation and live HTTPS on both guest modes
         run: |
-          export PATH="$PWD/build/tools/goose-to-wasm-v2026.6-24-linux-x64/bin:$PWD/build/tools:$PATH"
+          export PATH="$PWD/build/tools/goose-to-wasm-v2026.6-25-linux-x64/bin:$PWD/build/tools:$PATH"
           python3 -B tests/dd/combined.py --profile "${{ matrix.profile }}" --vendored
           echo 'D23 staged supervisor races passed with vendored manifests. Private Git comparison, stock admin, public timing and live SQL require separate evidence.' >> "$GITHUB_STEP_SUMMARY"
       - name: Verify registered DD HTTP through JS fetch and local DNS
         run: |
-          export PATH="$PWD/build/tools/goose-to-wasm-v2026.6-24-linux-x64/bin:$PWD/build/tools:$PATH"
+          export PATH="$PWD/build/tools/goose-to-wasm-v2026.6-25-linux-x64/bin:$PWD/build/tools:$PATH"
           python3 -B tests/dd/routed.py --profile "${{ matrix.profile }}"
           python3 -B tests/dd/js_fetch.py --profile "${{ matrix.profile }}"
           python3 -B tests/dd/js_fetch.py --profile "${{ matrix.profile }}" --public-verify
           echo 'D32 JS WebCrypto and fetch subset passed. **NOT RUN** private Linux L59 full-link experiment with SQL and codecs.' >> "$GITHUB_STEP_SUMMARY"
       - name: Check stock DD EVP vectors independently
         run: |
-          export PATH="$PWD/build/tools/goose-to-wasm-v2026.6-24-linux-x64/bin:$PWD/build/tools:$PATH"
+          export PATH="$PWD/build/tools/goose-to-wasm-v2026.6-25-linux-x64/bin:$PWD/build/tools:$PATH"
           python3 -B tests/dd/evp_reference.py
       - name: Verify bounded DD WebCrypto bindings
         run: |
-          export PATH="$PWD/build/tools/goose-to-wasm-v2026.6-24-linux-x64/bin:$PWD/build/tools:$PATH"
+          export PATH="$PWD/build/tools/goose-to-wasm-v2026.6-25-linux-x64/bin:$PWD/build/tools:$PATH"
           python3 -B tests/dd/evp.py --profile "${{ matrix.profile }}"
           echo 'D31 bounded calls tested against pinned stock vectors. Node regeneration and independent review NOT RUN.' >> "$GITHUB_STEP_SUMMARY"
       - name: Record unresolved DD HTTP and WebCrypto imports
         run: |
-          export PATH="$PWD/build/tools/goose-to-wasm-v2026.6-24-linux-x64/bin:$PWD/build/tools:$PATH"
+          export PATH="$PWD/build/tools/goose-to-wasm-v2026.6-25-linux-x64/bin:$PWD/build/tools:$PATH"
           status=0
           python3 -B tests/dd/dd_abi.py --profile "${{ matrix.profile }}" --manifest || status=$?
           test "$status" = 77
@@ -103,7 +103,7 @@ jobs:
           echo '**BLOCKED** D27 confirmed all eleven unbound declarations. Private L59 comparison requires a separate checkout.' >> "$GITHUB_STEP_SUMMARY"
       - name: Record DD thread queue capability separately
         run: |
-          export PATH="$PWD/build/tools/goose-to-wasm-v2026.6-24-linux-x64/bin:$PWD/build/tools:$PATH"
+          export PATH="$PWD/build/tools/goose-to-wasm-v2026.6-25-linux-x64/bin:$PWD/build/tools:$PATH"
           status=0
           python3 -B tests/dd/thread_probe.py --profile "${{ matrix.profile }}" || status=$?
           case "$status" in
