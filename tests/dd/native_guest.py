@@ -46,6 +46,10 @@ def compile_host(work, profile, stage, *, isolation=False, trace=False):
     text = replace(text, 'str(work / build.GOOSE / "bin/goosew")', repr(str(GOOSEW)))
     # The host passes raw memory 0 addresses, so keep data stacks there.
     text = replace(text, '"--wasm-memory64", "--wasm-max-pages"', '"--wasm-memory64", "--wasm-fixed-regions", "--wasm-max-pages"')
+    # This linker's validator call does not record operand widths, so a dropped
+    # 128-bit call result shifts the values below it. goosew emits such drops.
+    call = 'text[text.index("    check(wval::validate_module"):]'
+    text = replace(text, call, call + '.replace("wval::validate_module(m,", "wval::validate_for_codegen(m,")')
     text = replace(text, '        native_event.install(tree, work / "fixture/server")', '''        native_event.install(tree, work / "fixture/server")
         (tree/"src/transport").symlink_to(work/"https")''')
     builder.write_text(text)
