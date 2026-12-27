@@ -2602,6 +2602,13 @@ cleared the regression guard. Stock retains the performance lead.
 
 ### B19 exact CA file comparison
 
+Use the [vendored Linux context](vendor/goose-linux/runner/build.py)
+for GL_HTTPS_VDSO, GL_HTTPS_SCRATCH and GL_FEATURES. Validate both the DD
+emitter and the clock hook before staging. The [native regression](tests/dd/check_context.py)
+checks distinct live pointers in a disposable test linker, exact EOF,
+a second-chunk mismatch, repeated reads and the environment grant boundary
+in both profiles. Production linkers contain no pointer comparison.
+
 Keep the [B17 latency target](#b17-runtime-performance-target) for all
 four workloads. Add a digest-checked [B18 control](tests/dd/b17.py)
 via `--compare-b18`. Retain B17 replay through `--compare-routed`.

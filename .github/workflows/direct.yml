@@ -31,6 +31,7 @@ jobs:
           export PATH="$PWD/build/tools/goose-to-wasm-v2026.6-35-linux-x64/bin:$PWD/build/tools:$PATH"
           python3 -B tests/check-review.py
           python3 -B tests/dd/check_b17.py
+          python3 -B tests/dd/check_context.py --profile "${{ matrix.profile }}"
           python3 -B tests/test.py --profile "${{ matrix.profile }}"
           python3 -B tests/wtime/check.py --profile "${{ matrix.profile }}"
       - name: Compare both public P-256 verifiers with independently signed vectors

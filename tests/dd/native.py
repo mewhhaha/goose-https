@@ -16,7 +16,7 @@ from test import BUILD, GOOSEW
 from wtime.check import REV, checkout
 
 
-def install_file_equal(tree):
+def install_file_equal(tree, helper=None):
     # Register only in the trusted worker linker, beside the Linux bindings.
     backend = tree / "src/aot/x64_process.goose"
     runner = tree / "src/aot/support/runner.goose"
@@ -31,12 +31,12 @@ def install_file_equal(tree):
         raise ValueError("review private DD fast-call hook")
     source = source.replace(marker, marker + ' name == "dd_file_equal" || name == "dd_gcm_init" || name == "dd_gcm_crypt" || name == "dd_p256_mul" || name == "dd_p256_shamir" || name == "dd_p256_scalars" || name == "dd_sha256_blocks" || name == "dd_sha512_blocks" || name == "dd_x25519" || name == "dd_keccak_f1600" || name == "dd_mlkem_op" ||')
     source = source.replace(fast_marker, fast_marker + "\n    if !host && slices == 0 { dd_fast_call(a, name, fail); }")
-    backend.write_text(source + "\n" + (ROOT / "integrations/dd/https_x64.goose").read_text())
+    extension = (ROOT / "integrations/dd/https_x64.goose").read_text()
     cg_text = codegen.read_text()
     probe_marker = "    gl_probe_fma(a);"
     if cg_text.count(probe_marker) != 1:
         raise ValueError("review private DD CPUID probe hook")
-    codegen.write_text(cg_text.replace(probe_marker, probe_marker + "\n    dd_probe_crypto(a);"))
+    cg_text = cg_text.replace(probe_marker, probe_marker + "\n    dd_probe_crypto(a);")
     host_text = host.read_text()
     clock_marker = """fn host_clock(a: X64Asm&) {
     x64_sub_ri(a, true, RSP, 16);
@@ -52,11 +52,11 @@ def install_file_equal(tree):
 }"""
     if host_text.count(clock_marker) != 1:
         raise ValueError("review private DD vDSO clock hook")
-    host.write_text(host_text.replace(clock_marker, """fn host_clock(a: X64Asm&) {
+    clock = """fn host_clock(a: X64Asm&) {
     let use_sys = x64_new_label(a);
     let vdso_fail = x64_new_label(a);
     let done = x64_new_label(a);
-    x64_mov_rm(a, true, RAX, R15, 872);
+    x64_mov_rm(a, true, RAX, R15, GL_HTTPS_VDSO);
     x64_test_rr(a, true, RAX, RAX);
     x64_jcc(a, CC_E, use_sys);
     // SysV AMD64 call to kernel __vdso_clock_gettime(int clk_id=RDI, struct timespec *tp=RSI).
@@ -104,7 +104,21 @@ def install_file_equal(tree):
     x64_add_rr(a, true, RAX, RDX);
     x64_add_ri(a, true, RSP, 16);
     x64_bind(a, done);
-}"""))
+}"""
+    # External linker tests can install Linux independently. Validate both
+    # snippets against the verified runner before editing any staged file.
+    if helper is None:
+        import affinity
+        helper = affinity.runner()
+    asm = (tree / "src/aot/x64_asm.goose").read_text()
+    for line in helper.private_constants(helper.PRIVATE_CONTEXT).splitlines():
+        if asm.count(line) != 1:
+            raise ValueError(f"incompatible Linux context declaration {line}")
+    helper.check_context_uses("https", extension)
+    helper.check_context_uses("https", clock)
+    backend.write_text(source + "\n" + extension)
+    codegen.write_text(cg_text)
+    host.write_text(host_text.replace(clock_marker, clock))
     with runner.open("ab") as stream:
         stream.write((ROOT / "integrations/dd/file_equal.inc").read_bytes())
 
@@ -419,8 +433,7 @@ def build(profile, name="worker", *, costs=False, control=None, cuts=False, publ
     with tempfile.TemporaryDirectory(dir=BUILD) as tmp:
         def bindings(tree):
             import affinity
-            affinity.install(tree)
-            install_file_equal(tree)
+            install_file_equal(tree, affinity.install(tree))
         driver = linker(Path(tmp), opt, probe=probe, bindings=bindings)
         linked = perf_counter()
         subprocess.run([driver, module, "--backend", "x64", "--guard-pages",

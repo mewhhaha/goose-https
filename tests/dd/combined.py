@@ -7,6 +7,12 @@ import sys
 
 HERE = Path(__file__).resolve().parent
 VENDOR = HERE.parents[1]/"vendor"
+# The module snapshots and runner advance separately from the server fixtures.
+SNAPSHOTS = {
+    "goose-linux": "c6348487bc70e2c8dc7ffdc90ca4d861c0dffa72",
+    "goose-linux/runner": "989f6eb8f2ebcbb8736743f0cf3cab30ea8f9e62",
+    "goose-codecs": "e1e6653517586762a67f75b51383b2709b2069cd",
+}
 PINS = {
     "linux": "cf2ab243fb5e868f842b7fd3a2e5df9bac649342",
     "codecs": "94380025eb5b06cc889c7b591f65e02a17e7cf02",
@@ -32,13 +38,14 @@ def check(sources):
                     repo, filename = owner, str(Path(prefix)/name)
                 else:
                     repo, filename = name.split("/", 1)
+                rev = SNAPSHOTS[directory] if owner else PINS[repo]
                 data = subprocess.check_output(["git", "-C", sources[repo], "cat-file", "blob",
-                                                PINS[repo]+":"+filename])
+                                                rev+":"+filename])
                 assert data == path.read_bytes(), (repo, filename)
         folder = base/prefix if not owner or not prefix else base/owner
         files = {p for p in folder.rglob("*") if p.is_file()} - {base/"README.md", base/"SHA256SUMS"}
         assert seen and files == seen, (directory, files ^ seen)
-    print("matched private Git blobs" if sources else "vendored manifests only", PINS, flush=True)
+    print("matched private Git blobs" if sources else "vendored manifests only", PINS, SNAPSHOTS, flush=True)
 
 
 def main():
