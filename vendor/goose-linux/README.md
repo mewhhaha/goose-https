@@ -5,9 +5,10 @@ this pin and regenerate `sha256sum linux/*.goose > SHA256SUMS` here.
 Do not maintain a fork. Run the DD tests in both profiles before updating.
 The MIT notice covers wtime's embedded support.
 
-The separate `runner/` snapshot pins [goose-linux runner](https://github.com/mewhhaha/goose-linux/tree/7c7b6965a29dea2e377273e19893b26d5fbc7e35)
+The separate `runner/` snapshot pins [goose-linux runner](https://github.com/mewhhaha/goose-linux/tree/989f6eb8f2ebcbb8736743f0cf3cab30ea8f9e62)
 for the P3, DD queue and server tests. Keep its `build.py` and all eleven files
 under `support/` unchanged, with their own SHA256SUMS. The helper installs
-L9, L13, L15 and L21 bindings into a disposable wtime tree. Only call
-`install_runner_bindings`. The toolchain selection in that helper's CLI
-is unused. Never install this linker system-wide or grant it to guests.
+L9, L13, L15 and L21 bindings into a disposable wtime tree. Use
+`install_runner_bindings`, `private_constants` and `check_context_uses`
+for the matching private ABI. The helper's CLI toolchain selection is
+unused. Never install this linker system-wide or grant it to guests.

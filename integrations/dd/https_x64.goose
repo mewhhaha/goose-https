@@ -3,20 +3,20 @@
 // Preserves exact argument bounds, guest memory64 bounds, B19 exact CA file
 // equality and EOF verification, and CPUID feature detection with portable fallback.
 
-// Extend ctx[1008] feature bitmask (after gl_probe_fma) with:
+// Extend GL_FEATURES feature bitmask (after gl_probe_fma) with:
 //   bit 2 (0x4): AES-NI (CPUID.1.ECX[25]) + PCLMULQDQ (ECX[1]) + SSSE3 (ECX[9])
 //   bit 3 (0x8): SHA-NI (CPUID.7.0.EBX[29]) + SSSE3 (CPUID.1.ECX[9])
 //   bit 4 (0x10): BMI2 (CPUID.7.0.EBX[8]) + ADX (CPUID.7.0.EBX[19])
 //   bit 5 (0x20): AVX + OSXSAVE + XCR0[2:1]==11 + AES-NI + PCLMULQDQ + SSSE3
-// Also initialize ctx[872] (optional Linux vDSO __vdso_clock_gettime pointer, 0 = syscall
-// fallback) and pre-allocate/pre-fault ctx[880] (64 KiB scratch buffer for dd_file_equal).
+// Also initialize GL_HTTPS_VDSO (optional Linux vDSO __vdso_clock_gettime pointer, 0 = syscall
+// fallback) and pre-allocate/pre-fault GL_HTTPS_SCRATCH (64 KiB scratch buffer for dd_file_equal).
 fn dd_probe_crypto(a: X64Asm&) {
     let chk_leaf7 = x64_new_label(a);
     let chk_bmi2 = x64_new_label(a);
     let done = x64_new_label(a);
     x64_xor_rr(a, false, RAX, RAX);
-    x64_mov_mr(a, true, R15, 872, RAX);
-    x64_mov_mr(a, true, R15, 880, RAX);
+    x64_mov_mr(a, true, R15, GL_HTTPS_VDSO, RAX);
+    x64_mov_mr(a, true, R15, GL_HTTPS_SCRATCH, RAX);
     x64_push(a, RBX);
     x64_push(a, RBP);
     x64_push(a, RDI);
@@ -30,7 +30,7 @@ fn dd_probe_crypto(a: X64Asm&) {
 
     // Resolve Linux kernel linux-vdso.so.1 __vdso_clock_gettime from auxv
     // AT_SYSINFO_EHDR (33) using live startup R8=argc, R9=argv. Any missing,
-    // malformed or out-of-bounds ELF structure leaves ctx[872]=0 (SYS_clock_gettime).
+    // malformed or out-of-bounds ELF structure leaves GL_HTTPS_VDSO=0 (SYS_clock_gettime).
     let vdso_done = x64_new_label(a);
     let env_loop = x64_new_label(a);
     let aux_loop = x64_new_label(a);
@@ -328,7 +328,7 @@ fn dd_probe_crypto(a: X64Asm&) {
     x64_jcc(a, CC_B, vdso_done);
     x64_cmp_rr(a, true, RDX, R13);
     x64_jcc(a, CC_AE, vdso_done);
-    x64_mov_mr(a, true, R15, 872, RDX);
+    x64_mov_mr(a, true, R15, GL_HTTPS_VDSO, RDX);
     x64_jmp(a, vdso_done);
 
     x64_bind(a, sym_next);
@@ -352,9 +352,9 @@ fn dd_probe_crypto(a: X64Asm&) {
     x64_alu_ri(a, false, 4, RAX, 0x02000202);
     x64_cmp_ri(a, false, RAX, 0x02000202);
     x64_jcc(a, CC_NE, chk_leaf7);
-    x64_mov_rm(a, true, RAX, R15, 1008);
+    x64_mov_rm(a, true, RAX, R15, GL_FEATURES);
     x64_alu_ri(a, true, 1, RAX, 4); // bit 2: AES-NI + PCLMULQDQ + SSSE3
-    x64_mov_mr(a, true, R15, 1008, RAX);
+    x64_mov_mr(a, true, R15, GL_FEATURES, RAX);
     // Also check AVX (bit 28) + OSXSAVE (bit 27) + XCR0[2:1]==11 for VEX AES-GCM.
     x64_mov_rr(a, false, RAX, R9);
     x64_alu_ri(a, false, 4, RAX, 0x18000000);
@@ -365,9 +365,9 @@ fn dd_probe_crypto(a: X64Asm&) {
     x64_alu_ri(a, false, 4, RAX, 6);
     x64_cmp_ri(a, false, RAX, 6);
     x64_jcc(a, CC_NE, chk_leaf7);
-    x64_mov_rm(a, true, RAX, R15, 1008);
+    x64_mov_rm(a, true, RAX, R15, GL_FEATURES);
     x64_alu_ri(a, true, 1, RAX, 32); // bit 5: AVX + AES-NI + PCLMULQDQ + SSSE3
-    x64_mov_mr(a, true, R15, 1008, RAX);
+    x64_mov_mr(a, true, R15, GL_FEATURES, RAX);
 
     x64_bind(a, chk_leaf7);
     x64_cmp_ri(a, false, R8, 7);
@@ -379,9 +379,9 @@ fn dd_probe_crypto(a: X64Asm&) {
     x64_jcc(a, CC_E, chk_bmi2);
     x64_test_ri(a, false, RBX, 0x20000000); // SHA-NI (bit 29)
     x64_jcc(a, CC_E, chk_bmi2);
-    x64_mov_rm(a, true, RAX, R15, 1008);
+    x64_mov_rm(a, true, RAX, R15, GL_FEATURES);
     x64_alu_ri(a, true, 1, RAX, 8); // bit 3: SHA-NI + SSSE3
-    x64_mov_mr(a, true, R15, 1008, RAX);
+    x64_mov_mr(a, true, R15, GL_FEATURES, RAX);
 
     x64_bind(a, chk_bmi2);
     // Require BMI2 (bit 8) + ADX (bit 19) = 0x00080100
@@ -389,15 +389,15 @@ fn dd_probe_crypto(a: X64Asm&) {
     x64_alu_ri(a, false, 4, RAX, 0x00080100);
     x64_cmp_ri(a, false, RAX, 0x00080100);
     x64_jcc(a, CC_NE, done);
-    x64_mov_rm(a, true, RAX, R15, 1008);
+    x64_mov_rm(a, true, RAX, R15, GL_FEATURES);
     x64_alu_ri(a, true, 1, RAX, 16); // bit 4: BMI2 + ADX
-    x64_mov_mr(a, true, R15, 1008, RAX);
+    x64_mov_mr(a, true, R15, GL_FEATURES, RAX);
 
     x64_bind(a, done);
     // Pre-allocate and pre-fault the per-worker 64 KiB anonymous scratch buffer
     // for dd_file_equal at startup so warm requests never pay minor page faults
     // on their first full-file check while keeping the buffer L2-cache/DTLB hot.
-    // Leave ctx[880] = 0 on failure so dd_file_equal still retries lazily and
+    // Leave GL_HTTPS_SCRATCH = 0 on failure so dd_file_equal still retries lazily and
     // propagates -errno if called.
     let no_premap = x64_new_label(a);
     let touch_loop = x64_new_label(a);
@@ -411,7 +411,7 @@ fn dd_probe_crypto(a: X64Asm&) {
     x64_syscall(a);
     x64_cmp_ri(a, true, RAX, -4095);
     x64_jcc(a, CC_AE, no_premap);
-    x64_mov_mr(a, true, R15, 880, RAX);
+    x64_mov_mr(a, true, R15, GL_HTTPS_SCRATCH, RAX);
     x64_mov_rr(a, true, RDI, RAX);
     x64_mov_ri32(a, RCX, 16);                     // 16 * 4096 = 64 KiB
     x64_xor_rr(a, false, RAX, RAX);
@@ -819,7 +819,7 @@ fn dd_fast_call(a: X64Asm&, name: const u8[:], fail: i64) {
 
 fn dd_fast_dd_file_equal(a: X64Asm&, fail: i64) {
     // Exact B19 full-file equality + EOF check.
-    // Uses a per-worker pre-mapped 64 KiB anonymous scratch buffer (ctx[880])
+    // Uses a per-worker pre-mapped 64 KiB anonymous scratch buffer (GL_HTTPS_SCRATCH)
     // so full CA bundles stream in L2-cache/DTLB-hot 64 KiB chunks + 1B EOF probe,
     // with CPUID-gated AVX2 256B/iter (SSE2 32B/iter fallback) compare.
     // Args: [RSP+24]=src, [RSP+16]=size, [RSP+8]=fd
@@ -857,8 +857,8 @@ fn dd_fast_dd_file_equal(a: X64Asm&, fail: i64) {
     x64_push(a, RBX);
     x64_push(a, RBP);
 
-    // Lazy-allocate per-worker 64 KiB anonymous scratch buffer in ctx[880].
-    x64_mov_rm(a, true, RBP, R15, 880);
+    // Lazy-allocate per-worker 64 KiB anonymous scratch buffer in GL_HTTPS_SCRATCH.
+    x64_mov_rm(a, true, RBP, R15, GL_HTTPS_SCRATCH);
     x64_test_rr(a, true, RBP, RBP);
     x64_jcc(a, CC_NE, have_buf);
     x64_push(a, RDI);
@@ -878,7 +878,7 @@ fn dd_fast_dd_file_equal(a: X64Asm&, fail: i64) {
     x64_cmp_ri(a, true, RAX, -4095);
     x64_jcc(a, CC_AE, done_ret);        // mmap failed -> return -errno
     x64_mov_rr(a, true, RBP, RAX);
-    x64_mov_mr(a, true, R15, 880, RBP);
+    x64_mov_mr(a, true, R15, GL_HTTPS_SCRATCH, RBP);
 
     x64_bind(a, have_buf);
     x64_xor_rr(a, false, R10, R10);     // R10 = offset = 0
@@ -905,8 +905,8 @@ fn dd_fast_dd_file_equal(a: X64Asm&, fail: i64) {
 
     // Compare RBX bytes: [RSI] vs [R8], advancing RSI and R8.
     x64_mov_rr(a, true, RCX, RBX);
-    // CPUID-gated AVX2 256B/iter + 128B + 64B fast loop (bit 1 of ctx[1008]).
-    x64_mov_rm(a, false, RAX, R15, 1008);
+    // CPUID-gated AVX2 256B/iter + 128B + 64B fast loop (bit 1 of GL_FEATURES).
+    x64_mov_rm(a, false, RAX, R15, GL_FEATURES);
     x64_test_ri(a, false, RAX, 2);
     x64_jcc(a, CC_E, cmp32_loop);
     let cmp_avx2_256 = x64_new_label(a);
@@ -1253,7 +1253,7 @@ fn dd_fast_dd_gcm_init(a: X64Asm&, fail: i64) {
     let do_h = x64_new_label(a);
 
     // Runtime CPUID gate (bit 2: AES-NI + PCLMULQDQ + SSSE3).
-    x64_mov_rm(a, false, RAX, R15, 1008);
+    x64_mov_rm(a, false, RAX, R15, GL_FEATURES);
     x64_test_ri(a, false, RAX, 4);
     x64_jcc(a, CC_E, fallback);
 
@@ -1390,7 +1390,7 @@ fn dd_fast_dd_gcm_crypt(a: X64Asm&, fail: i64) {
     let sub_tag = x64_new_label(a);
 
     // Runtime CPUID feature gate (bit 2: AES-NI + PCLMULQDQ + SSSE3).
-    x64_mov_rm(a, false, RAX, R15, 1008);
+    x64_mov_rm(a, false, RAX, R15, GL_FEATURES);
     x64_test_ri(a, false, RAX, 4);
     x64_jcc(a, CC_E, unavail);
 
@@ -1551,8 +1551,8 @@ fn dd_fast_dd_gcm_crypt(a: X64Asm&, fail: i64) {
     x64_movdqu_rm(a, 13, RBP, 48);      // xmm13 = Y
     x64_movdqu_rip(a, 15, ro_bswap);    // xmm15 = bswap
 
-    // CPUID-gated 3-operand VEX 128-bit AVX GHASH path (bit 5 of ctx[1008]).
-    x64_mov_rm(a, false, RAX, R15, 1008);
+    // CPUID-gated 3-operand VEX 128-bit AVX GHASH path (bit 5 of GL_FEATURES).
+    x64_mov_rm(a, false, RAX, R15, GL_FEATURES);
     x64_test_ri(a, false, RAX, 32);
     x64_jcc(a, CC_E, ghash8_loop);
 
@@ -1808,8 +1808,8 @@ fn dd_fast_dd_gcm_crypt(a: X64Asm&, fail: i64) {
     x64_sse38_op(a, 0x00, 13, 15);      // pshufb -> LE dword[3]
     x64_sse_op(a, 0x66, 0xfe, 13, 14);  // paddd -> ctr = J0 + 1
 
-    // CPUID-gated 3-operand VEX 128-bit AVX 8-way loop (bit 5 of ctx[1008]).
-    x64_mov_rm(a, false, RAX, R15, 1008);
+    // CPUID-gated 3-operand VEX 128-bit AVX 8-way loop (bit 5 of GL_FEATURES).
+    x64_mov_rm(a, false, RAX, R15, GL_FEATURES);
     x64_test_ri(a, false, RAX, 32);
     x64_jcc(a, CC_E, ctr8_loop);
     x64_cmp_ri(a, true, RCX, 128);
@@ -2144,7 +2144,7 @@ fn dd_fast_dd_p256_mul(a: X64Asm&, fail: i64) {
     x64_push(a, RBP);
     x64_mov_rr(a, true, RBP, R8);       // RBP = out_ptr
 
-    x64_mov_rm(a, false, RAX, R15, 1008);
+    x64_mov_rm(a, false, RAX, R15, GL_FEATURES);
     x64_test_ri(a, false, RAX, 16);
     x64_jcc(a, CC_E, mul_base);
     x64_sub_ri(a, true, RSP, 16);
@@ -2580,7 +2580,7 @@ fn dd_fast_dd_p256_shamir(a: X64Asm&, fail: i64) {
     let sub_mul_base = x64_new_label(a);
     let sub_sqr_base = x64_new_label(a);
     x64_bind(a, sub_mul);
-    x64_mov_rm(a, false, RAX, R15, 1008);
+    x64_mov_rm(a, false, RAX, R15, GL_FEATURES);
     x64_test_ri(a, false, RAX, 16);
     x64_jcc(a, CC_E, sub_mul_base);
     dd_emit_p256_mul_adx_body(a, R13, RBP, 1176);
@@ -2591,7 +2591,7 @@ fn dd_fast_dd_p256_shamir(a: X64Asm&, fail: i64) {
 
     // 1b. sub_sqr: [R13] = [RDI]^2 * R^-1 mod P (straight-line BMI2+ADX fall-through)
     x64_bind(a, sub_sqr);
-    x64_mov_rm(a, false, RAX, R15, 1008);
+    x64_mov_rm(a, false, RAX, R15, GL_FEATURES);
     x64_test_ri(a, false, RAX, 16);
     x64_jcc(a, CC_E, sub_sqr_base);
     dd_emit_p256_sqr_adx_body(a, R13);
@@ -2830,7 +2830,7 @@ fn dd_fast_dd_sha256_blocks(a: X64Asm&, fail: i64) {
     let blk_loop = x64_new_label(a);
 
     // Runtime CPUID feature gate (bit 3: SHA-NI + SSSE3)
-    x64_mov_rm(a, false, RAX, R15, 1008);
+    x64_mov_rm(a, false, RAX, R15, GL_FEATURES);
     x64_test_ri(a, false, RAX, 8);
     x64_jcc(a, CC_E, unavail);
 
@@ -3001,7 +3001,7 @@ fn dd_fast_dd_sha512_blocks(a: X64Asm&, fail: i64) {
     x64_mov_rm(a, true, R13, RDI, 48);
     x64_mov_rm(a, true, R14, RDI, 56);
 
-    // CPUID-gated AVX+BMI2 fast path (bits 4+5 of ctx[1008]: AVX+SSSE3+BMI2+OSXSAVE).
+    // CPUID-gated AVX+BMI2 fast path (bits 4+5 of GL_FEATURES: AVX+SSSE3+BMI2+OSXSAVE).
     // Keeps rolling W[0..15] in XMM0..XMM7 (zero stack W traffic) and runs BMI2 rorx rounds.
     let sregs: u8[8] = [R8, R9, R10, R11, RBX, RBP, R13, R14];
     let sha512_avx_blk = x64_new_label(a);
@@ -3009,7 +3009,7 @@ fn dd_fast_dd_sha512_blocks(a: X64Asm&, fail: i64) {
     let sha512_cleanup = x64_new_label(a);
     let ro_bswap64 = x64_add_v128_rodata(a, 0x0001020304050607, 0x08090a0b0c0d0e0f);
 
-    x64_mov_rm(a, false, RAX, R15, 1008);
+    x64_mov_rm(a, false, RAX, R15, GL_FEATURES);
     x64_alu_ri(a, false, 4, RAX, 48);
     x64_cmp_ri(a, false, RAX, 48);
     x64_jcc(a, CC_NE, blk_loop);
@@ -3522,7 +3522,7 @@ fn dd_fast_dd_x25519(a: X64Asm&, fail: i64) {
     let sub_mul_base = x64_new_label(a);
     let sub_sqr_base = x64_new_label(a);
     x64_bind(a, sub_mul);
-    x64_mov_rm(a, false, RAX, R15, 1008);
+    x64_mov_rm(a, false, RAX, R15, GL_FEATURES);
     x64_test_ri(a, false, RAX, 16);
     x64_jcc(a, CC_E, sub_mul_base);
     dd_emit_fe25519_mul_adx_body(a, R13);
@@ -3532,7 +3532,7 @@ fn dd_fast_dd_x25519(a: X64Asm&, fail: i64) {
     x64_ret(a);
 
     x64_bind(a, sub_sqr);
-    x64_mov_rm(a, false, RAX, R15, 1008);
+    x64_mov_rm(a, false, RAX, R15, GL_FEATURES);
     x64_test_ri(a, false, RAX, 16);
     x64_jcc(a, CC_E, sub_sqr_base);
     dd_emit_fe25519_sqr_adx_body(a, R13);
@@ -3751,7 +3751,7 @@ fn dd_fast_dd_mlkem_op(a: X64Asm&, fail: i64) {
     let ntt_outer_next = x64_new_label(a);
     let ntt_no_avx2 = x64_new_label(a);
     let ntt_avx2_loaded = x64_new_label(a);
-    x64_mov_rm(a, false, RAX, R15, 1008);
+    x64_mov_rm(a, false, RAX, R15, GL_FEATURES);
     x64_test_ri(a, false, RAX, 2);
     x64_jcc(a, CC_E, ntt_no_avx2);
     x64_mov_ri32(a, RAX, 3329);
@@ -3843,7 +3843,7 @@ fn dd_fast_dd_mlkem_op(a: X64Asm&, fail: i64) {
     let inv_scale_loop = x64_new_label(a);
     let inv_no_avx2 = x64_new_label(a);
     let inv_avx2_loaded = x64_new_label(a);
-    x64_mov_rm(a, false, RAX, R15, 1008);
+    x64_mov_rm(a, false, RAX, R15, GL_FEATURES);
     x64_test_ri(a, false, RAX, 2);
     x64_jcc(a, CC_E, inv_no_avx2);
     x64_mov_ri32(a, RAX, 3329);
@@ -3953,7 +3953,7 @@ fn dd_fast_dd_mlkem_op(a: X64Asm&, fail: i64) {
     x64_bind(a, do_mul);
     let mul_loop = x64_new_label(a);
     let mul_avx2_loop = x64_new_label(a);
-    x64_mov_rm(a, false, RAX, R15, 1008);
+    x64_mov_rm(a, false, RAX, R15, GL_FEATURES);
     x64_test_ri(a, false, RAX, 2);
     x64_jcc(a, CC_E, mul_loop);
     x64_mov_ri32(a, RAX, 3329);
@@ -4053,7 +4053,7 @@ fn dd_fast_dd_mlkem_op(a: X64Asm&, fail: i64) {
     x64_bind(a, done_ok);
     // Scrub AVX2 YMM regs (when used) and volatile GPRs that held polynomial coefficients
     let skip_ymm_scrub = x64_new_label(a);
-    x64_mov_rm(a, false, RAX, R15, 1008);
+    x64_mov_rm(a, false, RAX, R15, GL_FEATURES);
     x64_test_ri(a, false, RAX, 2);
     x64_jcc(a, CC_E, skip_ymm_scrub);
     for r in 11 { dd_vex_rr(a, true, 1, 1, 0xef, r as! u8, r as! u8, r as! u8); }

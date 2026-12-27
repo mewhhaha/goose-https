@@ -6,13 +6,19 @@ import subprocess
 from stage import ROOT
 
 
-def install(tree):
+def runner():
     source = ROOT / "vendor/goose-linux/runner"
     subprocess.run(["sha256sum", "-c", "SHA256SUMS"], cwd=source, check=True)
     spec = importlib.util.spec_from_file_location("linux_build", source / "build.py")
     helper = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(helper)
+    return helper
+
+
+def install(tree):
+    helper = runner()
     helper.install_runner_bindings(tree)
+    return helper
 
 
 def fixture(result):
