@@ -4,7 +4,7 @@ from pathlib import Path
 import shutil
 
 for tool, digest in {
-    "goosew": "7ad8d503c3e6fd70c788a64e3b50a2d72db1e18545717cb2f965b6da251653e3",
+    "goosew": "50e39f6b4c0b95c50d5cfd063e0d4e21ae8f7902f11cb0a3a6476aba235662de",
     "wtime-aot": "717322b5263079a99b70220665b1c3c9ab478a17f5be992c0f1e738521657932",
 }.items():
     path = shutil.which(tool)
