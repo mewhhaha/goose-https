@@ -11,7 +11,7 @@ import tempfile
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from test import BUILD, ROOT, REQUEST, certificates, compile_test, exchange_with
 
-REV = "f634d3899ebb3f01a8995cbdf0bf3c5bf0453c65"
+REV = "c118bd549944847a07dacbefd1b75d8fac87faef"
 
 
 def checkout():

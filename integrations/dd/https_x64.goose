@@ -9,14 +9,14 @@
 //   bit 4 (0x10): BMI2 (CPUID.7.0.EBX[8]) + ADX (CPUID.7.0.EBX[19])
 //   bit 5 (0x20): AVX + OSXSAVE + XCR0[2:1]==11 + AES-NI + PCLMULQDQ + SSSE3
 // Also initialize ctx[872] (optional Linux vDSO __vdso_clock_gettime pointer, 0 = syscall
-// fallback) and pre-allocate/pre-fault ctx[1000] (64 KiB scratch buffer for dd_file_equal).
+// fallback) and pre-allocate/pre-fault ctx[880] (64 KiB scratch buffer for dd_file_equal).
 fn dd_probe_crypto(a: X64Asm&) {
     let chk_leaf7 = x64_new_label(a);
     let chk_bmi2 = x64_new_label(a);
     let done = x64_new_label(a);
     x64_xor_rr(a, false, RAX, RAX);
     x64_mov_mr(a, true, R15, 872, RAX);
-    x64_mov_mr(a, true, R15, 1000, RAX);
+    x64_mov_mr(a, true, R15, 880, RAX);
     x64_push(a, RBX);
     x64_push(a, RBP);
     x64_push(a, RDI);
@@ -397,7 +397,7 @@ fn dd_probe_crypto(a: X64Asm&) {
     // Pre-allocate and pre-fault the per-worker 64 KiB anonymous scratch buffer
     // for dd_file_equal at startup so warm requests never pay minor page faults
     // on their first full-file check while keeping the buffer L2-cache/DTLB hot.
-    // Leave ctx[1000] = 0 on failure so dd_file_equal still retries lazily and
+    // Leave ctx[880] = 0 on failure so dd_file_equal still retries lazily and
     // propagates -errno if called.
     let no_premap = x64_new_label(a);
     let touch_loop = x64_new_label(a);
@@ -411,7 +411,7 @@ fn dd_probe_crypto(a: X64Asm&) {
     x64_syscall(a);
     x64_cmp_ri(a, true, RAX, -4095);
     x64_jcc(a, CC_AE, no_premap);
-    x64_mov_mr(a, true, R15, 1000, RAX);
+    x64_mov_mr(a, true, R15, 880, RAX);
     x64_mov_rr(a, true, RDI, RAX);
     x64_mov_ri32(a, RCX, 16);                     // 16 * 4096 = 64 KiB
     x64_xor_rr(a, false, RAX, RAX);
@@ -819,7 +819,7 @@ fn dd_fast_call(a: X64Asm&, name: const u8[:], fail: i64) {
 
 fn dd_fast_dd_file_equal(a: X64Asm&, fail: i64) {
     // Exact B19 full-file equality + EOF check.
-    // Uses a per-worker pre-mapped 64 KiB anonymous scratch buffer (ctx[1000])
+    // Uses a per-worker pre-mapped 64 KiB anonymous scratch buffer (ctx[880])
     // so full CA bundles stream in L2-cache/DTLB-hot 64 KiB chunks + 1B EOF probe,
     // with CPUID-gated AVX2 256B/iter (SSE2 32B/iter fallback) compare.
     // Args: [RSP+24]=src, [RSP+16]=size, [RSP+8]=fd
@@ -857,8 +857,8 @@ fn dd_fast_dd_file_equal(a: X64Asm&, fail: i64) {
     x64_push(a, RBX);
     x64_push(a, RBP);
 
-    // Lazy-allocate per-worker 64 KiB anonymous scratch buffer in ctx[1000].
-    x64_mov_rm(a, true, RBP, R15, 1000);
+    // Lazy-allocate per-worker 64 KiB anonymous scratch buffer in ctx[880].
+    x64_mov_rm(a, true, RBP, R15, 880);
     x64_test_rr(a, true, RBP, RBP);
     x64_jcc(a, CC_NE, have_buf);
     x64_push(a, RDI);
@@ -878,7 +878,7 @@ fn dd_fast_dd_file_equal(a: X64Asm&, fail: i64) {
     x64_cmp_ri(a, true, RAX, -4095);
     x64_jcc(a, CC_AE, done_ret);        // mmap failed -> return -errno
     x64_mov_rr(a, true, RBP, RAX);
-    x64_mov_mr(a, true, R15, 1000, RBP);
+    x64_mov_mr(a, true, R15, 880, RBP);
 
     x64_bind(a, have_buf);
     x64_xor_rr(a, false, R10, R10);     // R10 = offset = 0
