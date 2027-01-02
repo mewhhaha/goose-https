@@ -23,7 +23,7 @@ def install(tree):
     x64_jcc(a, CC_E, mismatch);
     x64_cmp_rr(a, true, RAX, RBP);
     x64_jcc(a, CC_E, mismatch);"""))
-    # wtime v0.18.61 reads most files straight into guest memory and keeps
+    # wtime v0.18.64 reads most files straight into guest memory and keeps
     # its file buffer for the rest. Take that path, so that both are in use.
     support = tree / "src/aot/support/process.goose"
     code = support.read_text()
